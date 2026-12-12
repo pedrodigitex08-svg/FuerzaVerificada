@@ -733,9 +733,9 @@ export default function AdminVerificacionPage() {
         <button
           type="button"
           onClick={() => setActiveTab("todos")}
-          className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex items-center justify-between text-left hover:border-slate-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-slate-300 transition-all cursor-pointer"
         >
-          <div>
+          <div className="min-w-0">
             <span className="text-xs font-semibold text-slate-500 block">
               Total Inscritos
             </span>
@@ -743,7 +743,7 @@ export default function AdminVerificacionPage() {
               {kpis.total}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#005DA4]">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#005DA4]">
             <Users className="w-5 h-5" />
           </div>
         </button>
@@ -751,9 +751,9 @@ export default function AdminVerificacionPage() {
         <button
           type="button"
           onClick={() => setActiveTab("pendiente")}
-          className="bg-amber-50/75 rounded-2xl border-2 border-amber-300 p-5 shadow-2xs flex items-center justify-between text-left hover:border-amber-400 transition-all cursor-pointer"
+          className="bg-amber-50/75 rounded-2xl border-2 border-amber-300 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-amber-400 transition-all cursor-pointer"
         >
-          <div>
+          <div className="min-w-0">
             <span className="text-xs font-bold text-amber-900 block">
               Pendientes por Verificar
             </span>
@@ -761,7 +761,7 @@ export default function AdminVerificacionPage() {
               {kpis.pendientes}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700">
             <Clock className="w-5 h-5" />
           </div>
         </button>
@@ -769,9 +769,9 @@ export default function AdminVerificacionPage() {
         <button
           type="button"
           onClick={() => setActiveTab("aprobado")}
-          className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-2xs flex items-center justify-between text-left hover:border-emerald-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-emerald-300 transition-all cursor-pointer"
         >
-          <div>
+          <div className="min-w-0">
             <span className="text-xs font-semibold text-emerald-800 block">
               Aprobados
             </span>
@@ -779,7 +779,7 @@ export default function AdminVerificacionPage() {
               {kpis.aprobados}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
             <ShieldCheck className="w-5 h-5" />
           </div>
         </button>
@@ -787,9 +787,9 @@ export default function AdminVerificacionPage() {
         <button
           type="button"
           onClick={() => setActiveTab("rechazado")}
-          className="bg-white rounded-2xl border border-rose-200 p-5 shadow-2xs flex items-center justify-between text-left hover:border-rose-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-rose-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-rose-300 transition-all cursor-pointer"
         >
-          <div>
+          <div className="min-w-0">
             <span className="text-xs font-semibold text-rose-800 block">
               Rechazados / Con Novedad
             </span>
@@ -797,7 +797,7 @@ export default function AdminVerificacionPage() {
               {kpis.rechazados}
             </span>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
             <ShieldAlert className="w-5 h-5" />
           </div>
         </button>
@@ -1319,7 +1319,7 @@ export default function AdminVerificacionPage() {
           />
           <form
             onSubmit={handleConfirmReject}
-            className="relative z-10 w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
+            className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div>

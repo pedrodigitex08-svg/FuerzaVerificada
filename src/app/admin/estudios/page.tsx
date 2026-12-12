@@ -526,17 +526,17 @@ export default function AdminEstudiosPage() {
       </div>
 
       {/* MODULE TABS: ESTUDIOS B2B vs VALIDACIÓN CANDIDATOS */}
-      <div className="flex border-b border-slate-200/80 gap-2">
+      <div className="flex border-b border-slate-200/80 gap-2 overflow-x-auto scrollbar-none">
         <button
           type="button"
           onClick={() => setActiveTab("ordenes")}
-          className={`pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 ${
+          className={`pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
             activeTab === "ordenes"
               ? "border-[#0B3B70] text-[#0B3B70]"
               : "border-transparent text-slate-500 hover:text-[#0B3B70]"
           }`}
         >
-          <Shield className="w-4 h-4 text-[#005DA4]" strokeWidth={2} />
+          <Shield className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={2} />
           <span>Órdenes de Poligrafía & Visitas</span>
           <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] font-bold">
             {totalOrders}
@@ -546,13 +546,13 @@ export default function AdminEstudiosPage() {
         <button
           type="button"
           onClick={() => setActiveTab("candidatos")}
-          className={`pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 ${
+          className={`pb-3 px-4 text-xs font-bold transition-colors border-b-2 flex items-center gap-2 shrink-0 whitespace-nowrap ${
             activeTab === "candidatos"
               ? "border-[#0B3B70] text-[#0B3B70]"
               : "border-transparent text-slate-500 hover:text-[#0B3B70]"
           }`}
         >
-          <BadgeCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={2} />
+          <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={2} />
           <span>Validación de Candidatos & Documentos</span>
           <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] font-bold">
             {totalCandidates}
@@ -676,7 +676,7 @@ export default function AdminEstudiosPage() {
           {/* HIGH DENSITY ORDERS TABLE */}
           <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200/90 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   <tr>
                     <th className="py-3 px-4">Candidato / Documento</th>
@@ -902,7 +902,7 @@ export default function AdminEstudiosPage() {
           {/* CANDIDATES VERIFICATION TABLE */}
           <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="bg-slate-50/80 border-b border-slate-200/90 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   <tr>
                     <th className="py-3 px-4">Candidato / Identificación</th>

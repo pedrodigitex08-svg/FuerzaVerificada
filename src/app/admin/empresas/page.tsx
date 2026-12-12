@@ -325,7 +325,7 @@ export default function AdminEmpresasPage() {
       {/* COMPANIES TABLE */}
       <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full min-w-[680px] text-left text-xs">
             <thead className="bg-slate-50/80 border-b border-slate-200/90 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
               <tr>
                 <th className="py-3 px-4">Empresa / Razón Social</th>
@@ -446,7 +446,7 @@ export default function AdminEmpresasPage() {
       {/* RECHARGE CREDITS MODAL */}
       {selectedCompanyForRecharge && (
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">
@@ -560,7 +560,7 @@ export default function AdminEmpresasPage() {
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateCompany}
-            className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg shadow-xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">

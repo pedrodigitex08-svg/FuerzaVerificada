@@ -183,7 +183,7 @@ export default function PrivacidadPage() {
         </div>
 
         {/* Botón de Retorno */}
-        <div className="mt-10 pt-6 border-t border-slate-200/80 flex items-center justify-between">
+        <div className="mt-10 pt-6 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/"
             className="inline-flex items-center gap-2 text-xs font-bold text-[#005DA4] hover:underline transition-colors"

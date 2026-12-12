@@ -453,7 +453,7 @@ export default function AdminAcademiasPage() {
         <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveAcademy}
-            className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg shadow-elevated p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-elevated p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">
