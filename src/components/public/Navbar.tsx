@@ -75,7 +75,7 @@ function NavbarSearchPill() {
   return (
     <form
       onSubmit={handleSearch}
-      className="hidden md:flex items-center rounded-full border border-slate-300 bg-white shadow-2xs hover:shadow-xs hover:border-[#005DA4] transition-all p-1 max-w-xl w-full mx-4"
+      className="hidden md:flex items-center rounded-full border border-slate-300 bg-white shadow-sm hover:shadow hover:border-[#005DA4] transition-all p-1 max-w-xl w-full mx-4"
     >
       {/* Campo Cargo o categoría */}
       <div className="flex items-center flex-1 min-w-0 px-2.5">
@@ -127,7 +127,7 @@ function NavbarSearchPill() {
       {/* Botón circular azul marino (#0B3B70) */}
       <button
         type="submit"
-        className="w-8 h-8 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white flex items-center justify-center shrink-0 shadow-xs transition-colors"
+        className="w-8 h-8 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white flex items-center justify-center shrink-0 shadow-sm transition-colors"
         title="Buscar empleos"
       >
         <Search className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -351,7 +351,7 @@ export function Navbar() {
         {/* LADO IZQUIERDO: LOGO FUERZAVERIFICADA (ESTILO COMPUTRABAJO CON AZUL #0B3B70) */}
         <div className="flex items-center gap-6 lg:gap-8">
           <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-xs group-hover:bg-[#082B54] transition-colors">
+            <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors">
               <Shield className="w-5 h-5 text-white" strokeWidth={2} />
             </div>
             <div className="flex flex-col">
@@ -609,16 +609,13 @@ export function Navbar() {
                 type="button"
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
                 aria-expanded={userMenuOpen}
-                className="rounded-full border border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs px-3.5 py-1.5 flex items-center gap-2.5 transition-all cursor-pointer group select-none"
+                className="rounded-full border border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-sm px-3.5 py-1.5 flex items-center gap-2.5 transition-all cursor-pointer group select-none"
               >
-                {/* Punto verde esmeralda circular de conectado (bg-emerald-500 / #10B981) */}
-                <span className="relative flex h-2.5 w-2.5 shrink-0" title="Sesión activa / Conectado">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span
-                    className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500 ring-2 ring-emerald-500/20"
-                    title="Sesión activa / Conectado"
-                  />
-                </span>
+                {/* Indicador estático de sesión activa */}
+                <span
+                  className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                  title="Sesión activa / Conectado"
+                />
 
                 {/* Divisor vertical */}
                 <span className="text-slate-300 font-light text-xs">|</span>
@@ -629,7 +626,7 @@ export function Navbar() {
                 </span>
 
                 {/* Avatar circular */}
-                <div className="w-7 h-7 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-2xs overflow-hidden">
+                <div className="w-7 h-7 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-sm overflow-hidden">
                   {avatarUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
@@ -652,10 +649,10 @@ export function Navbar() {
 
               {/* MENÚ DESPLEGABLE (DROPDOWN FLOTANTE INTERACTIVO) */}
               {userMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-2.5 z-50 animate-in fade-in slide-in-from-top-2">
+                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-2.5 z-50">
                   {/* Cabecera del Dropdown con datos del perfil */}
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-sm font-bold shrink-0 shadow-xs overflow-hidden">
+                    <div className="w-10 h-10 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-sm font-bold shrink-0 shadow-sm overflow-hidden">
                       {avatarUrl ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
@@ -707,7 +704,7 @@ export function Navbar() {
                           className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:text-[#0B3B70] hover:bg-[#EAF3FA] rounded-xl transition-colors"
                         >
                           <UserIcon className="w-4 h-4 text-[#0B3B70] shrink-0" strokeWidth={1.75} />
-                          <span>Mi Hoja de Vida & CV (100%)</span>
+                          <span>Mi Hoja de Vida</span>
                         </Link>
                         <Link
                           href="/guarda/documentos"
@@ -858,7 +855,7 @@ export function Navbar() {
               {/* Botón secundario píldora "Publicar ofertas / Empresas" */}
               <Link
                 href="/precios-empresas"
-                className="rounded-full border border-slate-300 hover:border-[#0B3B70] text-slate-700 hover:text-[#0B3B70] px-4 py-2 text-xs font-semibold transition-all bg-white shadow-2xs hover:bg-[#EAF3FA]/40"
+                className="rounded-full border border-slate-300 hover:border-[#0B3B70] text-slate-700 hover:text-[#0B3B70] px-4 py-2 text-xs font-semibold transition-all bg-white shadow-sm hover:bg-[#EAF3FA]/40"
               >
                 Publicar ofertas / Empresas
               </Link>
@@ -866,7 +863,7 @@ export function Navbar() {
               {/* Botón primario píldora "Ingresar" */}
               <Link
                 href="/login"
-                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white px-5 py-2 text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5"
+                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white px-5 py-2 text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5"
               >
                 <span>Ingresar</span>
               </Link>
@@ -879,7 +876,7 @@ export function Navbar() {
           {!isAuthenticated ? (
             <Link
               href="/login"
-              className="rounded-full bg-[#0B3B70] text-white px-3.5 py-1.5 text-xs font-semibold shadow-xs"
+              className="rounded-full bg-[#0B3B70] text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm"
             >
               Ingresar
             </Link>
@@ -887,7 +884,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="w-8 h-8 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-2xs"
+              className="w-8 h-8 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-sm"
             >
               {initials}
             </button>
@@ -909,12 +906,12 @@ export function Navbar() {
         <div className="fixed inset-0 z-50 lg:hidden">
           {/* Backdrop con desenfoque suave */}
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm transition-opacity duration-200"
             onClick={() => setMobileMenuOpen(false)}
           />
 
           {/* Panel Lateral Deslizable (Slide-over) */}
-          <div className="fixed inset-y-0 right-0 w-full max-w-xs bg-white shadow-2xl flex flex-col z-50 animate-in slide-in-from-right duration-200">
+          <div className="fixed inset-y-0 right-0 w-full max-w-xs bg-white shadow-2xl flex flex-col z-50">
             {/* Cabecera del Drawer con Logo y Botón Cerrar */}
             <div className="h-16 px-4 border-b border-[#E1E4E9] flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -939,7 +936,7 @@ export function Navbar() {
             {isAuthenticated && (
               <div className="p-4 border-b border-slate-100 bg-[#F2F5F8]">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-sm font-bold shadow-xs shrink-0 overflow-hidden">
+                  <div className="w-10 h-10 rounded-full bg-[#0B3B70] text-white flex items-center justify-center text-sm font-bold shadow-sm shrink-0 overflow-hidden">
                     {avatarUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
@@ -1053,7 +1050,7 @@ export function Navbar() {
                   >
                     <div>
                       <p className="text-xs font-bold text-slate-900">Mis Vacantes & ATS</p>
-                      <p className="text-[11px] text-slate-500">Embudo de candidatos SherlockHR</p>
+                      <p className="text-[11px] text-slate-500">Embudo de Selección (ATS)</p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-slate-400" />
                   </Link>
@@ -1244,14 +1241,14 @@ export function Navbar() {
                   <Link
                     href="/precios-empresas"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="h-10 rounded-full border border-slate-300 text-slate-700 text-[11px] font-semibold flex items-center justify-center bg-white text-center px-1"
+                    className="h-10 rounded-full border border-slate-300 text-slate-700 text-xs font-semibold flex items-center justify-center bg-white text-center px-3"
                   >
-                    Publicar ofertas / Empresas
+                    Empresas
                   </Link>
                   <Link
                     href="/login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="h-10 rounded-full bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-center shadow-xs"
+                    className="h-10 rounded-full bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-center shadow-sm px-3"
                   >
                     Ingresar
                   </Link>

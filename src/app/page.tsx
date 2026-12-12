@@ -21,7 +21,6 @@ import {
   AlertCircle,
   Briefcase,
   PlusCircle,
-  QrCode,
   Smartphone,
   Radio,
   Bike,
@@ -207,7 +206,6 @@ export default function HomePage() {
             location: `${j.city}${j.zone_neighborhood ? ` • ${j.zone_neighborhood}` : ""}`,
             salary: `$${Number(j.salary_monthly).toLocaleString("es-CO")} COP`,
             shift: j.shift || "Turno rotativo",
-            compatibility: "95%",
             description: j.description,
           }));
           setFeaturedJobs(mapped);
@@ -262,7 +260,7 @@ export default function HomePage() {
     <div className="min-h-screen flex flex-col bg-[#F2F5F8] text-[#313944] font-sans antialiased">
       {/* Toast Warning */}
       {warningToast && (
-        <div className="fixed top-20 right-4 z-50 max-w-md bg-amber-50/95 border border-amber-200/80 text-amber-900 px-4 py-3 rounded-lg shadow-lg flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-20 right-4 z-50 max-w-md bg-amber-50/95 border border-amber-200/80 text-amber-900 px-4 py-3 rounded-lg shadow-lg flex items-start gap-3">
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="text-xs font-medium leading-relaxed">{warningToast}</div>
         </div>
@@ -311,7 +309,7 @@ export default function HomePage() {
           {/* Gran Título Hero Institucional de Autoridad */}
           <h1 className="text-3xl sm:text-5xl lg:text-[3.25rem] font-extrabold tracking-tight leading-[1.12] text-balance text-white max-w-4xl mx-auto drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
             El Portal de Empleos y Confiabilidad para la{" "}
-            <span className="bg-gradient-to-r from-[#FFE066] via-[#FFF3B0] to-sky-200 bg-clip-text text-transparent">
+            <span className="text-amber-300">
               Seguridad Privada y sus Aliados
             </span>{" "}
             en Colombia
@@ -385,7 +383,7 @@ export default function HomePage() {
                 <Link
                   key={term}
                   href={`/vacantes?q=${encodeURIComponent(term)}&search=${encodeURIComponent(term)}`}
-                  className="rounded-full bg-white/10 backdrop-blur-xs border border-white/20 px-3 py-1 text-[11px] font-medium text-white shadow-2xs hover:bg-white/20 transition-colors"
+                  className="rounded-full bg-white/10 backdrop-blur-sm border border-white/20 px-3 py-1 text-[11px] font-medium text-white shadow-sm hover:bg-white/20 transition-colors"
                 >
                   {term}
                 </Link>
@@ -408,14 +406,14 @@ export default function HomePage() {
       </section>
 
       {/* TEXTO INFORMATIVO JUSTO DEBAJO DE LA CURVA EN ARCO */}
-      <div className="py-4 px-4 text-center">
+      <div className="py-4 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full text-center">
         <p className="text-xs sm:text-sm font-medium text-[#627384]">
           Convocatorias verificadas con respaldo normativo y validación SuperVigilancia
         </p>
       </div>
 
       {/* ========================================================================= */}
-      {/* CATÁLOGO OFICIAL DE 13 PERFILES ESPECIALIZADOS EN SEGURIDAD PRIVADA        */}
+      {/* CATÁLOGO DE PERFILES ESPECIALIZADOS EN SEGURIDAD PRIVADA (12 SIMÉTRICOS)  */}
       {/* ========================================================================= */}
       <section className="py-6 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
@@ -437,7 +435,7 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {OFFICIAL_SECURITY_PROFILES.map((perfil) => {
+          {OFFICIAL_SECURITY_PROFILES.slice(0, 12).map((perfil) => {
             const IconComponent = PROFILE_ICON_COMPONENTS[perfil.icon] || Shield;
             const count = profileCounts[perfil.id] ?? 0;
 
@@ -474,6 +472,15 @@ export default function HomePage() {
             );
           })}
         </div>
+
+        <div className="pt-2 text-center">
+          <Link
+            href="/guarda/vacantes"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B3B70] hover:text-[#005DA4] transition-colors"
+          >
+            Ver todas las vacantes y especialidades →
+          </Link>
+        </div>
       </section>
 
       {/* VACANTES DESTACADAS RECIENTES (CONSULTA REAL DE SUPABASE) */}
@@ -491,7 +498,7 @@ export default function HomePage() {
 
             <Link
               href="/vacantes"
-              className="rounded-full border border-slate-300 hover:border-[#0B3B70] text-xs font-bold text-[#0B3B70] px-4 py-2 transition-all bg-white shadow-2xs inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
+              className="rounded-full border border-slate-300 hover:border-[#0B3B70] text-xs font-bold text-[#0B3B70] px-4 py-2 transition-all bg-white shadow-sm inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
             >
               <span>Ver todas las ofertas</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -502,7 +509,7 @@ export default function HomePage() {
             {featuredJobs.map((job) => (
               <div
                 key={job.id}
-                className="bg-white border border-[#E1E4E9] hover:border-[#0B3B70] rounded-2xl p-5 transition-all shadow-xs hover:shadow-md flex flex-col justify-between space-y-3 group"
+                className="bg-white border border-[#E1E4E9] hover:border-[#0B3B70] rounded-2xl p-5 transition-all shadow-sm hover:shadow-md flex flex-col justify-between space-y-3 group"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -510,8 +517,9 @@ export default function HomePage() {
                       <CheckCircle className="w-3 h-3 text-emerald-600" />
                       Verificada
                     </span>
-                    <span className="text-[11px] font-bold font-mono text-[#0B3B70] bg-[#EAF3FA] px-2 py-0.5 rounded-full border border-[#D5E6F5] tabular-nums">
-                      {job.compatibility} Match
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md border border-slate-200/80">
+                      <Clock className="w-3 h-3 text-slate-500" />
+                      {job.shift}
                     </span>
                   </div>
 
@@ -535,7 +543,7 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => handleApplyClick(job.id)}
-                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold px-3.5 py-1.5 transition-all shadow-xs"
+                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold px-3.5 py-1.5 transition-all shadow-sm"
                   >
                     Postularme
                   </button>
@@ -547,23 +555,22 @@ export default function HomePage() {
       )}
 
       {/* ========================================================================= */}
-      {/* BLOQUE 2: SECCIÓN EMPRESAS EN AZUL HIELO (#EAF3FA) CON 3 TARJETAS FLOTANTES */}
-      {/* Y 2 FLECHAS CURVAS SVG CONECTANDO LOS PASOS 1, 2 Y 3                      */}
+      {/* BLOQUE 2: SECCIÓN EMPRESAS EN AZUL HIELO (#EAF3FA) CON 3 PASOS LIMPIOS    */}
       {/* ========================================================================= */}
       <section className="py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
         {/* Botón píldora contorneado centrado arriba */}
         <div className="text-center mb-6">
           <Link
             href="/precios-empresas"
-            className="rounded-full border border-[#0B3B70] text-[#0B3B70] px-8 py-2.5 text-sm font-semibold hover:bg-[#EAF3FA] transition-all inline-flex items-center gap-2 shadow-2xs bg-white"
+            className="rounded-full border border-[#0B3B70] text-[#0B3B70] px-8 py-2.5 text-sm font-semibold hover:bg-[#EAF3FA] transition-all inline-flex items-center gap-2 shadow-sm bg-white"
           >
             <span>¿Quieres publicar?</span>
             <ChevronRight className="w-4 h-4" />
           </Link>
         </div>
 
-        {/* Contenedor Azul Hielo (#EAF3FA) */}
-        <div className="bg-[#EAF3FA] rounded-3xl pt-10 pb-16 px-6 sm:px-10 max-w-5xl mx-auto text-center space-y-10 border border-[#D5E6F5]">
+        {/* Contenedor Azul Hielo (#EAF3FA) alineado al ancho max-w-7xl */}
+        <div className="bg-[#EAF3FA] rounded-3xl pt-10 pb-14 px-6 sm:px-10 text-center space-y-10 border border-[#D5E6F5]">
           <div className="max-w-2xl mx-auto space-y-2">
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B3B70] tracking-tight">
               ¿Eres empresa?{" "}
@@ -575,63 +582,53 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* 3 Tarjetas Blancas Flotantes unidas por 2 Flechas Curvas SVG */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative text-left">
-            {/* PASO 1 (Morado #6E5DC6) */}
-            <div className="bg-white rounded-2xl p-6 shadow-[0_10px_25px_rgba(11,59,112,0.08)] border border-slate-100 space-y-3 relative flex flex-col justify-between">
+          {/* 3 Tarjetas Institucionales Monocromáticas en Azul Marino Corporativo */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+            {/* PASO 01 */}
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
-                <div className="w-10 h-10 rounded-full bg-[#6E5DC6] text-white flex items-center justify-center font-extrabold text-sm shadow-xs">
-                  1
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[#0B3B70] text-white flex items-center justify-center font-bold text-xs tracking-tight tabular-nums shrink-0">
+                    01
+                  </div>
+                  <span className="text-xs font-bold text-[#0B3B70] uppercase tracking-wider">
+                    Publica gratis
+                  </span>
                 </div>
-                <span className="text-[10px] font-bold text-[#6E5DC6] uppercase tracking-wider block">
-                  PUBLICA GRATIS
-                </span>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                   <strong className="font-bold text-slate-900">Crea tu cuenta</strong>, publica tus vacantes operativas y llega a personal de seguridad en todo el país.
                 </p>
               </div>
-
-              {/* Flecha Curva SVG 1 (Arriba, de Tarjeta 1 hacia Tarjeta 2) */}
-              <div className="hidden md:block absolute -right-6 top-8 z-20 pointer-events-none text-[#0B3B70]">
-                <svg className="w-12 h-8" viewBox="0 0 100 40" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10 30 Q 50 5 90 20" />
-                  <path d="M80 15 L 90 20 L 85 30" />
-                </svg>
-              </div>
             </div>
 
-            {/* PASO 2 (Verde Menta #4FB5A3) */}
-            <div className="bg-white rounded-2xl p-6 shadow-[0_10px_25px_rgba(11,59,112,0.08)] border border-slate-100 space-y-3 relative flex flex-col justify-between">
+            {/* PASO 02 */}
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
-                <div className="w-10 h-10 rounded-full bg-[#4FB5A3] text-white flex items-center justify-center font-extrabold text-sm shadow-xs">
-                  2
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[#0B3B70] text-white flex items-center justify-center font-bold text-xs tracking-tight tabular-nums shrink-0">
+                    02
+                  </div>
+                  <span className="text-xs font-bold text-[#0B3B70] uppercase tracking-wider">
+                    Selecciona
+                  </span>
                 </div>
-                <span className="text-[10px] font-bold text-[#4FB5A3] uppercase tracking-wider block">
-                  SELECCIONA
-                </span>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                   <strong className="font-bold text-slate-900">Accede a perfiles</strong> y filtra según curso SuperVigilancia vigente, libreta militar y moto.
                 </p>
               </div>
-
-              {/* Flecha Curva SVG 2 (Abajo, de Tarjeta 2 hacia Tarjeta 3) */}
-              <div className="hidden md:block absolute -right-6 bottom-8 z-20 pointer-events-none text-[#0B3B70]">
-                <svg className="w-12 h-8" viewBox="0 0 100 40" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10 10 Q 50 35 90 20" />
-                  <path d="M85 10 L 90 20 L 80 25" />
-                </svg>
-              </div>
             </div>
 
-            {/* PASO 3 (Azul #005DA4) */}
-            <div className="bg-white rounded-2xl p-6 shadow-[0_10px_25px_rgba(11,59,112,0.08)] border border-slate-100 space-y-3 relative flex flex-col justify-between">
+            {/* PASO 03 */}
+            <div className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 space-y-3 flex flex-col justify-between">
               <div className="space-y-3">
-                <div className="w-10 h-10 rounded-full bg-[#005DA4] text-white flex items-center justify-center font-extrabold text-sm shadow-xs">
-                  3
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[#0B3B70] text-white flex items-center justify-center font-bold text-xs tracking-tight tabular-nums shrink-0">
+                    03
+                  </div>
+                  <span className="text-xs font-bold text-[#0B3B70] uppercase tracking-wider">
+                    Encuentra al mejor perfil
+                  </span>
                 </div>
-                <span className="text-[10px] font-bold text-[#005DA4] uppercase tracking-wider block">
-                  ENCUENTRA AL MEJOR PERFIL
-                </span>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                   <strong className="font-bold text-slate-900">Contacta al candidato</strong> verificado y solicita poligrafía o visita domiciliaria en 1 clic.
                 </p>
@@ -657,7 +654,7 @@ export default function HomePage() {
       {/* ========================================================================= */}
       <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full space-y-10">
         {/* Banner Superior con Etiqueta Amarilla "Nuevo" */}
-        <div className="bg-white border border-[#E1E4E9] rounded-3xl p-6 sm:p-8 shadow-xs flex flex-col md:flex-row items-center justify-between gap-6 max-w-6xl mx-auto">
+        <div className="bg-white border border-[#E1E4E9] rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="flex items-start gap-4">
             <div className="w-12 h-12 rounded-2xl bg-[#FFE066]/30 border border-[#FFE066] flex items-center justify-center shrink-0 text-[#0B3B70]">
               <GraduationCap className="w-6 h-6 text-[#0B3B70]" />
@@ -679,7 +676,7 @@ export default function HomePage() {
 
           <Link
             href="/guarda/academias"
-            className="rounded-full border-2 border-[#0B3B70] text-[#0B3B70] hover:bg-[#0B3B70] hover:text-white px-6 py-2.5 text-xs sm:text-sm font-bold transition-all shrink-0 whitespace-nowrap shadow-xs"
+            className="rounded-full border-2 border-[#0B3B70] text-[#0B3B70] hover:bg-[#0B3B70] hover:text-white px-6 py-2.5 text-xs sm:text-sm font-bold transition-all shrink-0 whitespace-nowrap shadow-sm"
           >
             FuerzaVerificada te ayuda
           </Link>
@@ -695,12 +692,12 @@ export default function HomePage() {
           </p>
         </div>
 
-        {/* Cuadrícula de 4 Tarjetas Verticales (3 en #EAF3FA + 1 en #005DA4) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 max-w-6xl mx-auto">
+        {/* Cuadrícula de 4 Tarjetas Verticales (3 en #EAF3FA + 1 en #0B3B70) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* Tarjeta 1: Registro Gratuito */}
           <div className="bg-[#EAF3FA] rounded-3xl p-7 text-center space-y-4 hover:shadow-md transition-all border border-[#D5E6F5]/60 flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-xs border border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-sm border border-slate-100">
                 <FileText className="w-6 h-6 text-[#0B3B70]" strokeWidth={1.75} />
               </div>
               <h3 className="text-base font-bold text-slate-900">
@@ -712,7 +709,7 @@ export default function HomePage() {
             </div>
             <Link
               href="/login"
-              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-2xs border border-slate-200 transition-colors inline-block"
+              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-sm border border-slate-200 transition-colors inline-block"
             >
               Comenzar gratis
             </Link>
@@ -721,7 +718,7 @@ export default function HomePage() {
           {/* Tarjeta 2: Vacantes Diarias */}
           <div className="bg-[#EAF3FA] rounded-3xl p-7 text-center space-y-4 hover:shadow-md transition-all border border-[#D5E6F5]/60 flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-xs border border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-sm border border-slate-100">
                 <Briefcase className="w-6 h-6 text-[#0B3B70]" strokeWidth={1.75} />
               </div>
               <h3 className="text-base font-bold text-slate-900">
@@ -733,7 +730,7 @@ export default function HomePage() {
             </div>
             <Link
               href="/vacantes"
-              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-2xs border border-slate-200 transition-colors inline-block"
+              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-sm border border-slate-200 transition-colors inline-block"
             >
               Explorar ofertas
             </Link>
@@ -742,7 +739,7 @@ export default function HomePage() {
           {/* Tarjeta 3: Alertas y Seguimiento de CV */}
           <div className="bg-[#EAF3FA] rounded-3xl p-7 text-center space-y-4 hover:shadow-md transition-all border border-[#D5E6F5]/60 flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-xs border border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-white text-[#0B3B70] flex items-center justify-center mx-auto shadow-sm border border-slate-100">
                 <Bell className="w-6 h-6 text-[#0B3B70]" strokeWidth={1.75} />
               </div>
               <h3 className="text-base font-bold text-slate-900">
@@ -754,37 +751,29 @@ export default function HomePage() {
             </div>
             <Link
               href="/guarda/postulaciones"
-              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-2xs border border-slate-200 transition-colors inline-block"
+              className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] font-bold text-xs py-2 px-4 shadow-sm border border-slate-200 transition-colors inline-block"
             >
               Ver mis postulaciones
             </Link>
           </div>
 
-          {/* Tarjeta 4: En Azul Intenso (#005DA4) con Celular y QR */}
-          <div className="bg-[#005DA4] text-white rounded-3xl p-7 text-center flex flex-col justify-between overflow-hidden relative shadow-xl hover:shadow-2xl transition-all">
-            <div className="space-y-2">
+          {/* Tarjeta 4: Acceso rápido desde el celular (App web instalable) */}
+          <div className="bg-[#0B3B70] text-white rounded-3xl p-7 text-center space-y-4 hover:shadow-md transition-all border border-[#0B3B70] flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/20 text-white flex items-center justify-center mx-auto">
+                <Smartphone className="w-6 h-6 text-white" strokeWidth={1.75} />
+              </div>
               <h3 className="text-base font-bold text-white leading-snug">
-                Sigue buscando desde tu celular
+                Acceso rápido desde tu celular
               </h3>
-              <p className="text-xs font-semibold text-[#FFE066]">
-                ¡Tu credencial QR lista!
+              <p className="text-xs text-slate-200 leading-relaxed">
+                Agrega FuerzaVerificada a tu pantalla de inicio sin descargar aplicaciones pesadas. Consulta vacantes y postúlate desde cualquier lugar.
               </p>
-              <p className="text-[11px] text-slate-200 leading-relaxed">
-                Escanea el código para acceder a tu perfil y postularte desde cualquier lugar.
-              </p>
-            </div>
-
-            {/* Ilustración de smartphone con pantalla QR */}
-            <div className="my-3 mx-auto w-24 h-28 bg-white/95 rounded-2xl p-2 shadow-inner border border-white/40 flex flex-col items-center justify-center text-slate-900">
-              <QrCode className="w-16 h-16 text-[#0B3B70]" />
-              <span className="text-[8px] font-mono font-bold text-[#0B3B70] uppercase mt-0.5">
-                VERIFICADO
-              </span>
             </div>
 
             <Link
               href="/vacantes"
-              className="rounded-full bg-white text-[#005DA4] hover:bg-slate-100 font-bold text-xs py-2.5 px-4 shadow-sm transition-colors"
+              className="rounded-full bg-white text-[#0B3B70] hover:bg-slate-100 font-bold text-xs py-2 px-4 shadow-sm transition-colors inline-block"
             >
               Postularme ahora
             </Link>
@@ -794,10 +783,9 @@ export default function HomePage() {
 
       {/* ========================================================================= */}
       {/* BLOQUE 4: PESTAÑAS BOLSA DE EMPLEO (LOCALIZACIÓN | CARGOS PROFESIONALES)   */}
-      {/* CON SÍMBOLO └ EN 4 COLUMNAS LIMPIAS                                       */}
       {/* ========================================================================= */}
       <section className="py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
-        <div className="bg-white border border-[#E1E4E9] rounded-3xl p-6 sm:p-10 shadow-xs space-y-6">
+        <div className="bg-white border border-[#E1E4E9] rounded-3xl p-6 sm:p-10 shadow-sm space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E1E4E9]">
             <div>
               <h3 className="text-lg font-bold text-[#0B3B70]">
@@ -815,7 +803,7 @@ export default function HomePage() {
                 onClick={() => setActiveDirectoryTab("localizacion")}
                 className={`rounded-full px-5 py-2 text-xs font-bold transition-all ${
                   activeDirectoryTab === "localizacion"
-                    ? "bg-[#0B3B70] text-white shadow-xs"
+                    ? "bg-[#0B3B70] text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -826,7 +814,7 @@ export default function HomePage() {
                 onClick={() => setActiveDirectoryTab("cargos")}
                 className={`rounded-full px-5 py-2 text-xs font-bold transition-all ${
                   activeDirectoryTab === "cargos"
-                    ? "bg-[#0B3B70] text-white shadow-xs"
+                    ? "bg-[#0B3B70] text-white shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -835,199 +823,199 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Contenido en 4 Columnas con árbol └ */}
+          {/* Contenido en 4 Columnas limpias */}
           {activeDirectoryTab === "localizacion" ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {/* Columna 1: Bogotá D.C. y Cundinamarca */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Link
                   href="/vacantes?location=Bogotá"
-                  className="font-bold text-slate-900 hover:text-[#005DA4] block"
+                  className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block"
                 >
                   Empleos en Bogotá, D.C.
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?location=Bogotá&search=Vigilante" className="block hover:text-[#005DA4]">
-                    └ Vigilantes en Bogotá
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?location=Bogotá&search=Vigilante" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilantes en Bogotá
                   </Link>
-                  <Link href="/vacantes?location=Bogotá&search=Escolta" className="block hover:text-[#005DA4]">
-                    └ Escoltas en Bogotá
+                  <Link href="/vacantes?location=Bogotá&search=Escolta" className="block hover:text-[#005DA4] transition-colors">
+                    Escoltas en Bogotá
                   </Link>
-                  <Link href="/vacantes?location=Bogotá&search=CCTV" className="block hover:text-[#005DA4]">
-                    └ Operadores CCTV en Bogotá
+                  <Link href="/vacantes?location=Bogotá&search=CCTV" className="block hover:text-[#005DA4] transition-colors">
+                    Operadores CCTV en Bogotá
                   </Link>
-                  <Link href="/vacantes?location=Cundinamarca" className="block hover:text-[#005DA4]">
-                    └ Empleos en Cundinamarca
+                  <Link href="/vacantes?location=Cundinamarca" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Cundinamarca
                   </Link>
-                  <Link href="/vacantes?location=Chía" className="block hover:text-[#005DA4]">
-                    └ Seguridad en Chía, Funza y Mosquera
+                  <Link href="/vacantes?location=Chía" className="block hover:text-[#005DA4] transition-colors">
+                    Seguridad en Chía, Funza y Mosquera
                   </Link>
                 </div>
               </div>
 
               {/* Columna 2: Antioquia */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Link
                   href="/vacantes?location=Antioquia"
-                  className="font-bold text-slate-900 hover:text-[#005DA4] block"
+                  className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block"
                 >
                   Empleos en Antioquia
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?location=Medellín" className="block hover:text-[#005DA4]">
-                    └ Empleos en Medellín
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?location=Medellín" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Medellín
                   </Link>
-                  <Link href="/vacantes?location=Itagüí" className="block hover:text-[#005DA4]">
-                    └ Vigilantes en Itagüí
+                  <Link href="/vacantes?location=Itagüí" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilantes en Itagüí
                   </Link>
-                  <Link href="/vacantes?location=Rionegro" className="block hover:text-[#005DA4]">
-                    └ Seguridad en Rionegro
+                  <Link href="/vacantes?location=Rionegro" className="block hover:text-[#005DA4] transition-colors">
+                    Seguridad en Rionegro
                   </Link>
-                  <Link href="/vacantes?location=Envigado" className="block hover:text-[#005DA4]">
-                    └ Operadores CCTV en Envigado
+                  <Link href="/vacantes?location=Envigado" className="block hover:text-[#005DA4] transition-colors">
+                    Operadores CCTV en Envigado
                   </Link>
-                  <Link href="/vacantes?location=Bello" className="block hover:text-[#005DA4]">
-                    └ Vigilantes en Bello
+                  <Link href="/vacantes?location=Bello" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilantes en Bello
                   </Link>
                 </div>
               </div>
 
               {/* Columna 3: Valle del Cauca */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Link
                   href="/vacantes?location=Valle%20del%20Cauca"
-                  className="font-bold text-slate-900 hover:text-[#005DA4] block"
+                  className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block"
                 >
                   Empleos en Valle del Cauca
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?location=Cali" className="block hover:text-[#005DA4]">
-                    └ Empleos en Cali
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?location=Cali" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Cali
                   </Link>
-                  <Link href="/vacantes?location=Palmira" className="block hover:text-[#005DA4]">
-                    └ Vigilantes en Palmira
+                  <Link href="/vacantes?location=Palmira" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilantes en Palmira
                   </Link>
-                  <Link href="/vacantes?location=Yumbo" className="block hover:text-[#005DA4]">
-                    └ Custodia Industrial en Yumbo
+                  <Link href="/vacantes?location=Yumbo" className="block hover:text-[#005DA4] transition-colors">
+                    Custodia Industrial en Yumbo
                   </Link>
-                  <Link href="/vacantes?location=Jamundí" className="block hover:text-[#005DA4]">
-                    └ Seguridad en Jamundí
+                  <Link href="/vacantes?location=Jamundí" className="block hover:text-[#005DA4] transition-colors">
+                    Seguridad en Jamundí
                   </Link>
-                  <Link href="/vacantes?location=Buenaventura" className="block hover:text-[#005DA4]">
-                    └ Seguridad Portuaria Buenaventura
+                  <Link href="/vacantes?location=Buenaventura" className="block hover:text-[#005DA4] transition-colors">
+                    Seguridad Portuaria Buenaventura
                   </Link>
                 </div>
               </div>
 
               {/* Columna 4: Atlántico, Magdalena, Bolívar, Santander, Meta */}
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <Link
                   href="/vacantes?location=Atlántico"
-                  className="font-bold text-slate-900 hover:text-[#005DA4] block"
+                  className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block"
                 >
                   Caribe, Santander y Meta
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?location=Barranquilla" className="block hover:text-[#005DA4]">
-                    └ Empleos en Barranquilla y Soledad
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?location=Barranquilla" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Barranquilla y Soledad
                   </Link>
-                  <Link href="/vacantes?location=Cartagena" className="block hover:text-[#005DA4]">
-                    └ Empleos en Cartagena (Bolívar)
+                  <Link href="/vacantes?location=Cartagena" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Cartagena (Bolívar)
                   </Link>
-                  <Link href="/vacantes?location=Santa%20Marta" className="block hover:text-[#005DA4]">
-                    └ Empleos en Santa Marta (Magdalena)
+                  <Link href="/vacantes?location=Santa%20Marta" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Santa Marta (Magdalena)
                   </Link>
-                  <Link href="/vacantes?location=Bucaramanga" className="block hover:text-[#005DA4]">
-                    └ Empleos en Santander (Bucaramanga)
+                  <Link href="/vacantes?location=Bucaramanga" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Santander (Bucaramanga)
                   </Link>
-                  <Link href="/vacantes?location=Villavicencio" className="block hover:text-[#005DA4]">
-                    └ Empleos en Meta (Villavicencio)
+                  <Link href="/vacantes?location=Villavicencio" className="block hover:text-[#005DA4] transition-colors">
+                    Empleos en Meta (Villavicencio)
                   </Link>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {/* Columna 1: Vigilancia Fija y Móvil */}
-              <div className="space-y-2">
-                <Link href="/vacantes?search=Vigilante" className="font-bold text-slate-900 hover:text-[#005DA4] block">
+              <div className="space-y-2.5">
+                <Link href="/vacantes?search=Vigilante" className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block">
                   Vigilancia de Seguridad
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?search=Vigilante%20Fijo" className="block hover:text-[#005DA4]">
-                    └ Vigilante Fijo 2x2x2
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?search=Vigilante%20Fijo" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilante Fijo 2x2x2
                   </Link>
-                  <Link href="/vacantes?search=Vigilante%20Movil" className="block hover:text-[#005DA4]">
-                    └ Vigilante Móvil con Arma
+                  <Link href="/vacantes?search=Vigilante%20Movil" className="block hover:text-[#005DA4] transition-colors">
+                    Vigilante Móvil con Arma
                   </Link>
-                  <Link href="/vacantes?search=Guarda%20Residencial" className="block hover:text-[#005DA4]">
-                    └ Guarda Residencial
+                  <Link href="/vacantes?search=Guarda%20Residencial" className="block hover:text-[#005DA4] transition-colors">
+                    Guarda Residencial
                   </Link>
-                  <Link href="/vacantes?search=Guarda%20Comercial" className="block hover:text-[#005DA4]">
-                    └ Seguridad Comercial y Retail
+                  <Link href="/vacantes?search=Guarda%20Comercial" className="block hover:text-[#005DA4] transition-colors">
+                    Seguridad Comercial y Retail
                   </Link>
                 </div>
               </div>
 
               {/* Columna 2: Escoltas VIP y Motorizados */}
-              <div className="space-y-2">
-                <Link href="/vacantes?search=Escolta" className="font-bold text-slate-900 hover:text-[#005DA4] block">
+              <div className="space-y-2.5">
+                <Link href="/vacantes?search=Escolta" className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block">
                   Protección y Escoltas
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?search=Escolta%20VIP" className="block hover:text-[#005DA4]">
-                    └ Escolta VIP Dignatarios
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?search=Escolta%20VIP" className="block hover:text-[#005DA4] transition-colors">
+                    Escolta VIP Dignatarios
                   </Link>
-                  <Link href="/vacantes?search=Escolta%20Motorizado" className="block hover:text-[#005DA4]">
-                    └ Escolta Motorizado
+                  <Link href="/vacantes?search=Escolta%20Motorizado" className="block hover:text-[#005DA4] transition-colors">
+                    Escolta Motorizado
                   </Link>
-                  <Link href="/vacantes?search=Escolta%20Vehicular" className="block hover:text-[#005DA4]">
-                    └ Escolta Conductor Blindado
+                  <Link href="/vacantes?search=Escolta%20Vehicular" className="block hover:text-[#005DA4] transition-colors">
+                    Escolta Conductor Blindado
                   </Link>
-                  <Link href="/vacantes?search=Custodia%20Mercancias" className="block hover:text-[#005DA4]">
-                    └ Custodia de Mercancías
+                  <Link href="/vacantes?search=Custodia%20Mercancias" className="block hover:text-[#005DA4] transition-colors">
+                    Custodia de Mercancías
                   </Link>
                 </div>
               </div>
 
               {/* Columna 3: CCTV y Medios Tecnológicos */}
-              <div className="space-y-2">
-                <Link href="/vacantes?search=CCTV" className="font-bold text-slate-900 hover:text-[#005DA4] block">
+              <div className="space-y-2.5">
+                <Link href="/vacantes?search=CCTV" className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block">
                   Medios Tecnológicos
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?search=Operador%20CCTV" className="block hover:text-[#005DA4]">
-                    └ Operador Centro de Control CCTV
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?search=Operador%20CCTV" className="block hover:text-[#005DA4] transition-colors">
+                    Operador Centro de Control CCTV
                   </Link>
-                  <Link href="/vacantes?search=Central%20Alarmas" className="block hover:text-[#005DA4]">
-                    └ Operador Central de Alarmas
+                  <Link href="/vacantes?search=Central%20Alarmas" className="block hover:text-[#005DA4] transition-colors">
+                    Operador Central de Alarmas
                   </Link>
-                  <Link href="/vacantes?search=Monitoreo%20GPS" className="block hover:text-[#005DA4]">
-                    └ Monitoreo Satelital GPS
+                  <Link href="/vacantes?search=Monitoreo%20GPS" className="block hover:text-[#005DA4] transition-colors">
+                    Monitoreo Satelital GPS
                   </Link>
-                  <Link href="/vacantes?search=Seguridad%20Electronica" className="block hover:text-[#005DA4]">
-                    └ Técnico en Seguridad Electrónica
+                  <Link href="/vacantes?search=Seguridad%20Electronica" className="block hover:text-[#005DA4] transition-colors">
+                    Técnico en Seguridad Electrónica
                   </Link>
                 </div>
               </div>
 
               {/* Columna 4: Supervisión, Caninos y Operaciones */}
-              <div className="space-y-2">
-                <Link href="/vacantes?search=Supervisor" className="font-bold text-slate-900 hover:text-[#005DA4] block">
+              <div className="space-y-2.5">
+                <Link href="/vacantes?search=Supervisor" className="text-sm font-bold text-slate-900 hover:text-[#005DA4] block">
                   Supervisión y Operaciones
                 </Link>
-                <div className="space-y-1.5 text-[#627384] pl-2 font-mono">
-                  <Link href="/vacantes?search=Supervisor%20Zona" className="block hover:text-[#005DA4]">
-                    └ Supervisor de Zona
+                <div className="space-y-1.5 font-sans text-sm text-slate-600 pl-3 border-l border-slate-200">
+                  <Link href="/vacantes?search=Supervisor%20Zona" className="block hover:text-[#005DA4] transition-colors">
+                    Supervisor de Zona
                   </Link>
-                  <Link href="/vacantes?search=Manejador%20Canino" className="block hover:text-[#005DA4]">
-                    └ Manejador Canino de Seguridad
+                  <Link href="/vacantes?search=Manejador%20Canino" className="block hover:text-[#005DA4] transition-colors">
+                    Manejador Canino de Seguridad
                   </Link>
-                  <Link href="/vacantes?search=Jefe%20Operaciones" className="block hover:text-[#005DA4]">
-                    └ Jefe de Operaciones
+                  <Link href="/vacantes?search=Jefe%20Operaciones" className="block hover:text-[#005DA4] transition-colors">
+                    Jefe de Operaciones
                   </Link>
-                  <Link href="/vacantes?search=Coordinador%20Seguridad" className="block hover:text-[#005DA4]">
-                    └ Coordinador de Puestos
+                  <Link href="/vacantes?search=Coordinador%20Seguridad" className="block hover:text-[#005DA4] transition-colors">
+                    Coordinador de Puestos
                   </Link>
                 </div>
               </div>

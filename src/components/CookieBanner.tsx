@@ -21,6 +21,7 @@ export function CookieBanner() {
   const handleConsent = (type: "all" | "essential") => {
     try {
       localStorage.setItem("fv_cookie_consent", type);
+      window.dispatchEvent(new Event("fv-cookie-consent-change"));
     } catch {
       // ignore
     }
@@ -32,7 +33,7 @@ export function CookieBanner() {
   return (
     <aside
       aria-label="Consentimiento de Cookies"
-      className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 bg-white border border-[#E1E4E9] rounded-2xl p-5 shadow-xl text-left animate-in fade-in slide-in-from-bottom-4 duration-200"
+      className="fixed bottom-20 md:bottom-5 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 bg-white border border-[#E1E4E9] rounded-2xl p-5 shadow-xl text-left"
     >
       <div className="flex items-start gap-3.5">
         <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 flex items-center justify-center text-[#0B3B70] shrink-0 mt-0.5 shadow-sm">

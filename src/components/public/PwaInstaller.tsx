@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Smartphone, X } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -18,9 +18,22 @@ export function PwaInstaller() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isVisible, setIsVisible] = useState(false);
+  const [cookieBannerOpen, setCookieBannerOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
+    const syncCookieBannerState = () => {
+      try {
+        setCookieBannerOpen(!localStorage.getItem("fv_cookie_consent"));
+      } catch {
+        setCookieBannerOpen(false);
+      }
+    };
+
+    syncCookieBannerState();
+    window.addEventListener("fv-cookie-consent-change", syncCookieBannerState);
+    window.addEventListener("storage", syncCookieBannerState);
 
     // 1. Register Service Worker silently
     if ("serviceWorker" in navigator) {
@@ -37,7 +50,10 @@ export function PwaInstaller() {
 
     if (isStandalone) {
       setIsVisible(false);
-      return;
+      return () => {
+        window.removeEventListener("fv-cookie-consent-change", syncCookieBannerState);
+        window.removeEventListener("storage", syncCookieBannerState);
+      };
     }
 
     const wasDismissed =
@@ -61,6 +77,8 @@ export function PwaInstaller() {
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
+      window.removeEventListener("fv-cookie-consent-change", syncCookieBannerState);
+      window.removeEventListener("storage", syncCookieBannerState);
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt
@@ -93,13 +111,18 @@ export function PwaInstaller() {
   if (!isVisible || !deferredPrompt) return null;
 
   return (
-    <div className="fixed bottom-20 md:bottom-5 left-4 md:left-5 z-40 flex items-center bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full pl-4 pr-2.5 py-2 shadow-lg border border-white/15 text-xs font-semibold gap-2 transition-all">
+    <div
+      className={`${
+        cookieBannerOpen ? "hidden md:flex" : "flex"
+      } fixed bottom-20 md:bottom-5 left-4 md:left-5 z-40 items-center bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full pl-4 pr-2.5 py-2 shadow-lg border border-white/15 text-xs font-semibold gap-2 transition-all`}
+    >
       <button
         type="button"
         onClick={handleInstallClick}
         className="flex items-center gap-1.5 cursor-pointer focus:outline-none"
       >
-        <span>📲 Instalar App</span>
+        <Smartphone className="w-4 h-4 shrink-0" />
+        <span>Instalar App</span>
       </button>
       <span className="h-3.5 w-px bg-white/20" />
       <button

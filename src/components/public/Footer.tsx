@@ -131,7 +131,7 @@ export function Footer() {
                   href={isCompany ? "/empresa/vacantes/nueva" : "/login?role=company"}
                   className="hover:text-[#005DA4] transition-colors font-medium text-slate-900"
                 >
-                  Publicar Vacante con Plantillas ⚡
+                  Publicar Vacante con Plantillas
                 </Link>
               </li>
               <li>
@@ -198,55 +198,6 @@ export function Footer() {
                 Sede Central: Barranquilla, Colombia
               </li>
             </ul>
-
-            {/* Iconos circulares de redes sociales estilo Computrabajo */}
-            <div className="pt-2">
-              <span className="text-[11px] font-semibold text-slate-400 block mb-2">
-                Conéctate con nosotros:
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href="https://facebook.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B3B70] hover:border-[#0B3B70] hover:bg-[#EAF3FA] transition-colors text-xs font-bold"
-                  aria-label="Facebook"
-                  title="Facebook"
-                >
-                  f
-                </a>
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B3B70] hover:border-[#0B3B70] hover:bg-[#EAF3FA] transition-colors text-xs font-bold"
-                  aria-label="Instagram"
-                  title="Instagram"
-                >
-                  ig
-                </a>
-                <a
-                  href="https://linkedin.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B3B70] hover:border-[#0B3B70] hover:bg-[#EAF3FA] transition-colors text-xs font-bold"
-                  aria-label="LinkedIn"
-                  title="LinkedIn"
-                >
-                  in
-                </a>
-                <a
-                  href="https://tiktok.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0B3B70] hover:border-[#0B3B70] hover:bg-[#EAF3FA] transition-colors text-xs font-bold"
-                  aria-label="TikTok"
-                  title="TikTok"
-                >
-                  tk
-                </a>
-              </div>
-            </div>
           </div>
         </div>
 

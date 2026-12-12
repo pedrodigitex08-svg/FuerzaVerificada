@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Shield, ArrowLeft, Home, KeyRound } from "lucide-react";
+import { Shield, Home, KeyRound } from "lucide-react";
 
 export const metadata = {
-  title: "404 — Ruta no encontrada o restringida | FuerzaVerificada",
-  description: "La página solicitada no existe o requiere permisos de acceso en la red FuerzaVerificada.",
+  title: "Página no encontrada (Error 404) | FuerzaVerificada",
+  description: "La página solicitada no existe o requiere permisos de acceso en FuerzaVerificada.",
 };
 
 export default function NotFound() {
@@ -28,20 +28,20 @@ export default function NotFound() {
         {/* 404 Card */}
         <div className="bg-white border border-slate-200/90 rounded-3xl p-6 sm:p-8 shadow-sm space-y-5 text-left">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <span className="font-mono text-xs font-bold text-[#FF4B6E] bg-rose-50 px-3 py-1 rounded-full border border-rose-200/70 tabular-nums">
-              ERROR 404
+            <span className="text-xs font-semibold text-[#0B3B70] bg-[#EAF3FA] px-3 py-1 rounded-full border border-[#005DA4]/15">
+              Error 404
             </span>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              SECURITY_PROTOCOL_NULL
+            <span className="text-xs font-medium text-slate-400">
+              FuerzaVerificada
             </span>
           </div>
 
           <div className="space-y-2">
             <h1 className="text-lg sm:text-xl font-bold text-[#0B3B70] tracking-tight">
-              Ruta no encontrada o restringida
+              Página no encontrada (Error 404)
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              La dirección web a la que intentas acceder no existe, fue reubicada o requiere un nivel de autorización específico dentro de la plataforma.
+              La página a la que intentas acceder no existe, fue movida o requiere iniciar sesión con una cuenta autorizada.
             </p>
           </div>
 
