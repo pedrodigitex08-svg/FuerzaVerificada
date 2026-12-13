@@ -160,6 +160,12 @@ export interface Company {
   is_verified_company: boolean;
   plan_name: string;
   credits_security_studies: number;
+  credits_job_posts?: number | null;
+  credits_featured?: number | null;
+  credits_urgent?: number | null;
+  credits_flash?: number | null;
+  credits_confidential?: number | null;
+  plan_expires_at?: string | null;
   created_at: string;
 }
 
@@ -297,6 +303,12 @@ export interface SubscriptionPlan {
   name: string;
   price: number;
   credits: number;
+  job_posts_credits?: number | null;
+  featured_credits?: number | null;
+  urgent_credits?: number | null;
+  flash_credits?: number | null;
+  confidential_credits?: number | null;
+  duration_days?: number | null;
   description?: string;
   features: string[] | string;
   badge?: string | null;
@@ -304,6 +316,22 @@ export interface SubscriptionPlan {
   sort_order?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface CompanyCreditTransaction {
+  id: string;
+  company_id: string;
+  actor_id: string | null;
+  transaction_type: string;
+  plan_id: string | null;
+  delta_security_studies: number;
+  delta_job_posts: number;
+  delta_featured: number;
+  delta_urgent: number;
+  delta_flash: number;
+  delta_confidential: number;
+  notes: string | null;
+  created_at: string;
 }
 
 export interface CandidateWithCourseStatusView {
@@ -385,6 +413,11 @@ export interface Database {
         Row: SubscriptionPlan;
         Insert: Partial<SubscriptionPlan> & { name: string; price: number; credits: number };
         Update: Partial<SubscriptionPlan>;
+      };
+      company_credit_transactions: {
+        Row: CompanyCreditTransaction;
+        Insert: Partial<CompanyCreditTransaction> & { company_id: string; transaction_type: string };
+        Update: Partial<CompanyCreditTransaction>;
       };
     };
     Views: {

@@ -38,6 +38,12 @@ export default function AdminPlanesPage() {
   const [formName, setFormName] = useState("");
   const [formPrice, setFormPrice] = useState(0);
   const [formCredits, setFormCredits] = useState(0);
+  const [formJobPostsCredits, setFormJobPostsCredits] = useState(0);
+  const [formFeaturedCredits, setFormFeaturedCredits] = useState(0);
+  const [formUrgentCredits, setFormUrgentCredits] = useState(0);
+  const [formFlashCredits, setFormFlashCredits] = useState(0);
+  const [formConfidentialCredits, setFormConfidentialCredits] = useState(0);
+  const [formDurationDays, setFormDurationDays] = useState(30);
   const [formDescription, setFormDescription] = useState("");
   const [formBadge, setFormBadge] = useState("");
   const [formFeaturesText, setFormFeaturesText] = useState("");
@@ -72,13 +78,26 @@ export default function AdminPlanesPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isModalOpen, loading]);
 
+  const parseNonNegativeInt = (val: unknown, fallback = 0): number => {
+    const parsed = Number(val);
+    if (!Number.isFinite(parsed) || Number.isNaN(parsed)) return fallback;
+    return Math.max(0, Math.floor(parsed));
+  };
+
   const openEditModal = (plan?: SubscriptionPlan) => {
+    setErrorMessage(null);
     if (plan) {
       setEditingPlan(plan);
       setFormId(plan.id);
       setFormName(plan.name);
       setFormPrice(plan.price);
       setFormCredits(plan.credits);
+      setFormJobPostsCredits(plan.job_posts_credits ?? 0);
+      setFormFeaturedCredits(plan.featured_credits ?? 0);
+      setFormUrgentCredits(plan.urgent_credits ?? 0);
+      setFormFlashCredits(plan.flash_credits ?? 0);
+      setFormConfidentialCredits(plan.confidential_credits ?? 0);
+      setFormDurationDays(plan.duration_days ?? 30);
       setFormDescription(plan.description || "");
       setFormBadge(plan.badge || "");
       const feats = normalizeFeatures(plan.features);
@@ -92,10 +111,16 @@ export default function AdminPlanesPage() {
       setFormName("Nuevo Paquete Corporativo");
       setFormPrice(1500000);
       setFormCredits(10);
+      setFormJobPostsCredits(15);
+      setFormFeaturedCredits(3);
+      setFormUrgentCredits(3);
+      setFormFlashCredits(1);
+      setFormConfidentialCredits(1);
+      setFormDurationDays(30);
       setFormDescription("Descripción del nuevo paquete para empresas.");
       setFormBadge("Personalizado");
       setFormFeaturesText(
-        "Vacantes ilimitadas activas\n10 Combos de Verificación completos\nPoligrafía y Visitas incluidas\nSoporte prioritario"
+        "15 vacantes estándar activas\n10 Combos de Verificación completos\nPoligrafía y Visitas incluidas\nSoporte prioritario"
       );
       setFormIsActive(true);
     }
@@ -106,6 +131,7 @@ export default function AdminPlanesPage() {
     e.preventDefault();
     setLoading(true);
     setErrorMessage(null);
+    setSavedSuccess(false);
 
     const parsedFeatures = formFeaturesText
       .split("\n")
@@ -115,8 +141,14 @@ export default function AdminPlanesPage() {
     const updatedPlan: SubscriptionPlan = {
       id: formId,
       name: formName.trim(),
-      price: Number(formPrice),
-      credits: Number(formCredits),
+      price: parseNonNegativeInt(formPrice, 0),
+      credits: parseNonNegativeInt(formCredits, 0),
+      job_posts_credits: parseNonNegativeInt(formJobPostsCredits, 0),
+      featured_credits: parseNonNegativeInt(formFeaturedCredits, 0),
+      urgent_credits: parseNonNegativeInt(formUrgentCredits, 0),
+      flash_credits: parseNonNegativeInt(formFlashCredits, 0),
+      confidential_credits: parseNonNegativeInt(formConfidentialCredits, 0),
+      duration_days: parseNonNegativeInt(formDurationDays, 30),
       description: formDescription.trim(),
       badge: formBadge.trim() || null,
       features: parsedFeatures,
@@ -125,27 +157,18 @@ export default function AdminPlanesPage() {
       updated_at: new Date().toISOString(),
     };
 
-    // 1. Update local state & cache
-    const existingIndex = plans.findIndex((p) => p.id === formId);
-    let newPlansList: SubscriptionPlan[];
-
-    if (existingIndex >= 0) {
-      newPlansList = [...plans];
-      newPlansList[existingIndex] = updatedPlan;
-    } else {
-      newPlansList = [...plans, updatedPlan];
-    }
-
-    setPlans(newPlansList);
-    setStoredPlans(newPlansList);
-
-    // 2. Persist in Supabase
     try {
       const { error } = await supabase.from("subscription_plans").upsert({
         id: updatedPlan.id,
         name: updatedPlan.name,
         price: updatedPlan.price,
         credits: updatedPlan.credits,
+        job_posts_credits: updatedPlan.job_posts_credits,
+        featured_credits: updatedPlan.featured_credits,
+        urgent_credits: updatedPlan.urgent_credits,
+        flash_credits: updatedPlan.flash_credits,
+        confidential_credits: updatedPlan.confidential_credits,
+        duration_days: updatedPlan.duration_days,
         description: updatedPlan.description,
         badge: updatedPlan.badge,
         features: updatedPlan.features as any,
@@ -155,15 +178,31 @@ export default function AdminPlanesPage() {
       });
 
       if (error) {
-        console.warn("Supabase upsert note:", error.message);
+        setErrorMessage(
+          `No se pudo guardar el plan en Supabase: ${error.message || "Error al persistir en base de datos."}`
+        );
+        return;
       }
 
+      const existingIndex = plans.findIndex((p) => p.id === formId);
+      let newPlansList: SubscriptionPlan[];
+
+      if (existingIndex >= 0) {
+        newPlansList = [...plans];
+        newPlansList[existingIndex] = updatedPlan;
+      } else {
+        newPlansList = [...plans, updatedPlan];
+      }
+
+      setPlans(newPlansList);
+      setStoredPlans(newPlansList);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3500);
       setIsModalOpen(false);
     } catch (err: any) {
-      setSavedSuccess(true);
-      setIsModalOpen(false);
+      setErrorMessage(
+        `Error de red al guardar el plan: ${err?.message || "Verifica tu conexión e intenta nuevamente."}`
+      );
     } finally {
       setLoading(false);
     }
@@ -287,26 +326,69 @@ export default function AdminPlanesPage() {
                   </span>
                 </div>
 
-                {/* Price Display */}
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-2xl font-semibold text-slate-900 tracking-tight tabular-nums font-mono">
-                      ${plan.price.toLocaleString("es-CO")}
+                {/* Price & Quotas Summary */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl font-semibold text-slate-900 tracking-tight tabular-nums font-mono">
+                        ${plan.price.toLocaleString("es-CO")}
+                      </span>
+                      <span className="text-[11px] text-slate-500">COP</span>
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-600 tabular-nums">
+                      {(plan.duration_days ?? 30) > 0
+                        ? `Vigencia: ${plan.duration_days ?? 30} días`
+                        : "Sin vencimiento"}
                     </span>
-                    <span className="text-[11px] text-slate-500">COP</span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/60">
-                    <span>Créditos de Estudio:</span>
-                    <strong className="text-slate-900 font-semibold font-mono tabular-nums">
-                      {plan.credits} {plan.credits === 1 ? "crédito" : "créditos"}
-                    </strong>
-                  </div>
+
                   {plan.credits > 0 && (
                     <div className="flex items-center justify-between text-[10px] text-emerald-700 font-medium">
-                      <span>Costo Unitario:</span>
-                      <span className="font-mono tabular-nums">${unitCost.toLocaleString("es-CO")} COP / estudio</span>
+                      <span>Costo unitario por estudio:</span>
+                      <span className="font-mono tabular-nums">
+                        ${unitCost.toLocaleString("es-CO")} COP
+                      </span>
                     </div>
                   )}
+
+                  <div className="pt-2 border-t border-slate-200/70 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Estudios:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.credits}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Vacantes:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.job_posts_credits ?? 0}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Destacadas:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.featured_credits ?? 0}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Urgentes:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.urgent_credits ?? 0}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Flash:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.flash_credits ?? 0}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Confidenciales:</span>
+                      <strong className="text-slate-900 font-mono font-semibold tabular-nums">
+                        {plan.confidential_credits ?? 0}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Features Preview */}
@@ -317,7 +399,7 @@ export default function AdminPlanesPage() {
                   <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
                     {featuresList.map((f, i) => (
                       <div key={i} className="flex items-start gap-2 text-[11px] text-slate-600">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" strokeWidth={2} />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
                         <span className="leading-tight">{f}</span>
                       </div>
                     ))}
@@ -349,7 +431,7 @@ export default function AdminPlanesPage() {
           aria-modal="true"
           aria-label={editingPlan ? `Editar plan ${editingPlan.name}` : "Crear nuevo paquete comercial"}
         >
-          <div className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg shadow-elevated p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200/90 rounded-xl w-full max-w-2xl shadow-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2">
                 <Coins className="w-4 h-4 text-slate-900" strokeWidth={1.75} />
@@ -367,22 +449,29 @@ export default function AdminPlanesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSavePlan} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Nombre del Plan *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="Ej: Pack Contratación Segura x5"
-                  className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-medium"
-                />
+            {errorMessage && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>{errorMessage}</span>
               </div>
+            )}
 
+            <form onSubmit={handleSavePlan} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Nombre del Plan *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="Ej: Pack Contratación Segura x5"
+                    className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-medium"
+                  />
+                </div>
+
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Precio en COP *
@@ -397,55 +486,158 @@ export default function AdminPlanesPage() {
                     className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
                   />
                   <span className="text-[10px] text-slate-500 mt-0.5 block font-mono tabular-nums">
-                    ${Number(formPrice).toLocaleString("es-CO")} COP
+                    ${Number(formPrice || 0).toLocaleString("es-CO")} COP
                   </span>
+                </div>
+              </div>
+
+              {/* Cuotas y Vigencia */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                    Cuotas Operativas y Vigencia
+                  </span>
+                  {formCredits > 0 && (
+                    <span className="text-[11px] text-emerald-700 font-mono font-medium tabular-nums">
+                      ${Math.round(formPrice / formCredits).toLocaleString("es-CO")} COP / estudio
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Estudios de Seguridad / Poligrafía
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={1000}
+                      value={formCredits}
+                      onChange={(e) => setFormCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Vacantes Estándar
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={5000}
+                      value={formJobPostsCredits}
+                      onChange={(e) => setFormJobPostsCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Ofertas Destacadas
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={1000}
+                      value={formFeaturedCredits}
+                      onChange={(e) => setFormFeaturedCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Se Precisa Urgente
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={1000}
+                      value={formUrgentCredits}
+                      onChange={(e) => setFormUrgentCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Publicación Flash
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={1000}
+                      value={formFlashCredits}
+                      onChange={(e) => setFormFlashCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Vacantes Confidenciales
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={1000}
+                      value={formConfidentialCredits}
+                      onChange={(e) => setFormConfidentialCredits(parseNonNegativeInt(e.target.value, 0))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                      Vigencia del Plan (días)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={3650}
+                      value={formDurationDays}
+                      onChange={(e) => setFormDurationDays(parseNonNegativeInt(e.target.value, 30))}
+                      className="w-full h-9 bg-white border border-slate-200/90 rounded-md px-3 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Insignia / Badge Destacado (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={formBadge}
+                    onChange={(e) => setFormBadge(e.target.value)}
+                    placeholder="Ej: Más Vendido, Gran Volumen, Recomendado"
+                    className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Créditos de Estudio *
+                    Descripción Corta
                   </label>
                   <input
-                    type="number"
-                    required
-                    min={0}
-                    max={500}
-                    value={formCredits}
-                    onChange={(e) => setFormCredits(Number(e.target.value))}
-                    className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
+                    type="text"
+                    value={formDescription}
+                    onChange={(e) => setFormDescription(e.target.value)}
+                    placeholder="Descripción resumida para el card comercial"
+                    className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
                   />
-                  <span className="text-[10px] text-slate-500 mt-0.5 block tabular-nums">
-                    {formCredits > 0
-                      ? `$${Math.round(formPrice / formCredits).toLocaleString("es-CO")} / estudio`
-                      : "Sin créditos"}
-                  </span>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Insignia / Badge Destacado (Opcional)
-                </label>
-                <input
-                  type="text"
-                  value={formBadge}
-                  onChange={(e) => setFormBadge(e.target.value)}
-                  placeholder="Ej: Más Vendido, Gran Volumen, Recomendado"
-                  className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Descripción Corta
-                </label>
-                <input
-                  type="text"
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Descripción resumida para el card comercial"
-                  className="w-full h-10 bg-white border border-slate-200/90 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                />
               </div>
 
               <div>

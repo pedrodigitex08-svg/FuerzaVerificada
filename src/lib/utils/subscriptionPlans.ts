@@ -7,6 +7,12 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     name: "Cazatalentos Inicial",
     price: 0,
     credits: 0,
+    job_posts_credits: 1,
+    featured_credits: 0,
+    urgent_credits: 0,
+    flash_credits: 0,
+    confidential_credits: 0,
+    duration_days: 30,
     description: "Ideal para evaluar el flujo de candidatos y probar el Semáforo del Curso en 1 vacante puntual.",
     features: [
       "1 vacante activa simultánea",
@@ -24,6 +30,12 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     name: "Pack Contratación Segura x5",
     price: 850000,
     credits: 5,
+    job_posts_credits: 10,
+    featured_credits: 2,
+    urgent_credits: 2,
+    flash_credits: 1,
+    confidential_credits: 1,
+    duration_days: 30,
     description: "Para empresas que necesitan cubrir relevos urgentes y blindar ingresos con antecedentes, visita y poligrafía.",
     features: [
       "Vacantes ilimitadas activas en el mes",
@@ -42,6 +54,12 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     name: "Pack Operación Blindada x15",
     price: 2250000,
     credits: 15,
+    job_posts_credits: 30,
+    featured_credits: 6,
+    urgent_credits: 6,
+    flash_credits: 3,
+    confidential_credits: 3,
+    duration_days: 30,
     description: "Diseñado para licitaciones, aperturas de nuevos servicios y empresas de vigilancia de escala nacional.",
     features: [
       "Vacantes ilimitadas con máxima prioridad",
@@ -57,6 +75,62 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
   },
 ];
 
+function toNonNegativeInt(value: unknown, fallback = 0): number {
+  if (value === null || value === undefined || value === "") {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || Number.isNaN(parsed)) {
+    return fallback;
+  }
+  return Math.max(0, Math.floor(parsed));
+}
+
+/**
+ * Normalizes a raw subscription plan row so all quota integers are valid (>= 0).
+ */
+export function normalizeSubscriptionPlan(item: any): SubscriptionPlan {
+  const defaultMatch = DEFAULT_PLANS.find((plan) => plan.id === item?.id);
+
+  return {
+    id: String(item?.id || ""),
+    name: String(item?.name || "Plan Corporativo"),
+    price: toNonNegativeInt(item?.price, defaultMatch?.price ?? 0),
+    credits: toNonNegativeInt(item?.credits, defaultMatch?.credits ?? 0),
+    job_posts_credits: toNonNegativeInt(
+      item?.job_posts_credits,
+      defaultMatch?.job_posts_credits ?? 0
+    ),
+    featured_credits: toNonNegativeInt(
+      item?.featured_credits,
+      defaultMatch?.featured_credits ?? 0
+    ),
+    urgent_credits: toNonNegativeInt(
+      item?.urgent_credits,
+      defaultMatch?.urgent_credits ?? 0
+    ),
+    flash_credits: toNonNegativeInt(
+      item?.flash_credits,
+      defaultMatch?.flash_credits ?? 0
+    ),
+    confidential_credits: toNonNegativeInt(
+      item?.confidential_credits,
+      defaultMatch?.confidential_credits ?? 0
+    ),
+    duration_days: toNonNegativeInt(
+      item?.duration_days,
+      defaultMatch?.duration_days ?? 30
+    ),
+    description: item?.description || "",
+    features: normalizeFeatures(item?.features),
+    badge: item?.badge || null,
+    is_active: item?.is_active ?? true,
+    sort_order: toNonNegativeInt(item?.sort_order, defaultMatch?.sort_order ?? 0),
+    created_at: item?.created_at,
+    updated_at: item?.updated_at,
+  };
+}
+
 /**
  * Returns cached plans from localStorage or defaults.
  */
@@ -67,7 +141,7 @@ export function getStoredPlans(): SubscriptionPlan[] {
       try {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          return parsed.map((item) => normalizeSubscriptionPlan(item));
         }
       } catch {}
     }
@@ -113,18 +187,9 @@ export async function fetchSubscriptionPlans(supabaseClient?: any): Promise<Subs
       .order("sort_order", { ascending: true });
 
     if (!error && data && data.length > 0) {
-      const formatted: SubscriptionPlan[] = data.map((item: any) => ({
-        id: item.id,
-        name: item.name,
-        price: Number(item.price),
-        credits: Number(item.credits),
-        description: item.description || "",
-        features: normalizeFeatures(item.features),
-        badge: item.badge || null,
-        is_active: item.is_active ?? true,
-        sort_order: item.sort_order ?? 0,
-        updated_at: item.updated_at,
-      }));
+      const formatted: SubscriptionPlan[] = data.map((item: any) =>
+        normalizeSubscriptionPlan(item)
+      );
 
       setStoredPlans(formatted);
       return formatted;

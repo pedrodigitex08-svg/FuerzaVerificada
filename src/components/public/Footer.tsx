@@ -1,22 +1,57 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Shield,
   Lock,
-  FileCheck,
   CheckCircle,
-  MapPin,
   Phone,
-  Mail,
-  ExternalLink,
 } from "lucide-react";
 import { useAuth } from "@/lib/supabase/useAuth";
+import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  getStoredWhatsAppSalesNumber,
+} from "@/lib/utils/whatsappTemplates";
+
+function formatSalesPhoneDisplay(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("57") && digits.length === 12) {
+    return `+57 ${digits.slice(2, 5)} ${digits.slice(5, 8)} ${digits.slice(8)}`;
+  }
+  return `+${digits}`;
+}
 
 export function Footer() {
   const { role, isAuthenticated } = useAuth();
   const isCompany = role === "company";
   const isCandidate = role === "candidate";
+  const [salesPhone, setSalesPhone] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
+
+  useEffect(() => {
+    let isMounted = true;
+    const cached = getStoredWhatsAppSalesNumber();
+    if (cached) {
+      setSalesPhone(cached);
+    }
+
+    const supabase = createClient();
+    fetchOfficialWhatsAppSalesNumber(supabase).then((officialNumber) => {
+      if (isMounted && officialNumber) {
+        setSalesPhone(officialNumber);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const supportWhatsAppUrl = `https://wa.me/${salesPhone}?text=${encodeURIComponent(
+    "Hola, requiero asistencia en FuerzaVerificada"
+  )}`;
 
   return (
     <footer className="bg-white text-[#4B5968] border-t border-[#E1E4E9]">
@@ -185,13 +220,15 @@ export function Footer() {
               </li>
               <li className="pt-1">
                 <a
-                  href="https://wa.me/573133778276?text=Hola,%20requiero%20asistencia%20en%20FuerzaVerificada"
+                  href={supportWhatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-emerald-700 font-semibold hover:underline inline-flex items-center gap-1.5"
                 >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span className="tabular-nums">Soporte WhatsApp (+57 313 377 8276)</span>
+                  <Phone className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span className="tabular-nums">
+                    Soporte WhatsApp ({formatSalesPhoneDisplay(salesPhone)})
+                  </span>
                 </a>
               </li>
               <li className="text-[11px] text-[#627384]">

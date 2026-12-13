@@ -19,11 +19,13 @@ import {
 import { Navbar } from "@/components/public/Navbar";
 import { Footer } from "@/components/public/Footer";
 import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
   generatePackageRechargeLink,
   getStoredWhatsAppSalesNumber,
-  setStoredWhatsAppSalesNumber,
 } from "@/lib/utils/whatsappTemplates";
 import {
+  DEFAULT_PLANS,
   getStoredPlans,
   fetchSubscriptionPlans,
   normalizeFeatures,
@@ -74,8 +76,8 @@ const B2B_BENEFITS = [
 export default function PricingPage() {
   const router = useRouter();
   const { role, isAuthenticated, isLoading: authLoading } = useAuth();
-  const [plans, setPlans] = useState<SubscriptionPlan[]>(getStoredPlans());
-  const [salesPhone, setSalesPhone] = useState(getStoredWhatsAppSalesNumber());
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_PLANS);
+  const [salesPhone, setSalesPhone] = useState(DEFAULT_WHATSAPP_SALES_NUMBER);
 
   useEffect(() => {
     if (!authLoading && role === "candidate") {
@@ -84,32 +86,40 @@ export default function PricingPage() {
   }, [authLoading, role, router]);
 
   useEffect(() => {
+    let isMounted = true;
+
     async function loadData() {
+      const cachedPlans = getStoredPlans();
+      if (isMounted && cachedPlans.length > 0) {
+        setPlans(cachedPlans);
+      }
+
+      const cachedPhone = getStoredWhatsAppSalesNumber();
+      if (isMounted && cachedPhone) {
+        setSalesPhone(cachedPhone);
+      }
+
       const supabase = createClient();
 
-      // 1. Fetch sales WhatsApp number
-      try {
-        const { data, error } = await supabase
-          .from("platform_settings")
-          .select("whatsapp_sales_number")
-          .limit(1)
-          .maybeSingle();
+      const [officialPhone, remotePlans] = await Promise.all([
+        fetchOfficialWhatsAppSalesNumber(supabase),
+        fetchSubscriptionPlans(supabase),
+      ]);
 
-        if (!error && (data as any)?.whatsapp_sales_number) {
-          const num = (data as any).whatsapp_sales_number;
-          setSalesPhone(num);
-          setStoredWhatsAppSalesNumber(num);
-        }
-      } catch {}
+      if (isMounted && officialPhone) {
+        setSalesPhone(officialPhone);
+      }
 
-      // 2. Fetch dynamic subscription plans
-      const remotePlans = await fetchSubscriptionPlans(supabase);
-      if (remotePlans && remotePlans.length > 0) {
+      if (isMounted && remotePlans && remotePlans.length > 0) {
         setPlans(remotePlans);
       }
     }
 
     loadData();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const publishTarget =
@@ -234,9 +244,10 @@ export default function PricingPage() {
             </div>
             <Link
               href={publishTarget}
-              className="rounded-full bg-white hover:bg-slate-100 text-[#0B3B70] font-bold text-xs sm:text-sm px-7 py-3.5 shadow-sm transition-colors shrink-0"
+              className="rounded-full bg-white hover:bg-slate-100 text-[#0B3B70] font-bold text-xs sm:text-sm px-7 py-3.5 shadow-sm transition-colors shrink-0 inline-flex items-center gap-2"
             >
-              Publica tu oferta ahora →
+              <span>Publica tu oferta ahora</span>
+              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
             </Link>
           </div>
         </div>
@@ -273,105 +284,164 @@ export default function PricingPage() {
                   supportPhone: salesPhone,
                 });
 
-                return (
-                  <div
-                    key={plan.id}
-                    className={`rounded-2xl bg-white p-7 flex flex-col justify-between relative transition-all duration-200 ${
-                      isHighlight
-                        ? "border-2 border-[#0B3B70] shadow-md ring-2 ring-[#0B3B70]/10"
-                        : "border border-slate-200 shadow-sm hover:border-[#005DA4]"
-                    }`}
-                  >
-                    {plan.badge && (
-                      <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#0B3B70] text-white text-[11px] font-bold rounded-full uppercase tracking-wider shadow-sm whitespace-nowrap">
-                        {plan.badge}
-                      </div>
-                    )}
+                  const quotaRows = [
+                    {
+                      label: "Estudios de Seguridad / Poligrafía",
+                      value: Number(plan.credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "estudio" : "estudios"),
+                    },
+                    {
+                      label: "Vacantes Estándar",
+                      value: Number(plan.job_posts_credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "vacante" : "vacantes"),
+                    },
+                    {
+                      label: "Ofertas Destacadas",
+                      value: Number(plan.featured_credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "crédito" : "créditos"),
+                    },
+                    {
+                      label: "Se Precisa Urgente",
+                      value: Number(plan.urgent_credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "crédito" : "créditos"),
+                    },
+                    {
+                      label: "Publicación Flash",
+                      value: Number(plan.flash_credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "crédito" : "créditos"),
+                    },
+                    {
+                      label: "Vacantes Confidenciales",
+                      value: Number(plan.confidential_credits ?? 0),
+                      unit: (v: number) => (v === 1 ? "crédito" : "créditos"),
+                    },
+                    {
+                      label: "Vigencia del Plan",
+                      value: Number(plan.duration_days ?? 0),
+                      unit: (v: number) => (v === 1 ? "día" : "días"),
+                    },
+                  ].filter((item) => item.value > 0);
 
-                    <div className="space-y-5">
-                      <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#005DA4]">
-                          {plan.credits === 0
-                            ? "Plan Inicial"
-                            : plan.credits >= 15
-                            ? "Gran Volumen / Corporativo"
-                            : "Paquete Operativo Recomendado"}
-                        </span>
-                        <h3 className="text-xl font-bold tracking-tight text-slate-900 mt-1">{plan.name}</h3>
-                        {plan.description && (
-                          <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                            {plan.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="pt-1">
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums font-mono">
-                            ${plan.price.toLocaleString("es-CO")}
-                          </span>
-                          <span className="text-xs text-slate-500 font-medium">
-                            COP {plan.credits === 0 ? "/ mes" : "/ paquete"}
-                          </span>
+                  return (
+                    <div
+                      key={plan.id}
+                      className={`rounded-2xl bg-white p-7 flex flex-col justify-between relative transition-all duration-200 ${
+                        isHighlight
+                          ? "border-2 border-[#0B3B70] shadow-md ring-2 ring-[#0B3B70]/10"
+                          : "border border-slate-200 shadow-sm hover:border-[#005DA4]"
+                      }`}
+                    >
+                      {plan.badge && (
+                        <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-1 bg-[#0B3B70] text-white text-[11px] font-bold rounded-full uppercase tracking-wider shadow-sm whitespace-nowrap">
+                          {plan.badge}
                         </div>
-                        {plan.credits > 0 ? (
-                          <span className="inline-block mt-2 text-[11px] text-emerald-800 font-semibold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full tabular-nums">
-                            ${Math.round(plan.price / plan.credits).toLocaleString("es-CO")} COP por candidato blindado ({plan.credits} créditos)
+                      )}
+
+                      <div className="space-y-5">
+                        <div>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#005DA4]">
+                            {plan.credits === 0
+                              ? "Plan Inicial"
+                              : plan.credits >= 15
+                              ? "Gran Volumen / Corporativo"
+                              : "Paquete Operativo Recomendado"}
                           </span>
+                          <h3 className="text-xl font-bold tracking-tight text-slate-900 mt-1">{plan.name}</h3>
+                          {plan.description && (
+                            <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                              {plan.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-1">
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-3xl font-extrabold tracking-tight text-slate-900 tabular-nums font-mono">
+                              ${plan.price.toLocaleString("es-CO")}
+                            </span>
+                            <span className="text-xs text-slate-500 font-medium">
+                              COP {plan.credits === 0 ? "/ mes" : "/ paquete"}
+                            </span>
+                          </div>
+                          {plan.credits > 0 ? (
+                            <span className="inline-block mt-2 text-[11px] text-emerald-800 font-semibold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full tabular-nums">
+                              ${Math.round(plan.price / plan.credits).toLocaleString("es-CO")} COP por candidato blindado ({plan.credits} créditos)
+                            </span>
+                          ) : (
+                            <span className="inline-block mt-2 text-[11px] text-slate-500 font-medium">Acceso gratuito para empresas</span>
+                          )}
+                        </div>
+
+                        {quotaRows.length > 0 && (
+                          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                              Cuotas incluidas
+                            </span>
+                            <div className="divide-y divide-slate-200/70">
+                              {quotaRows.map((row) => (
+                                <div
+                                  key={row.label}
+                                  className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <span className="text-slate-600">{row.label}</span>
+                                  <span className="font-mono font-semibold text-slate-900 tabular-nums shrink-0">
+                                    {row.value} {row.unit(row.value)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="border-t border-slate-100 pt-5 space-y-2.5 text-xs text-slate-800">
+                          {featuresList.map((feat, idx) => {
+                            const isExcluded = feat.startsWith("Sin ");
+                            return (
+                              <div
+                                key={idx}
+                                className={`flex items-center gap-2.5 ${
+                                  isExcluded ? "text-slate-400" : ""
+                                }`}
+                              >
+                                {isExcluded ? (
+                                  <span className="w-4 h-4 flex items-center justify-center text-xs font-semibold shrink-0">
+                                    -
+                                  </span>
+                                ) : (
+                                  <Check
+                                    className="w-4 h-4 text-emerald-600 shrink-0"
+                                    strokeWidth={1.75}
+                                  />
+                                )}
+                                <span className="font-medium">{feat}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="pt-7">
+                        {plan.price === 0 ? (
+                          <Link
+                            href={publishTarget}
+                            className="w-full h-11 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center justify-center transition-colors shadow-sm"
+                          >
+                            Publica tu oferta
+                          </Link>
                         ) : (
-                          <span className="inline-block mt-2 text-[11px] text-slate-500 font-medium">Acceso gratuito para siempre</span>
+                          <a
+                            href={whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-4 text-xs font-semibold transition-all duration-200 flex items-center justify-center gap-2 shadow-sm text-center"
+                          >
+                            <MessageCircle className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
+                            <span>Adquirir Paquete por WhatsApp</span>
+                          </a>
                         )}
                       </div>
-
-                      <div className="border-t border-slate-100 pt-5 space-y-2.5 text-xs text-slate-800">
-                        {featuresList.map((feat, idx) => {
-                          const isExcluded = feat.startsWith("Sin ");
-                          return (
-                            <div
-                              key={idx}
-                              className={`flex items-center gap-2.5 ${
-                                isExcluded ? "text-slate-400" : ""
-                              }`}
-                            >
-                              {isExcluded ? (
-                                <span className="w-4 h-4 flex items-center justify-center text-xs font-semibold shrink-0">
-                                  -
-                                </span>
-                              ) : (
-                                <Check
-                                  className="w-4 h-4 text-emerald-600 shrink-0"
-                                  strokeWidth={2.5}
-                                />
-                              )}
-                              <span className="font-medium">{feat}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
                     </div>
-
-                    <div className="pt-7">
-                      {plan.price === 0 ? (
-                        <Link
-                          href={publishTarget}
-                          className="w-full h-11 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center justify-center transition-colors shadow-sm"
-                        >
-                          Publica tu oferta
-                        </Link>
-                      ) : (
-                        <a
-                          href={whatsappUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-4 text-xs font-semibold transition-all duration-200 flex items-center justify-center gap-2 shadow-sm text-center"
-                        >
-                          <MessageCircle className="w-4 h-4 text-emerald-400" strokeWidth={2} />
-                          <span>Adquirir Paquete por WhatsApp</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
+                  );
               })}
           </div>
         </div>

@@ -1,3 +1,5 @@
+import { createClient } from "@/lib/supabase/client";
+
 /**
  * Cleans phone number and formats it with Colombian country code 57.
  */
@@ -92,6 +94,64 @@ export function setStoredWhatsAppSalesNumber(phone: string): void {
     const clean = formatColombiaPhone(phone);
     localStorage.setItem("fv_whatsapp_sales_number", clean);
   }
+}
+
+/**
+ * Reads the official corporate sales WhatsApp number from public.platform_settings (id = 'global'),
+ * synchronizes local cache if valid, and falls back safely on network errors.
+ */
+export async function fetchOfficialWhatsAppSalesNumber(
+  supabaseClient?: any
+): Promise<string> {
+  try {
+    const client = supabaseClient || createClient();
+    const { data, error } = await client
+      .from("platform_settings")
+      .select("whatsapp_sales_number")
+      .eq("id", "global")
+      .maybeSingle();
+
+    if (!error && data?.whatsapp_sales_number) {
+      const clean = formatColombiaPhone(String(data.whatsapp_sales_number));
+      if (clean && clean.length >= 10) {
+        setStoredWhatsAppSalesNumber(clean);
+        return clean;
+      }
+    }
+  } catch {
+    // Fallback gracefully to stored/default number
+  }
+
+  return getStoredWhatsAppSalesNumber();
+}
+
+export interface BoostUpgradeParams {
+  companyName: string;
+  planName?: string | null;
+  itemLabel: string;
+  salesNumber?: string;
+}
+
+/**
+ * Generates a WhatsApp link for companies requesting to recharge job posts or a specific boost from the publisher.
+ */
+export function generateBoostUpgradeLink(params: BoostUpgradeParams): string {
+  const phone = formatColombiaPhone(
+    params.salesNumber || getStoredWhatsAppSalesNumber()
+  );
+  const company = params.companyName?.trim() || "Empresa Cliente";
+  const planSegment = params.planName?.trim()
+    ? ` (Plan actual: ${params.planName.trim()})`
+    : "";
+  const item = params.itemLabel?.trim() || "créditos de publicación y potenciadores";
+
+  const text = `Hola equipo comercial de *FuerzaVerificada*, me comunico de *${company}*${planSegment}.
+
+Deseamos ampliar o recargar nuestro saldo de *${item}* para publicar nuestras vacantes activas.
+
+¿Nos pueden compartir la cotización y activar los créditos en nuestro panel corporativo?`;
+
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
 export interface PackageRechargeParams {
