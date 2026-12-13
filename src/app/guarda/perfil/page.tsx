@@ -23,11 +23,16 @@ import {
   Lightbulb,
   Camera,
   X,
-  Sparkles,
   GraduationCap,
   Car,
   Trash2,
   Calendar,
+  Clock,
+  XCircle,
+  Shirt,
+  Ruler,
+  Footprints,
+  HardHat,
 } from "lucide-react";
 import { SecurityRoleType } from "@/types/database";
 import {
@@ -244,9 +249,6 @@ export default function PerfilGuardaPage() {
 
   // Estados de carga individual de archivos
   const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
-
-  // Popover del medidor circular flotante
-  const [showProgressTooltip, setShowProgressTooltip] = useState(false);
 
   // Referencias para inputs tipo archivo
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1286,13 +1288,6 @@ export default function PerfilGuardaPage() {
     (acc, item) => (item.done ? acc + item.weight : acc),
     0
   );
-  const pendingCount = checklist.filter((item) => !item.done).length;
-
-  // Cálculo de círculo SVG
-  const radius = 24;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset =
-    circumference - (totalPercentage / 100) * circumference;
 
   if (isLoading) {
     return (
@@ -1304,18 +1299,18 @@ export default function PerfilGuardaPage() {
   }
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6">
       {/* ALERTA DE TOAST FLOTANTE */}
       {successToast && (
-        <div className="fixed top-20 right-4 z-50 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5 animate-in fade-in slide-in-from-top-2">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+        <div className="fixed top-20 right-4 z-50 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" strokeWidth={1.75} />
           <span className="text-xs font-semibold">{successToast}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="fixed top-20 right-4 z-50 bg-rose-50 border border-rose-300 text-rose-900 px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5 animate-in fade-in slide-in-from-top-2">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+        <div className="fixed top-20 right-4 z-50 bg-rose-50 border border-rose-300 text-rose-900 px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2.5">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" strokeWidth={1.75} />
           <span className="text-xs font-semibold">{errorMessage}</span>
           <button
             type="button"
@@ -1327,49 +1322,43 @@ export default function PerfilGuardaPage() {
         </div>
       )}
 
-      {/* 1. SUB-BARRA SUPERIOR TIPO PÍLDORA (MI ÁREA / HOJA DE VIDA ESTILO COMPUTRABAJO) */}
-      <div className="bg-[#EAF3FA]/80 p-1.5 rounded-full flex items-center justify-between max-w-4xl mx-auto border border-[#D5E6F5] overflow-x-auto scrollbar-none shadow-2xs">
-        <Link
-          href="/guarda/perfil"
-          className="bg-[#0B3B70] text-white rounded-full px-5 sm:px-6 py-2 text-xs font-semibold shadow-xs flex items-center gap-2 shrink-0 transition-colors"
-        >
-          <User className="w-3.5 h-3.5" />
-          <span>Hoja de Vida</span>
-        </Link>
-        <Link
-          href="/guarda/postulaciones"
-          className="text-slate-700 hover:text-[#0B3B70] hover:bg-white/90 rounded-full px-4 sm:px-5 py-2 text-xs font-medium shrink-0 transition-colors"
-        >
-          Mis Aplicaciones
-        </Link>
+      {/* 1. ENCABEZADO PRINCIPAL ALINEADO AL GRID MAX-W-7XL */}
+      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            Mi Hoja de Vida
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Gestiona tu perfil operativo, especialidades, formación académica y soportes verificados.
+          </p>
+        </div>
         <Link
           href="/guarda/documentos"
-          className="text-slate-700 hover:text-[#0B3B70] hover:bg-white/90 rounded-full px-4 sm:px-5 py-2 text-xs font-medium shrink-0 transition-colors"
+          className="rounded-full bg-white hover:bg-[#EAF3FA] text-[#0B3B70] border border-slate-200 text-xs font-semibold px-4 py-2 inline-flex items-center gap-1.5 self-start sm:self-auto shadow-sm transition-colors"
         >
-          Configuración de HV & Soportes
-        </Link>
-        <Link
-          href="/guarda/academias"
-          className="text-slate-700 hover:text-[#0B3B70] hover:bg-white/90 rounded-full px-4 sm:px-5 py-2 text-xs font-medium shrink-0 transition-colors"
-        >
-          Academias Aliadas
+          <Shield className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+          <span>Configurar HV y Soportes</span>
         </Link>
       </div>
 
       {/* INSIGNIA DE ESTADO DE VERIFICACIÓN DE ANTECEDENTES (FASE B) */}
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         {isVerified && verificationStatus === "aprobado" ? (
-          <div className="flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-2xl sm:rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-2xs">
-            <span>✓ Perfil Verificado</span>
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-2xl sm:rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shadow-sm">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+              <span>Perfil Verificado</span>
+            </span>
             <span className="text-[11px] font-normal text-emerald-700">
               • Habilitado para postularte a todas las vacantes
             </span>
           </div>
         ) : verificationStatus === "rechazado" ? (
-          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+          <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
             <div className="flex items-start gap-2.5 text-xs">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold shrink-0">
-                ✕ Requiere Corrección
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold shrink-0">
+                <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" strokeWidth={1.75} />
+                <span>Requiere Corrección</span>
               </span>
               <span className="text-rose-800 leading-relaxed">
                 {verificationNotes ||
@@ -1384,8 +1373,11 @@ export default function PerfilGuardaPage() {
             </Link>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-2xl sm:rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold shadow-2xs">
-            <span>⏳ En Verificación de Antecedentes</span>
+          <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-2xl sm:rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold shadow-sm">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+              <span>En Verificación de Antecedentes</span>
+            </span>
             <span className="text-[11px] font-normal text-amber-700">
               • Nuestro equipo está validando tu cédula y soportes
             </span>
@@ -1398,7 +1390,7 @@ export default function PerfilGuardaPage() {
         {/* ========================================================================= */}
         {/* COLUMNA IZQUIERDA PRINCIPAL (lg:col-span-8) - TARJETA BLANCA CONTINUA     */}
         {/* ========================================================================= */}
-        <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-2xs space-y-8">
+        <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-sm space-y-8">
           {/* --------------------------------------------------------------------- */}
           {/* SECCIÓN A: CABECERA CON FOTO, BOTÓN + Y CONTACTO (✏️)                 */}
           {/* --------------------------------------------------------------------- */}
@@ -1407,7 +1399,7 @@ export default function PerfilGuardaPage() {
               <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
                 {/* Foto circular con botón '+' flotante */}
                 <div className="relative shrink-0">
-                  <div className="w-28 h-28 rounded-full border-2 border-slate-100 shadow-xs overflow-hidden bg-[#0B3B70] text-white flex items-center justify-center font-bold text-2xl">
+                  <div className="w-28 h-28 rounded-full border-2 border-slate-100 shadow-sm overflow-hidden bg-[#0B3B70] text-white flex items-center justify-center font-bold text-2xl">
                     {avatarUrl ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
@@ -1474,9 +1466,9 @@ export default function PerfilGuardaPage() {
                       <Mail className="w-3.5 h-3.5 text-slate-400" />
                       <span>{email || authEmail || "Sin correo"}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-slate-800 font-bold font-mono">
-                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>
+                    <span className="inline-flex items-center gap-1.5 text-slate-800 font-bold">
+                      <Phone className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
+                      <span className={phone ? "font-mono tabular-nums" : "font-medium text-slate-500"}>
                         {phone ? `+57 ${phone}` : "Sin celular registrado"}
                       </span>
                     </span>
@@ -1568,7 +1560,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={handleSaveHeader}
                     disabled={isSaving}
-                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-xs"
+                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-sm"
                   >
                     Guardar
                   </button>
@@ -1731,7 +1723,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={handleSaveRole}
                     disabled={isSaving}
-                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-xs"
+                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-sm"
                   >
                     Guardar
                   </button>
@@ -1796,7 +1788,7 @@ export default function PerfilGuardaPage() {
                   {(educationStartDate ||
                     educationEndDate ||
                     educationCurrentlyStudying) && (
-                    <p className="text-[11px] text-slate-500 font-mono">
+                    <p className="text-[11px] text-slate-500">
                       Periodo:{" "}
                       {educationStartDate
                         ? formatReadableDate(educationStartDate)
@@ -1839,7 +1831,7 @@ export default function PerfilGuardaPage() {
                             <p className="text-xs text-slate-600 font-medium mt-0.5">
                               {c.academyName || "Academia de Seguridad Autorizada"}
                             </p>
-                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1 font-mono">
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                               <span>
                                 Fecha de realización:{" "}
                                 <strong className="text-slate-800">
@@ -1852,9 +1844,17 @@ export default function PerfilGuardaPage() {
                               <span>
                                 Curso SIMETRIC:{" "}
                                 <strong className={c.hasSimetricCourse ? "text-[#0B3B70]" : "text-slate-500"}>
-                                  {c.hasSimetricCourse
-                                    ? `Sí (N° ${c.simetricCourseNumber || "Registrado"})`
-                                    : "No registrado"}
+                                  {c.hasSimetricCourse ? (
+                                    <>
+                                      Sí (N°{" "}
+                                      <span className="font-mono tabular-nums">
+                                        {c.simetricCourseNumber || "Registrado"}
+                                      </span>
+                                      )
+                                    </>
+                                  ) : (
+                                    "No registrado"
+                                  )}
                                 </strong>
                               </span>
                             </div>
@@ -1872,7 +1872,7 @@ export default function PerfilGuardaPage() {
                           <p className="text-xs text-slate-600 font-medium mt-0.5">
                             {academyName}
                           </p>
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1 font-mono">
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                             <span>
                               Fecha:{" "}
                               <strong className="text-slate-800">
@@ -1883,11 +1883,17 @@ export default function PerfilGuardaPage() {
                             <span>
                               Curso SIMETRIC:{" "}
                               <strong className="text-[#0B3B70]">
-                                {hasSimetricCourse
-                                  ? `Sí (Registro: ${
-                                      simetricCourseNumber || "Activo"
-                                    })`
-                                  : "No registrado"}
+                                {hasSimetricCourse ? (
+                                  <>
+                                    Sí (Registro:{" "}
+                                    <span className="font-mono tabular-nums">
+                                      {simetricCourseNumber || "Activo"}
+                                    </span>
+                                    )
+                                  </>
+                                ) : (
+                                  "No registrado"
+                                )}
                               </strong>
                             </span>
                           </div>
@@ -2032,8 +2038,8 @@ export default function PerfilGuardaPage() {
                       }
                       className="text-xs font-semibold text-[#005DA4] hover:underline inline-flex items-center gap-1"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>+ Añadir otro curso</span>
+                      <Plus className="w-4 h-4" strokeWidth={1.75} />
+                      <span>Añadir otro curso</span>
                     </button>
                   </div>
 
@@ -2190,7 +2196,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={handleSaveCourseAndEducation}
                     disabled={isSaving}
-                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-xs"
+                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-sm"
                   >
                     Guardar
                   </button>
@@ -2347,8 +2353,8 @@ export default function PerfilGuardaPage() {
                     <label className="font-semibold text-slate-700">
                       Rol o funciones desempeñadas
                     </label>
-                    <span className="text-[11px] font-mono text-slate-400">
-                      {newExpFunctions.length} / 500 caracteres
+                    <span className="text-[11px] text-slate-400">
+                      <span className="font-mono tabular-nums">{newExpFunctions.length} / 500</span> caracteres
                     </span>
                   </div>
                   <textarea
@@ -2416,26 +2422,30 @@ export default function PerfilGuardaPage() {
                   </span>
                   <div className="flex flex-wrap gap-2">
                     <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      👕 Camisa:{" "}
+                      <Shirt className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                      <span>Camisa:</span>
                       <strong className="text-[#0B3B70]">
                         Talla {shirtSize}
                       </strong>
                     </span>
                     <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      👖 Pantalón:{" "}
+                      <Ruler className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                      <span>Pantalón:</span>
                       <strong className="text-[#0B3B70]">
                         Talla {pantsSize}
                       </strong>
                     </span>
                     <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      🥾 Calzado / Botas:{" "}
+                      <Footprints className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                      <span>Calzado / Botas:</span>
                       <strong className="text-[#0B3B70]">
                         Talla {shoesSize}
                       </strong>
                     </span>
                     {!isExemptFromMilitaryBooklet && (
                       <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                        🪖 Libreta Militar:{" "}
+                        <HardHat className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                        <span>Libreta Militar:</span>
                         <strong className="text-[#0B3B70]">
                           {bookletType}
                         </strong>
@@ -2591,7 +2601,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={handleSaveCompetencies}
                     disabled={isSaving}
-                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-xs"
+                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-sm"
                   >
                     Guardar
                   </button>
@@ -2628,7 +2638,7 @@ export default function PerfilGuardaPage() {
                   <span className="w-2 h-2 rounded-full bg-[#005DA4] shrink-0" />
                   <span>
                     <strong>Cédula de Ciudadanía:</strong>{" "}
-                    <span className="font-mono text-slate-900">
+                    <span className={nationalId && !nationalId.startsWith("TEMP-") ? "font-mono tabular-nums text-slate-900" : "text-slate-500"}>
                       {nationalId && !nationalId.startsWith("TEMP-")
                         ? nationalId
                         : "Sin registrar"}
@@ -2786,7 +2796,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={handleSaveMobility}
                     disabled={isSaving}
-                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-xs"
+                    className="px-5 py-1.5 rounded-full bg-[#0B3B70] text-white text-xs font-semibold hover:bg-[#082B54] shadow-sm"
                   >
                     Guardar
                   </button>
@@ -2822,7 +2832,7 @@ export default function PerfilGuardaPage() {
               <div className="p-4 rounded-2xl border border-slate-200 bg-[#F2F5F8] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#005DA4] shrink-0" />
-                  <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-2xs">
+                  <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-sm">
                     <FileText className="w-4 h-4 text-[#005DA4]" />
                   </div>
                   <div>
@@ -2849,7 +2859,7 @@ export default function PerfilGuardaPage() {
                     <button
                       type="button"
                       onClick={() => openSecureDocument(resumeUrl)}
-                      className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Ver</span>
@@ -2859,7 +2869,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={() => resumeInputRef.current?.click()}
                     disabled={uploadingDoc === "resume"}
-                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>
@@ -2884,7 +2894,7 @@ export default function PerfilGuardaPage() {
               <div className="p-4 rounded-2xl border border-slate-200 bg-[#F2F5F8] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#005DA4] shrink-0" />
-                  <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-2xs">
+                  <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-sm">
                     <CreditCard className="w-4 h-4 text-[#005DA4]" />
                   </div>
                   <div>
@@ -2911,7 +2921,7 @@ export default function PerfilGuardaPage() {
                     <button
                       type="button"
                       onClick={() => openSecureDocument(idCardUrl)}
-                      className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                      className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Ver</span>
@@ -2921,7 +2931,7 @@ export default function PerfilGuardaPage() {
                     type="button"
                     onClick={() => idCardInputRef.current?.click()}
                     disabled={uploadingDoc === "idCard"}
-                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>
@@ -2947,7 +2957,7 @@ export default function PerfilGuardaPage() {
                 <div className="p-4 rounded-2xl border border-slate-200 bg-[#F2F5F8] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#005DA4] shrink-0" />
-                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-2xs">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-sm">
                       <Shield className="w-4 h-4 text-[#005DA4]" />
                     </div>
                     <div>
@@ -2974,7 +2984,7 @@ export default function PerfilGuardaPage() {
                       <button
                         type="button"
                         onClick={() => openSecureDocument(libretaUrl)}
-                        className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                        className="rounded-full bg-white text-slate-700 hover:text-[#0B3B70] border border-slate-300 text-xs px-3.5 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>Ver</span>
@@ -2984,7 +2994,7 @@ export default function PerfilGuardaPage() {
                       type="button"
                       onClick={() => libretaInputRef.current?.click()}
                       disabled={uploadingDoc === "libreta"}
-                      className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                      className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>
@@ -3011,7 +3021,7 @@ export default function PerfilGuardaPage() {
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#005DA4] shrink-0" />
-                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-2xs">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0B3B70] shrink-0 shadow-sm">
                       <FileCheck className="w-4 h-4 text-emerald-600" />
                     </div>
                     <div>
@@ -3038,13 +3048,13 @@ export default function PerfilGuardaPage() {
                       type="button"
                       onClick={() => diplomaInputRef.current?.click()}
                       disabled={uploadingDoc === "diploma"}
-                      className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
+                      className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs px-4 py-1.5 font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                     >
-                      <Plus className="w-3.5 h-3.5 text-[#FFE066]" />
+                      <Plus className="w-4 h-4 text-[#FFE066]" strokeWidth={1.75} />
                       <span>
                         {uploadingDoc === "diploma"
                           ? "Subiendo..."
-                          : "+ Adjuntar diploma"}
+                          : "Adjuntar diploma"}
                       </span>
                     </button>
                     <input
@@ -3064,7 +3074,7 @@ export default function PerfilGuardaPage() {
                     {diplomasList.map((item, idx) => (
                       <div
                         key={item.id || `${item.url}-${idx}`}
-                        className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3 shadow-2xs"
+                        className="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-3 shadow-sm"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <FileCheck className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -3072,7 +3082,7 @@ export default function PerfilGuardaPage() {
                             <span className="text-xs font-semibold text-slate-800 block truncate">
                               {item.name || `Diploma ${idx + 1}`}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-mono">
+                            <span className="text-[10px] text-slate-400">
                               {formatReadableDate(item.uploaded_at)}
                             </span>
                           </div>
@@ -3110,7 +3120,7 @@ export default function PerfilGuardaPage() {
         {/* ========================================================================= */}
         <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-24">
           {/* TARJETA 1: ESTADO DE HOJA DE VIDA Y CONFIGURACIÓN */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-2xs space-y-5">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm space-y-5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 tracking-tight">
                 Estado de tu Hoja de Vida
@@ -3176,7 +3186,7 @@ export default function PerfilGuardaPage() {
 
             <Link
               href="/guarda/documentos"
-              className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white w-full py-3 text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+              className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white w-full py-3 text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
             >
               <Shield className="w-4 h-4 text-[#FFE066]" />
               <span>Configuración de HV & Soportes</span>
@@ -3186,7 +3196,7 @@ export default function PerfilGuardaPage() {
           {/* TARJETA 2: DESTACADO TURQUESA/AZUL ESTILO COMPUTRABAJO */}
           <div className="rounded-3xl bg-gradient-to-br from-[#0B3B70] to-[#005DA4] text-white p-6 shadow-md border border-[#082B54] space-y-4">
             <div className="flex items-center gap-2.5">
-              <Sparkles className="w-5 h-5 text-[#FFE066]" />
+              <Award className="w-5 h-5 text-[#FFE066]" strokeWidth={1.75} />
               <h4 className="text-sm font-bold tracking-tight text-white">
                 Prioridad de Selección B2B
               </h4>
@@ -3199,7 +3209,7 @@ export default function PerfilGuardaPage() {
               especialidades definidas, cursos vigentes y soportes validados.
             </p>
 
-            <div className="p-3 rounded-2xl bg-white/10 backdrop-blur-xs border border-white/15 space-y-1">
+            <div className="p-3 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 space-y-1">
               <span className="text-[10px] uppercase font-bold tracking-wider text-blue-200 block">
                 Cumplimiento Decreto 356
               </span>
@@ -3209,131 +3219,6 @@ export default function PerfilGuardaPage() {
               </p>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 3. MEDIDOR CIRCULAR FLOTANTE DEL PORCENTAJE REAL (0% A 100%)              */}
-      {/* ========================================================================= */}
-      <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-30">
-        <div className="relative">
-          {showProgressTooltip && (
-            <div className="absolute bottom-full right-0 mb-3 w-[calc(100vw-2rem)] sm:w-80 bg-white rounded-3xl shadow-2xl border border-slate-200 p-5 z-50 animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Award className="w-4 h-4 text-[#0B3B70]" />
-                  <span className="text-xs font-bold text-slate-900">
-                    Estado de tu Hoja de Vida
-                  </span>
-                </div>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-mono">
-                  {totalPercentage}%
-                </span>
-              </div>
-
-              <p className="text-[11px] text-slate-500 mt-2 mb-3 leading-relaxed">
-                {totalPercentage === 100
-                  ? "¡Felicitaciones! Tu Hoja de Vida está al 100% y tiene máxima visibilidad ante empresas contratistas."
-                  : `Te falta${
-                      pendingCount > 1 ? "n" : ""
-                    } ${pendingCount} elemento${
-                      pendingCount > 1 ? "s" : ""
-                    } para alcanzar el 100% de visibilidad.`}
-              </p>
-
-              <div className="space-y-1.5 text-[11px]">
-                {checklist.map((item) => (
-                  <div
-                    key={item.label}
-                    className="flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      {item.done ? (
-                        <Check
-                          className="w-3.5 h-3.5 text-emerald-600 shrink-0"
-                          strokeWidth={2.5}
-                        />
-                      ) : (
-                        <span className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" />
-                      )}
-                      <span
-                        className={
-                          item.done
-                            ? "text-slate-800 font-medium"
-                            : "text-slate-500 font-normal"
-                        }
-                      >
-                        {item.label}
-                      </span>
-                    </span>
-                    <span className="text-[10px] font-mono font-semibold text-slate-400">
-                      {item.done ? "Listo" : `+${item.weight}%`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {totalPercentage < 100 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProgressTooltip(false);
-                    window.scrollTo({ top: 300, behavior: "smooth" });
-                  }}
-                  className="mt-4 w-full py-2 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full text-xs font-semibold shadow-xs transition-colors"
-                >
-                  Completar ahora
-                </button>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowProgressTooltip(!showProgressTooltip)}
-            onMouseEnter={() => setShowProgressTooltip(true)}
-            className="w-16 h-16 rounded-full bg-white shadow-xl hover:shadow-2xl border-2 border-slate-100 flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95 group relative select-none"
-            aria-label="Ver porcentaje de Hoja de Vida"
-            title="Porcentaje de completitud de Hoja de Vida"
-          >
-            <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
-              <circle
-                cx="28"
-                cy="28"
-                r={radius}
-                className="stroke-slate-200"
-                strokeWidth="3.5"
-                fill="transparent"
-              />
-              <circle
-                cx="28"
-                cy="28"
-                r={radius}
-                className="transition-all duration-700 ease-out"
-                stroke={
-                  totalPercentage === 100
-                    ? "#10B981"
-                    : totalPercentage >= 70
-                    ? "#005DA4"
-                    : "#F59E0B"
-                }
-                strokeWidth="3.5"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                strokeLinecap="round"
-                fill="transparent"
-              />
-            </svg>
-
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-xs font-extrabold text-slate-900 font-mono tracking-tight leading-none">
-                {totalPercentage}%
-              </span>
-              <span className="text-[8px] font-bold uppercase text-slate-400 tracking-wider leading-none mt-0.5">
-                HdV
-              </span>
-            </div>
-          </button>
         </div>
       </div>
     </div>

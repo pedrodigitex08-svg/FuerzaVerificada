@@ -34,6 +34,8 @@ import {
   GraduationCap,
   Users,
   HelpCircle,
+  Lock,
+  SlidersHorizontal,
 } from "lucide-react";
 import { calculateMatchScore } from "@/lib/utils/matchCalculator";
 import {
@@ -140,6 +142,7 @@ function VacantesContent() {
   const [shiftFilter, setShiftFilter] = useState<string>("todos");
   const [contractFilter, setContractFilter] = useState<string>("todos");
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
 
   // Close dropdown on outside click / touch or Escape key
   useEffect(() => {
@@ -152,6 +155,7 @@ function VacantesContent() {
     function handleEscapeKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setOpenDropdown(null);
+        setMobileFiltersOpen(false);
       }
     }
     document.addEventListener("mousedown", handleOutsideInteraction);
@@ -905,6 +909,17 @@ function VacantesContent() {
     sortBy !== "recientes"
   );
 
+  const activeSecondaryFiltersCount = [
+    sortBy !== "recientes",
+    dateFilter !== "todas",
+    categoryFilter !== "todas",
+    Boolean(locationFilter && locationFilter !== "Todo el país"),
+    experienceFilter !== "todos",
+    salaryFilter !== "todos",
+    shiftFilter !== "todos",
+    contractFilter !== "todos",
+  ].filter(Boolean).length;
+
   const resetAllFilters = () => {
     setSearchTerm("");
     setLocationFilter("");
@@ -916,14 +931,15 @@ function VacantesContent() {
     setContractFilter("todos");
     setSortBy("recientes");
     setOpenDropdown(null);
+    setMobileFiltersOpen(false);
     router.push("/guarda/vacantes");
   };
 
   return (
-    <div className="min-h-screen bg-[#F2F5F8] text-[#313944] pb-16">
+    <div className="min-h-screen bg-[#F2F5F8] text-[#313944]">
       {/* 1. FILA SUPERIOR DE FILTROS DESPLEGABLES CON FLECHA (⌄) SOBRE FONDO #F2F5F8 */}
-      <div className="w-full bg-[#F2F5F8] border-b border-slate-200/80 md:sticky md:top-16 z-20 md:backdrop-blur-md bg-[#F2F5F8]/95 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 space-y-2.5">
+      <div className="w-full bg-[#F2F5F8] border-b border-slate-200/80 md:sticky md:top-16 z-20 md:backdrop-blur-md bg-[#F2F5F8]/95 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 md:py-3 space-y-2 md:space-y-2.5">
           {/* Barra de búsqueda móvil (visible en pantallas móviles < md donde NavbarSearchPill no está activa) */}
           <form
             onSubmit={(e) => {
@@ -940,7 +956,7 @@ function VacantesContent() {
               const qs = p.toString();
               router.push(qs ? `/guarda/vacantes?${qs}` : "/guarda/vacantes");
             }}
-            className="md:hidden flex items-center gap-1.5 bg-white border border-slate-300 rounded-full p-1 shadow-2xs"
+            className="md:hidden flex items-center gap-1.5 bg-white border border-slate-300 rounded-full p-1 shadow-sm"
           >
             <div className="flex items-center flex-1 min-w-0 px-2">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -983,19 +999,57 @@ function VacantesContent() {
             </div>
             <button
               type="submit"
-              className="w-7 h-7 rounded-full bg-[#0B3B70] text-white flex items-center justify-center shrink-0 shadow-xs cursor-pointer hover:bg-[#082B54]"
+              className="w-7 h-7 rounded-full bg-[#0B3B70] text-white flex items-center justify-center shrink-0 shadow-sm cursor-pointer hover:bg-[#082B54]"
               title="Buscar empleos"
             >
               <Search className="w-3 h-3" strokeWidth={2.5} />
             </button>
           </form>
-          <div className="flex items-center gap-2 flex-wrap pb-0.5">
+
+          {/* Barra compacta de acceso a filtros en móvil (< md) */}
+          <div className="md:hidden flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(true)}
+              className={`border rounded-full px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
+                activeSecondaryFiltersCount > 0
+                  ? "border-[#005DA4] text-[#0B3B70] bg-[#EAF3FA]"
+                  : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+              <span>Filtros</span>
+              {activeSecondaryFiltersCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#0B3B70] text-white text-[10px] font-bold tabular-nums">
+                  {activeSecondaryFiltersCount}
+                </span>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-full px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Limpiar</span>
+                </button>
+              )}
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                {sortBy === "salario" ? "Mayor salario" : "Más recientes"}
+              </span>
+            </div>
+          </div>
+
+          <div className="hidden md:flex items-center gap-2 flex-wrap pb-0.5">
             {/* 1. Filtro Ordenar */}
             <div className="relative filter-dropdown-container shrink-0">
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "sort" ? null : "sort")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   sortBy === "salario"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1043,7 +1097,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "date" ? null : "date")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   dateFilter !== "todas"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1093,7 +1147,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "cat" ? null : "cat")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   categoryFilter !== "todas"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1143,7 +1197,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "loc" ? null : "loc")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   locationFilter && locationFilter !== "Todo el país"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1187,7 +1241,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "exp" ? null : "exp")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   experienceFilter !== "todos"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1237,7 +1291,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "sal" ? null : "sal")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   salaryFilter !== "todos"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1287,7 +1341,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "shift" ? null : "shift")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   shiftFilter !== "todos"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1329,7 +1383,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={() => setOpenDropdown(openDropdown === "contract" ? null : "contract")}
-                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all whitespace-nowrap cursor-pointer ${
+                className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap cursor-pointer ${
                   contractFilter !== "todos"
                     ? "border-[#005DA4] text-[#005DA4] font-bold bg-[#EAF3FA]"
                     : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
@@ -1379,7 +1433,7 @@ function VacantesContent() {
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-full px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1 shadow-2xs whitespace-nowrap transition-colors shrink-0"
+                className="bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-full px-3.5 py-1.5 text-xs font-semibold flex items-center gap-1 shadow-sm whitespace-nowrap transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Limpiar filtros</span>
@@ -1393,7 +1447,7 @@ function VacantesContent() {
       {isApplyLockedByVerification && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4">
           {isCandidateRejected ? (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                 <div className="space-y-0.5 text-xs">
@@ -1408,14 +1462,14 @@ function VacantesContent() {
               </div>
               <Link
                 href="/guarda/documentos"
-                className="rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0"
+                className="rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
               >
                 <span>Corregir mi Hoja de Vida y Soportes</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           ) : (
-            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <Clock className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div className="space-y-0.5 text-xs">
@@ -1429,7 +1483,7 @@ function VacantesContent() {
               </div>
               <Link
                 href="/guarda/documentos"
-                className="rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0"
+                className="rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-5 py-2.5 inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors shrink-0"
               >
                 <span>Verificar mis soportes</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1476,22 +1530,22 @@ function VacantesContent() {
       )}
 
       {/* 2. LAYOUT MASTER-DETAIL DE 2 COLUMNAS (lg:grid-cols-12) */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-4 sm:mt-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           
           {/* COLUMNA IZQUIERDA: CONTADOR + LISTA DE OFERTAS (lg:col-span-5) */}
           <div className="lg:col-span-5 space-y-3">
             {/* CAJA SUPERIOR DE CONTEO ESTILO COMPUTRABAJO */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex items-center justify-between">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
                 {filteredJobs.length} Ofertas de empleo en {locationFilter || "Colombia"}
-              </h2>
-              <span className="text-xs text-slate-400 font-medium">Página 1 de 1</span>
+              </h1>
+              <span className="text-xs text-slate-400 font-medium shrink-0">Página 1 de 1</span>
             </div>
 
             {/* Listado de Ofertas */}
             {filteredJobs.length === 0 ? (
-              <div className="p-10 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+              <div className="p-10 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
                 <Briefcase className="w-10 h-10 text-slate-300 mx-auto" strokeWidth={1.5} />
                 <h3 className="text-sm font-bold text-slate-800">
                   No se encontraron ofertas con estos filtros
@@ -1526,8 +1580,8 @@ function VacantesContent() {
                       isSelected
                         ? "border-[1.5px] border-[#005DA4] shadow-sm ring-1 ring-[#005DA4]/20"
                         : job.is_featured
-                        ? "border border-amber-300/90 hover:border-amber-400 shadow-2xs"
-                        : "border border-slate-200 hover:border-slate-300 shadow-2xs"
+                        ? "border border-amber-300/90 hover:border-amber-400 shadow-sm"
+                        : "border border-slate-200 hover:border-slate-300 shadow-sm"
                     }`}
                   >
                     {/* Botón de tres puntos verticales arriba a la derecha */}
@@ -1543,39 +1597,38 @@ function VacantesContent() {
                       <MoreVertical className="w-4 h-4" />
                     </button>
 
-                    {/* Insignias de visibilidad: ★ Destacada / ⚡ Urgente */}
+                    {/* Insignias de visibilidad: Destacada / Urgente */}
                     {(job.is_featured || isUrgentJob) && (
                       <div className="flex flex-wrap items-center gap-1.5 mb-2 pr-6">
                         {job.is_featured && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                            ★ Destacada
+                            <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                            <span>Destacada</span>
                           </span>
                         )}
                         {isUrgentJob && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                            ⚡ Urgente
+                            <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                            <span>Urgente</span>
                           </span>
                         )}
                       </div>
                     )}
 
                     {/* Título en negrita */}
-                    <h3 className="text-lg font-bold text-slate-900 leading-snug pr-6 hover:text-[#005DA4] transition-colors">
+                    <h2 className="text-lg font-bold text-slate-900 leading-snug pr-6 hover:text-[#005DA4] transition-colors">
                       {job.title}
-                    </h3>
+                    </h2>
                     {job.title_complement && (
                       <p className="text-xs font-medium text-slate-500 mt-0.5 pr-6">
                         {job.title_complement}
                       </p>
                     )}
 
-                    {/* Fila Empresa + Calificación + Check azul de verificación */}
+                    {/* Fila Empresa + Check azul de verificación */}
                     <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium mt-1.5 flex-wrap">
                       {!job.hide_company_name && (
-                        <>
-                          <span className="text-amber-500 font-bold">4,8 ★</span>
-                          <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={2.5} />
-                        </>
+                        <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
                       )}
                       <span className="text-[#005DA4] font-semibold">{displayCompany}</span>
                     </div>
@@ -1606,21 +1659,17 @@ function VacantesContent() {
                       </span>
                     </div>
 
-                    {/* Pie de tarjeta: Hace X días a la izquierda + Píldora Vista a la derecha */}
+                    {/* Pie de tarjeta: Hace X días a la izquierda + estado Postulado */}
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-400">
                       <span className="flex items-center gap-1 font-normal">
-                        <Clock className="w-3 h-3 text-slate-400" />
+                        <Clock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
                         <span>{relativeDate}</span>
                       </span>
 
-                      {isApplied ? (
+                      {isApplied && (
                         <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-full px-3 py-0.5 text-xs font-semibold flex items-center gap-1">
-                          <Check className="w-3 h-3" strokeWidth={3} />
-                          Postulado
-                        </span>
-                      ) : (
-                        <span className="border border-slate-300 rounded-full px-3 py-0.5 text-xs text-slate-500 font-medium">
-                          Vista
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
+                          <span>Postulado</span>
                         </span>
                       )}
                     </div>
@@ -1632,8 +1681,8 @@ function VacantesContent() {
 
           {/* 3. COLUMNA DERECHA: PANEL DE DETALLE DE LA OFERTA SELECCIONADA (lg:col-span-7) */}
           {selectedJob ? (
-            <div className="hidden lg:block lg:col-span-7 sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto">
-              <div className="bg-white rounded-2xl border border-slate-200 p-7 shadow-2xs space-y-6">
+            <div className="hidden lg:block lg:col-span-7 lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] overflow-y-auto">
+              <div className="bg-white rounded-2xl border border-slate-200 p-7 shadow-sm space-y-6">
                 
                 {/* CABECERA DEL DETALLE ESTILO COMPUTRABAJO */}
                 <div className="flex items-start justify-between gap-4">
@@ -1642,20 +1691,22 @@ function VacantesContent() {
                       <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                         {selectedJob.is_featured && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                            ★ Destacada
+                            <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                            <span>Destacada</span>
                           </span>
                         )}
                         {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                            ⚡ Urgente
+                            <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                            <span>Urgente</span>
                           </span>
                         )}
                       </div>
                     )}
 
-                    <h1 className="text-2xl font-bold text-slate-900 leading-tight">
+                    <h2 className="text-2xl font-bold text-slate-900 leading-tight">
                       {selectedJob.title}
-                    </h1>
+                    </h2>
                     {selectedJob.title_complement && (
                       <p className="text-sm font-medium text-slate-500">
                         {selectedJob.title_complement}
@@ -1669,9 +1720,6 @@ function VacantesContent() {
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-slate-600 pt-1 flex-wrap">
-                      {!selectedJob.hide_company_name && (
-                        <span className="text-amber-500 font-bold">4,8 ★</span>
-                      )}
                       <span className="text-[#005DA4] font-semibold text-sm hover:underline cursor-pointer">
                         {getDisplayCompanyName(selectedJob)}
                       </span>
@@ -1704,7 +1752,7 @@ function VacantesContent() {
                   </div>
 
                   {/* Logo o insignia corporativa a la derecha superior */}
-                  <div className="w-14 h-14 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center font-extrabold text-lg shrink-0 shadow-2xs">
+                  <div className="w-14 h-14 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center font-extrabold text-lg shrink-0 shadow-sm">
                     {selectedJob.hide_company_name
                       ? "EC"
                       : (getDisplayCompanyName(selectedJob) || "ES").slice(0, 2).toUpperCase()}
@@ -1719,7 +1767,7 @@ function VacantesContent() {
                     disabled={isSelectedApplied}
                     aria-disabled={isSelectedApplied || isApplyLockedByVerification}
                     onClick={() => handleApply(selectedJob)}
-                    className={`font-semibold rounded-full px-9 py-2.5 text-sm transition-all shadow-xs ${
+                    className={`font-semibold rounded-full px-9 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-all shadow-sm ${
                       isSelectedApplied
                         ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] cursor-default font-bold"
                         : isApplyLockedByVerification
@@ -1729,13 +1777,16 @@ function VacantesContent() {
                         : "bg-[#0B3B70] hover:bg-[#082B54] text-white cursor-pointer"
                     }`}
                   >
-                    {isSelectedApplied
-                      ? "Ya estás postulado"
-                      : isApplyLockedByVerification
-                      ? isCandidateRejected
-                        ? "🔒 Requiere Corrección"
-                        : "🔒 En Verificación"
-                      : "Aplicar"}
+                    {isSelectedApplied ? (
+                      "Ya estás postulado"
+                    ) : isApplyLockedByVerification ? (
+                      <>
+                        <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                        <span>{isCandidateRejected ? "Requiere Corrección" : "En Verificación"}</span>
+                      </>
+                    ) : (
+                      "Aplicar"
+                    )}
                   </button>
 
                   {/* 4 Botones Circulares Azul Hielo (#EAF3FA) */}
@@ -1744,7 +1795,7 @@ function VacantesContent() {
                     <button
                       type="button"
                       onClick={() => handleToggleSave(selectedJob.id)}
-                      className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-2xs ${
+                      className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${
                         isSelectedSaved
                           ? "bg-rose-50 text-rose-600 border border-rose-200"
                           : "bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6]"
@@ -1758,7 +1809,7 @@ function VacantesContent() {
                     <button
                       type="button"
                       onClick={() => handleShare(selectedJob)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-2xs"
+                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
                       title="Compartir oferta"
                     >
                       <Share2 className="w-4 h-4" strokeWidth={2} />
@@ -1768,7 +1819,7 @@ function VacantesContent() {
                     <button
                       type="button"
                       onClick={() => handleHideJob(selectedJob.id)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-2xs"
+                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
                       title="Ocultar oferta"
                     >
                       <EyeOff className="w-4 h-4" strokeWidth={2} />
@@ -1778,7 +1829,7 @@ function VacantesContent() {
                     <button
                       type="button"
                       onClick={() => handleToggleSave(selectedJob.id)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-2xs"
+                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
                       title="Más opciones"
                     >
                       <MoreVertical className="w-4 h-4" strokeWidth={2} />
@@ -1998,13 +2049,16 @@ function VacantesContent() {
                         : "bg-[#0B3B70] hover:bg-[#082B54] text-white cursor-pointer"
                     }`}
                   >
-                    {isSelectedApplied
-                      ? "Ya estás postulado a esta vacante"
-                      : isApplyLockedByVerification
-                      ? isCandidateRejected
-                        ? "🔒 Requiere Corrección"
-                        : "🔒 En Verificación"
-                      : "Aplicar ahora a esta oferta"}
+                    {isSelectedApplied ? (
+                      "Ya estás postulado a esta vacante"
+                    ) : isApplyLockedByVerification ? (
+                      <>
+                        <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                        <span>{isCandidateRejected ? "Requiere Corrección" : "En Verificación"}</span>
+                      </>
+                    ) : (
+                      "Aplicar ahora a esta oferta"
+                    )}
                   </button>
                 </div>
               </div>
@@ -2022,7 +2076,7 @@ function VacantesContent() {
 
       {/* 4. MODAL / DRAWER EN MÓVIL CON BARRA FIJA (STICKY BOTTOM CTA) */}
       {mobileDetailOpen && selectedJob && (
-        <div className="fixed inset-0 z-50 lg:hidden bg-slate-950/70 backdrop-blur-xs flex flex-col justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 lg:hidden bg-slate-950/70 backdrop-blur-sm flex flex-col justify-end">
           <div className="bg-white rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto space-y-4 pb-24">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="text-xs font-bold text-[#005DA4]">
@@ -2042,12 +2096,14 @@ function VacantesContent() {
               <div className="flex flex-wrap gap-1.5">
                 {selectedJob.is_featured && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                    ★ Destacada
+                    <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                    <span>Destacada</span>
                   </span>
                 )}
                 {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                    ⚡ Urgente
+                    <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                    <span>Urgente</span>
                   </span>
                 )}
               </div>
@@ -2164,7 +2220,7 @@ function VacantesContent() {
                   setMobileDetailOpen(false);
                 }
               }}
-              className={`rounded-full px-6 py-2.5 text-xs font-bold transition-all shadow-md ${
+              className={`rounded-full px-6 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all shadow-md ${
                 isSelectedApplied
                   ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5]"
                   : isApplyLockedByVerification
@@ -2174,14 +2230,225 @@ function VacantesContent() {
                   : "bg-[#0B3B70] text-white hover:bg-[#082B54]"
               }`}
             >
-              {isSelectedApplied
-                ? "Ya postulado"
-                : isApplyLockedByVerification
-                ? isCandidateRejected
-                  ? "🔒 Requiere Corrección"
-                  : "🔒 En Verificación"
-                : "Aplicar"}
+              {isSelectedApplied ? (
+                "Ya postulado"
+              ) : isApplyLockedByVerification ? (
+                <>
+                  <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span>{isCandidateRejected ? "Requiere Corrección" : "En Verificación"}</span>
+                </>
+              ) : (
+                "Aplicar"
+              )}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* 4B. DRAWER DE FILTROS SECUNDARIOS EN MÓVIL (< md) */}
+      {mobileFiltersOpen && (
+        <div
+          className="fixed inset-0 z-50 md:hidden bg-slate-900/40 backdrop-blur-sm flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filtros de búsqueda"
+        >
+          <div
+            className="fixed inset-0"
+            onClick={() => setMobileFiltersOpen(false)}
+          />
+          <div className="relative z-10 bg-white rounded-t-3xl max-h-[85vh] flex flex-col shadow-2xl border-t border-slate-200">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+                <span className="text-sm font-bold text-slate-900">
+                  Filtros de búsqueda
+                </span>
+                {activeSecondaryFiltersCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] text-[11px] font-bold tabular-nums">
+                    {activeSecondaryFiltersCount}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100"
+                aria-label="Cerrar filtros"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {/* 1. Ordenar */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Ordenar por
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: "recientes" as const, label: "Más recientes" },
+                    { id: "salario" as const, label: "Mayor salario" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSortBy(opt.id)}
+                      className={`h-10 rounded-xl text-xs font-semibold border transition-colors ${
+                        sortBy === opt.id
+                          ? "bg-[#0B3B70] text-white border-[#0B3B70]"
+                          : "bg-white text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. Fecha */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Fecha de publicación
+                </label>
+                <select
+                  value={dateFilter}
+                  onChange={(e) => setDateFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todas">Cualquier fecha</option>
+                  <option value="hoy">Publicadas hoy (24h)</option>
+                  <option value="3dias">Últimos 3 días</option>
+                  <option value="semana">Última semana</option>
+                </select>
+              </div>
+
+              {/* 3. Categoría / Cargo */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Categoría / Cargo
+                </label>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todas">Todas las categorías</option>
+                  {OFFICIAL_SECURITY_PROFILES.map((p) => (
+                    <option key={p.id} value={p.label}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 4. Lugar de trabajo */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Lugar de trabajo
+                </label>
+                <select
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="">Todo el país (Colombia)</option>
+                  <option value="Bogotá">Bogotá D.C.</option>
+                  <option value="Medellín">Medellín (Antioquia)</option>
+                  <option value="Cali">Cali (Valle del Cauca)</option>
+                  <option value="Barranquilla">Barranquilla (Atlántico)</option>
+                  <option value="Bucaramanga">Bucaramanga (Santander)</option>
+                </select>
+              </div>
+
+              {/* 5. Experiencia */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Experiencia
+                </label>
+                <select
+                  value={experienceFilter}
+                  onChange={(e) => setExperienceFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todos">Cualquier experiencia</option>
+                  <option value="0">Sin experiencia</option>
+                  <option value="1">Hasta 1 año</option>
+                  <option value="2">2 años o más</option>
+                </select>
+              </div>
+
+              {/* 6. Salario */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Salario mensual
+                </label>
+                <select
+                  value={salaryFilter}
+                  onChange={(e) => setSalaryFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todos">Cualquier salario</option>
+                  <option value="1600">Desde $1.600.000</option>
+                  <option value="2000">Desde $2.000.000</option>
+                  <option value="2500">Desde $2.500.000</option>
+                </select>
+              </div>
+
+              {/* 7. Jornada / Turno */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Jornada / Turno
+                </label>
+                <select
+                  value={shiftFilter}
+                  onChange={(e) => setShiftFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todos">Todos los turnos</option>
+                  {SHIFT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      Turno {o.shortLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 8. Contrato */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Tipo de contrato
+                </label>
+                <select
+                  value={contractFilter}
+                  onChange={(e) => setContractFilter(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                >
+                  <option value="todos">Todos los contratos</option>
+                  <option value="fijo">Término fijo</option>
+                  <option value="indefinido">Término indefinido</option>
+                  <option value="obra">Obra o labor</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-100 bg-white flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="flex-1 h-10 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors"
+              >
+                Limpiar todo
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(false)}
+                className="flex-[1.4] h-10 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold shadow-sm transition-colors"
+              >
+                Ver {filteredJobs.length} oferta{filteredJobs.length !== 1 ? "s" : ""}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2189,7 +2456,7 @@ function VacantesContent() {
       {/* 5. MODAL DE PREGUNTAS DE FILTRADO AL POSTULARSE (FASE 4) */}
       {screeningModalJob && (
         <div
-          className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Preguntas de filtrado de la oferta"
@@ -2260,7 +2527,7 @@ function VacantesContent() {
                             }}
                             className={`h-10 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                               currentVal === opt
-                                ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
+                                ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                                 : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
                             }`}
                           >
@@ -2302,7 +2569,7 @@ function VacantesContent() {
               <button
                 type="submit"
                 disabled={isSubmittingApplication}
-                className="h-10 px-6 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-60 cursor-pointer"
+                className="h-10 px-6 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {isSubmittingApplication ? (
                   <>

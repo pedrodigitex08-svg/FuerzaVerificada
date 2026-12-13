@@ -18,7 +18,6 @@ import {
   Eye,
   CheckCircle,
   BadgeCheck,
-  Sparkles,
   Stethoscope,
 } from "lucide-react";
 import { ApplicationStatus } from "@/types/database";
@@ -486,7 +485,7 @@ export default function PostulacionesPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -504,7 +503,7 @@ export default function PostulacionesPage() {
 
         <Link
           href="/guarda/vacantes"
-          className="rounded-full bg-[#EAF3FA] hover:bg-[#d8e8f6] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors self-start sm:self-auto shadow-2xs"
+          className="rounded-full bg-[#EAF3FA] hover:bg-[#d8e8f6] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors self-start sm:self-auto shadow-sm"
         >
           <Briefcase className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={2} />
           <span>Explorar Más Vacantes</span>
@@ -512,8 +511,8 @@ export default function PostulacionesPage() {
       </div>
 
       {/* CONTADORES SUPERIORES SINCRONIZADOS (ESTILO COMPUTRABAJO) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold text-slate-500 block">
               Total Postulaciones
@@ -527,7 +526,7 @@ export default function PostulacionesPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold text-slate-500 block">
               CV en Revisión
@@ -541,7 +540,7 @@ export default function PostulacionesPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold text-slate-500 block">
               Poligrafía / Estudio
@@ -555,7 +554,7 @@ export default function PostulacionesPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-center justify-between">
           <div>
             <span className="text-[11px] font-semibold text-slate-500 block">
               Exámenes Médicos
@@ -569,7 +568,7 @@ export default function PostulacionesPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between col-span-2 sm:col-span-1">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-sm flex items-center justify-between col-span-2 md:col-span-1">
           <div>
             <span className="text-[11px] font-semibold text-slate-500 block">
               Seleccionado / Finalista
@@ -587,7 +586,7 @@ export default function PostulacionesPage() {
       {realtimeToast && (
         <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-between gap-3 shadow-md border border-slate-700">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-[#FFE066] shrink-0" strokeWidth={2.2} />
+            <CheckCircle2 className="w-4 h-4 text-[#FFE066] shrink-0" strokeWidth={1.75} />
             <span>{realtimeToast}</span>
           </div>
           <button
@@ -601,12 +600,12 @@ export default function PostulacionesPage() {
       )}
 
       {isLoading ? (
-        <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+        <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
           <div className="w-6 h-6 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs text-slate-500">Cargando tus postulaciones registradas...</p>
         </div>
       ) : applications.length === 0 ? (
-        <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+        <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
           <Briefcase className="w-10 h-10 text-slate-300 mx-auto" strokeWidth={1.5} />
           <h4 className="text-sm font-bold text-slate-900 tracking-tight">
             Aún no tienes postulaciones activas
@@ -616,7 +615,7 @@ export default function PostulacionesPage() {
           </p>
           <Link
             href="/guarda/vacantes"
-            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white inline-flex text-xs h-10 px-6 font-semibold items-center gap-2 shadow-xs transition-colors"
+            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white inline-flex text-xs h-10 px-6 font-semibold items-center gap-2 shadow-sm transition-colors"
           >
             Ver Vacantes Disponibles
             <ArrowRight className="w-4 h-4" strokeWidth={2} />
@@ -634,7 +633,7 @@ export default function PostulacionesPage() {
                 className={`rounded-2xl p-6 space-y-5 transition-all ${
                   isRejected
                     ? "bg-slate-100/60 opacity-60 grayscale border border-slate-200/80"
-                    : "bg-white border border-slate-200 shadow-2xs hover:border-slate-300"
+                    : "bg-white border border-slate-200 shadow-sm hover:border-slate-300"
                 }`}
               >
                 {/* Header row */}
@@ -670,12 +669,15 @@ export default function PostulacionesPage() {
                       <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">
                         Salario mensual
                       </span>
-                      <span className="text-sm font-bold font-mono text-slate-900 tabular-nums">
-                        ${app.salary_monthly ? app.salary_monthly.toLocaleString("es-CO") : "0"} COP
+                      <span className="text-sm font-bold text-slate-900">
+                        <span className="font-mono tabular-nums">
+                          ${app.salary_monthly ? app.salary_monthly.toLocaleString("es-CO") : "0"}
+                        </span>{" "}
+                        COP
                       </span>
                     </div>
-                    <span className="text-xs font-mono font-bold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-full tabular-nums">
-                      {app.match_score}% Match
+                    <span className="text-xs font-bold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-full">
+                      <span className="font-mono tabular-nums">{app.match_score}%</span> Match
                     </span>
                   </div>
                 </div>
@@ -713,7 +715,7 @@ export default function PostulacionesPage() {
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-4 font-semibold inline-flex items-center gap-2 shadow-xs transition-colors"
+                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-4 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
                       >
                         <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
                         Confirmar Asistencia vía WhatsApp
@@ -826,8 +828,8 @@ export default function PostulacionesPage() {
                             cardStyle = "bg-slate-50/50 border-slate-200 text-slate-400";
                           }
                         } else if (isCurrent) {
-                          circleStyle = "bg-[#0B3B70] border-2 border-[#0B3B70] text-white shadow-xs ring-4 ring-[#EAF3FA]";
-                          cardStyle = "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs";
+                          circleStyle = "bg-[#0B3B70] border-2 border-[#0B3B70] text-white shadow-sm ring-4 ring-[#EAF3FA]";
+                          cardStyle = "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm";
                         } else if (isPast) {
                           circleStyle = "bg-emerald-600 border-2 border-emerald-600 text-white";
                           cardStyle = "bg-emerald-50/70 border-emerald-200 text-emerald-950";
@@ -903,7 +905,7 @@ export default function PostulacionesPage() {
       )}
 
       {/* BANNER ACADEMIAS ALIADAS */}
-      <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
             <Shield className="w-5 h-5" strokeWidth={1.75} />
@@ -920,7 +922,7 @@ export default function PostulacionesPage() {
 
         <Link
           href="/guarda/documentos"
-          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 shrink-0 transition-colors shadow-xs"
+          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 shrink-0 transition-colors shadow-sm"
         >
           <span>Ver Academias con Descuento</span>
           <ArrowRight className="w-4 h-4" />

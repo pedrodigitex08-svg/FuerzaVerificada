@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   GraduationCap,
-  Shield,
   MapPin,
   MessageCircle,
   Search,
@@ -12,12 +11,8 @@ import {
   Copy,
   Check,
   BookOpen,
-  Sparkles,
-  Phone,
   Building,
-  ArrowRight,
   Award,
-  HelpCircle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/supabase/useAuth";
@@ -175,14 +170,10 @@ export default function AcademiasPage() {
 
   return (
     <div className="space-y-6">
-      {/* 1. CABECERA PRINCIPAL CON AUTORIDAD INSTITUCIONAL */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-2xs">
+      {/* 1. CABECERA PRINCIPAL */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="max-w-3xl space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] text-xs font-semibold">
-              <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={2} />
-              <span>Superintendencia de Vigilancia y Seguridad Privada</span>
-            </div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
               Red de Academias Aliadas • Convenios de Descuento
             </h1>
@@ -205,7 +196,7 @@ export default function AcademiasPage() {
       </div>
 
       {/* 2. BARRA DE BÚSQUEDA Y FILTRO DE CIUDADES ESTILO COMPUTRABAJO */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex flex-col sm:flex-row items-center gap-3">
           {/* Input de búsqueda por nombre */}
           <div className="relative flex-1 w-full">
@@ -237,7 +228,7 @@ export default function AcademiasPage() {
                 onClick={() => setSelectedCity(city)}
                 className={`text-xs px-3.5 py-1.5 rounded-full font-semibold transition-all shrink-0 cursor-pointer ${
                   isSelected
-                    ? "bg-[#0B3B70] text-white shadow-2xs"
+                    ? "bg-[#0B3B70] text-white shadow-sm"
                     : "bg-[#F2F5F8] text-slate-600 hover:bg-slate-200 border border-slate-200/80"
                 }`}
               >
@@ -250,11 +241,11 @@ export default function AcademiasPage() {
 
       {/* 3. GRILLA DE TARJETAS DE ACADEMIAS CON BOTÓN DIRECTO DE WHATSAPP */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div className="flex flex-wrap justify-center gap-4">
+          {[1, 2, 3, 4, 5].map((i) => (
             <div
               key={i}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 animate-pulse"
+              className="w-full md:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)] bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 animate-pulse"
             >
               <div className="h-4 bg-slate-200 rounded-sm w-3/4" />
               <div className="h-3 bg-slate-200 rounded-sm w-1/2" />
@@ -264,7 +255,7 @@ export default function AcademiasPage() {
           ))}
         </div>
       ) : filteredAcademies.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="flex flex-wrap justify-center gap-4">
           {filteredAcademies.map((acad) => {
             const referralCode = acad.referral_code || "FUERZA2026";
             const discountLabel = acad.discount_text || "15% Descuento Convenio";
@@ -282,15 +273,15 @@ export default function AcademiasPage() {
             return (
               <div
                 key={acad.id}
-                className="bg-white rounded-2xl border border-slate-200 hover:border-[#005DA4] p-5 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between space-y-4 group"
+                className="w-full md:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)] bg-white rounded-2xl border border-slate-200 hover:border-[#005DA4] p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4 group"
               >
                 {/* Cabecera de la Tarjeta */}
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="w-9 h-9 rounded-xl bg-[#EAF3FA] text-[#0B3B70] flex items-center justify-center shrink-0 border border-[#D5E6F5]">
-                      <GraduationCap className="w-5 h-5 text-[#005DA4]" strokeWidth={2} />
+                      <GraduationCap className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
                     </div>
-                    <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                    <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full text-right leading-snug">
                       {discountLabel}
                     </span>
                   </div>
@@ -364,7 +355,7 @@ export default function AcademiasPage() {
                     href={waLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer"
+                    className="w-full h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={2} />
                     <span>Contactar y Aplicar Descuento</span>
@@ -375,7 +366,7 @@ export default function AcademiasPage() {
           })}
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
           <Building className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-sm font-bold text-slate-900">
             No se encontraron academias para &ldquo;{searchTerm || selectedCity}&rdquo;
@@ -397,7 +388,7 @@ export default function AcademiasPage() {
       )}
 
       {/* 4. GUÍA NORMATIVA DE RENOVACIÓN DE CURSOS (SUPERVIGILANCIA) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-2xs space-y-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-7 shadow-sm space-y-4">
         <div className="flex items-center gap-2.5">
           <BookOpen className="w-5 h-5 text-[#0B3B70]" strokeWidth={2} />
           <h2 className="text-base font-bold text-slate-900 tracking-tight">
