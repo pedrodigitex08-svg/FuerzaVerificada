@@ -222,14 +222,14 @@ export default function EmpresaVacantesListPage() {
   return (
     <div className="space-y-6">
       {/* Header Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Mis Vacantes Publicadas & Bandejas ATS
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <Briefcase className="w-3 h-3 text-[#005DA4]" />
+              <Briefcase className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               ATS Corporativo
             </span>
           </div>
@@ -240,23 +240,23 @@ export default function EmpresaVacantesListPage() {
 
         <Link
           href="/empresa/vacantes/nueva"
-          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-xs shrink-0"
+          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm shrink-0"
         >
-          <PlusCircle className="w-4 h-4 text-white" strokeWidth={2} />
+          <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
           <span>Publicar Nueva Vacante</span>
         </Link>
       </div>
 
       {toastMessage && (
         <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center gap-2.5 shadow-md border border-slate-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={2.5} />
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* KPI METRICS OVERVIEW */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
             Total Vacantes
           </span>
@@ -266,7 +266,7 @@ export default function EmpresaVacantesListPage() {
           <span className="text-xs text-slate-500 mt-0.5 block">Historial registrado</span>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
             Vacantes Activas
           </span>
@@ -276,7 +276,7 @@ export default function EmpresaVacantesListPage() {
           <span className="text-xs text-slate-500 mt-0.5 block">Visibles en portal</span>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
             Aspirantes Postulados
           </span>
@@ -289,20 +289,20 @@ export default function EmpresaVacantesListPage() {
 
       {/* Search Bar en Píldora */}
       <div className="relative max-w-md">
-        <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" strokeWidth={2} />
+        <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" strokeWidth={1.75} />
         <input
           type="text"
           placeholder="Buscar vacante por cargo o título..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full h-11 bg-white border border-slate-300 rounded-full pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-2xs transition-all"
+          className="w-full h-11 bg-white border border-slate-300 rounded-full pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-sm transition-all"
         />
       </div>
 
       {/* Table Estilo Computrabajo */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xs overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full min-w-[720px] text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-500 uppercase text-[10px] tracking-wider font-bold">
                 <th className="py-3.5 px-5 font-bold">Puesto / Vacante</th>
@@ -337,9 +337,9 @@ export default function EmpresaVacantesListPage() {
                       <div className="mt-4">
                         <Link
                           href="/empresa/vacantes/nueva"
-                          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center gap-2 shadow-xs transition-colors"
+                          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
                         >
-                          <PlusCircle className="w-3.5 h-3.5 text-white" />
+                          <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
                           <span>Publicar mi primera vacante</span>
                         </Link>
                       </div>
@@ -412,10 +412,10 @@ export default function EmpresaVacantesListPage() {
                     <td className="py-4 px-5 text-right">
                       <Link
                         href={`/empresa/vacantes/${vac.id}`}
-                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-8 px-4 font-semibold inline-flex items-center gap-1.5 tabular-nums shadow-xs transition-colors"
+                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-8 px-4 font-semibold inline-flex items-center gap-1.5 tabular-nums shadow-sm transition-colors"
                       >
                         <span>Gestionar ATS</span>
-                        <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                       </Link>
                     </td>
                   </tr>

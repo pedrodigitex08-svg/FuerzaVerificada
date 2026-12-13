@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Zap,
   Shield,
+  ShieldCheck,
   MapPin,
   Phone,
   Bike,
@@ -13,6 +14,9 @@ import {
   Search,
   CheckCircle2,
   Filter,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
   User,
   Clock,
   ArrowRight,
@@ -21,7 +25,6 @@ import {
   FileCheck,
   CreditCard,
   Award,
-  Sparkles,
   X,
   Building2,
   AlertTriangle,
@@ -131,6 +134,7 @@ export default function RadarRelevosPage() {
   const [onlyImmediate, setOnlyImmediate] = useState(false);
   const [onlyMotorcycle, setOnlyMotorcycle] = useState(false);
   const [onlyMilitaryBooklet, setOnlyMilitaryBooklet] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const showToast = (msg: string) => {
@@ -538,7 +542,7 @@ export default function RadarRelevosPage() {
     if (insertErr || !insertedOrder) {
       console.error("Error inserting security_study_orders:", insertErr);
       showToast(
-        `Error al radicar la orden en Supabase: ${insertErr?.message || "No fue posible guardar la solicitud."}`
+        "No fue posible radicar la solicitud de estudio en este momento. Intenta nuevamente o contacta soporte."
       );
       throw new Error(insertErr?.message || "Error al insertar orden");
     }
@@ -573,31 +577,33 @@ export default function RadarRelevosPage() {
     setOnlyMilitaryBooklet(false);
   };
 
+  const activeSecondaryFiltersCount =
+    (selectedCity !== "Todas" ? 1 : 0) +
+    (selectedRole !== "Todos" ? 1 : 0) +
+    (courseFilter !== "todos" ? 1 : 0) +
+    (onlyImmediate ? 1 : 0) +
+    (onlyMotorcycle ? 1 : 0) +
+    (onlyMilitaryBooklet ? 1 : 0);
+
   const whatsappSalesLink = generatePackageRechargeLink({
     companyName: company?.company_name || "Empresa de Seguridad",
     packageType: "Activación de Plan B2B y Paquete de Créditos",
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Toast Flotante de Confirmación */}
       {notificationToast && (
-        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 sm:max-w-md bg-[#0B3B70] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-[#005DA4] flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="fixed bottom-20 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 sm:max-w-md bg-[#0B3B70] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-[#005DA4] flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" strokeWidth={1.75} />
           <span className="text-xs font-semibold leading-snug">{notificationToast}</span>
         </div>
       )}
 
-      {/* Header Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-6 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-              Directorio Verificado & Radar Operativo en Tiempo Real
-            </span>
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+          <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
             Directorio de Personal Verificado & Radar de Relevos
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -605,50 +611,70 @@ export default function RadarRelevosPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!hasB2BAccess ? (
             <button
               type="button"
               onClick={() => setIsPaywallModalOpen(true)}
-              className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors flex items-center gap-1.5"
+              className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5"
             >
-              <Lock className="w-3.5 h-3.5 text-amber-700" />
-              <span>Modo Exploración (Activar Plan / Créditos)</span>
+              <Lock className="w-3.5 h-3.5 text-amber-700" strokeWidth={1.75} />
+              <span>Modo Exploración (Activar Plan)</span>
             </button>
           ) : (
-            <span className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-[#005DA4]" />
+            <span className="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] inline-flex items-center gap-1.5">
+              <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               <span>
-                Acceso B2B Activo · <strong>{company?.credits_security_studies ?? 0}</strong> créditos
+                Acceso B2B · <strong>{company?.credits_security_studies ?? 0}</strong> créditos
               </span>
             </span>
           )}
 
-          <span className="text-xs font-bold px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 fill-emerald-600 text-emerald-600" />
+          <span className="text-xs font-bold px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums inline-flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
             {filtered.length} {filtered.length === 1 ? "candidato listo" : "candidatos listos"}
           </span>
         </div>
       </div>
 
-      {/* PANEL DE FILTROS OPERATIVOS EN VIVO AL 100% */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
-        {/* Fila 1: Buscador normalizado + Selector de Ciudad + Selector de Vigencia de Curso */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="relative md:col-span-5">
-            <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" strokeWidth={2} />
+      {/* PANEL DE FILTROS OPERATIVOS EN VIVO */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm space-y-3.5">
+        {/* Fila 1: Buscador + botón Filtros (móvil < md) + Selectores inline (md+) */}
+        <div className="flex items-center gap-2 md:grid md:grid-cols-12 md:gap-3">
+          <div className="relative flex-1 md:col-span-5">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
             <input
               type="text"
               placeholder="Buscar por nombre, ciudad, barrio o cargo..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full h-11 bg-white border border-slate-300 rounded-full pl-11 pr-4 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-2xs transition-all"
+              className="w-full h-11 bg-white border border-slate-300 rounded-full pl-10 pr-4 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-sm transition-all"
             />
           </div>
 
-          <div className="md:col-span-3">
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters((prev) => !prev)}
+            aria-expanded={showMobileFilters}
+            className="md:hidden h-11 px-3.5 rounded-full bg-white border border-slate-300 text-xs font-semibold text-[#0B3B70] inline-flex items-center gap-1.5 shrink-0 hover:border-[#005DA4] transition-colors shadow-sm cursor-pointer"
+          >
+            <SlidersHorizontal className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+            <span>Filtros</span>
+            {activeSecondaryFiltersCount > 0 && (
+              <span className="text-[10px] font-bold bg-[#EAF3FA] text-[#005DA4] px-1.5 py-0.5 rounded-full tabular-nums">
+                {activeSecondaryFiltersCount}
+              </span>
+            )}
+            {showMobileFilters ? (
+              <ChevronUp className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+            )}
+          </button>
+
+          <div className="hidden md:block md:col-span-3">
             <div className="relative">
-              <MapPin className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3.5 pointer-events-none" />
+              <MapPin className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3.5 pointer-events-none" strokeWidth={1.75} />
               <select
                 value={selectedCity}
                 onChange={(e) => setSelectedCity(e.target.value)}
@@ -664,9 +690,9 @@ export default function RadarRelevosPage() {
             </div>
           </div>
 
-          <div className="md:col-span-4">
+          <div className="hidden md:block md:col-span-4">
             <div className="relative">
-              <Award className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3.5 pointer-events-none" />
+              <Award className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3.5 pointer-events-none" strokeWidth={1.75} />
               <select
                 value={courseFilter}
                 onChange={(e) => setCourseFilter(e.target.value)}
@@ -683,124 +709,161 @@ export default function RadarRelevosPage() {
           </div>
         </div>
 
-        {/* Fila 2: Píldoras rápidas de Ciudad */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
-            Sede:
-          </span>
-          {CITY_FILTER_OPTIONS.map((cityOpt) => (
-            <button
-              key={cityOpt}
-              type="button"
-              onClick={() => setSelectedCity(cityOpt)}
-              className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                selectedCity === cityOpt
-                  ? "bg-[#005DA4] text-white border-[#005DA4] shadow-2xs"
-                  : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/40"
-              }`}
-            >
-              {cityOpt}
-            </button>
-          ))}
-        </div>
+        {/* Filtros secundarios: colapsados por defecto en móvil (< md), siempre visibles en md+ */}
+        <div
+          className={`${
+            showMobileFilters ? "block" : "hidden"
+          } md:block space-y-3.5 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100`}
+        >
+          {/* Selectores Ciudad y Curso solo en móvil cuando se expande el acordeón */}
+          <div className="grid grid-cols-1 gap-2.5 md:hidden">
+            <div className="relative">
+              <MapPin className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3 pointer-events-none" strokeWidth={1.75} />
+              <select
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value)}
+                aria-label="Filtrar por ciudad móvil"
+                className="w-full h-10 bg-white border border-slate-300 rounded-full pl-10 pr-4 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#005DA4]"
+              >
+                {CITY_FILTER_OPTIONS.map((cityOpt) => (
+                  <option key={cityOpt} value={cityOpt}>
+                    {cityOpt === "Todas" ? "Todas las ciudades" : cityOpt}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        {/* Fila 3: Píldoras completas de Cargo / Especialidad */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
-            Especialidad:
-          </span>
-          {ROLE_PILL_OPTIONS.map((roleOpt) => (
-            <button
-              key={roleOpt.value}
-              type="button"
-              onClick={() => setSelectedRole(roleOpt.value)}
-              className={`h-9 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
-                selectedRole === roleOpt.value
-                  ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
-              }`}
-            >
-              {roleOpt.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Fila 4: Toggles Operativos (Relevos Urgentes, Moto, Libreta Militar) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOnlyImmediate(!onlyImmediate)}
-              className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border flex items-center gap-1.5 transition-all ${
-                onlyImmediate
-                  ? "bg-amber-500 text-white border-amber-500 shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-amber-400"
-              }`}
-            >
-              <Zap
-                className={`w-3.5 h-3.5 ${
-                  onlyImmediate ? "fill-white text-white" : "text-amber-500"
-                }`}
-              />
-              Solo Relevos Urgentes
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOnlyMotorcycle(!onlyMotorcycle)}
-              className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border flex items-center gap-1.5 transition-all ${
-                onlyMotorcycle
-                  ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
-              }`}
-            >
-              <Bike className="w-3.5 h-3.5" />
-              Solo con Moto
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOnlyMilitaryBooklet(!onlyMilitaryBooklet)}
-              className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border flex items-center gap-1.5 transition-all ${
-                onlyMilitaryBooklet
-                  ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
-                  : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              Solo con Libreta Militar
-            </button>
+            <div className="relative">
+              <Award className="w-4 h-4 text-[#005DA4] absolute left-3.5 top-3 pointer-events-none" strokeWidth={1.75} />
+              <select
+                value={courseFilter}
+                onChange={(e) => setCourseFilter(e.target.value)}
+                aria-label="Filtrar por vigencia de curso móvil"
+                className="w-full h-10 bg-white border border-slate-300 rounded-full pl-10 pr-4 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#005DA4]"
+              >
+                {COURSE_FILTER_OPTIONS.map((cOpt) => (
+                  <option key={cOpt.value} value={cOpt.value}>
+                    {cOpt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {(searchTerm ||
-            selectedCity !== "Todas" ||
-            selectedRole !== "Todos" ||
-            courseFilter !== "todos" ||
-            onlyImmediate ||
-            onlyMotorcycle ||
-            onlyMilitaryBooklet) && (
-            <button
-              type="button"
-              onClick={resetAllFilters}
-              className="text-xs font-semibold text-[#005DA4] hover:underline px-2 py-1"
-            >
-              Limpiar filtros
-            </button>
-          )}
+          {/* Fila 2: Píldoras rápidas de Ciudad */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
+              Sede:
+            </span>
+            {CITY_FILTER_OPTIONS.map((cityOpt) => (
+              <button
+                key={cityOpt}
+                type="button"
+                onClick={() => setSelectedCity(cityOpt)}
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
+                  selectedCity === cityOpt
+                    ? "bg-[#005DA4] text-white border-[#005DA4] shadow-sm"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/40"
+                }`}
+              >
+                {cityOpt}
+              </button>
+            ))}
+          </div>
+
+          {/* Fila 3: Píldoras completas de Cargo / Especialidad */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 shrink-0">
+              Especialidad:
+            </span>
+            {ROLE_PILL_OPTIONS.map((roleOpt) => (
+              <button
+                key={roleOpt.value}
+                type="button"
+                onClick={() => setSelectedRole(roleOpt.value)}
+                className={`h-9 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
+                  selectedRole === roleOpt.value
+                    ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
+                }`}
+              >
+                {roleOpt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Fila 4: Toggles Operativos (Relevos Urgentes, Moto, Libreta Militar) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setOnlyImmediate(!onlyImmediate)}
+                className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border inline-flex items-center gap-1.5 transition-all ${
+                  onlyImmediate
+                    ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-amber-400"
+                }`}
+              >
+                <Clock
+                  className={`w-4 h-4 ${
+                    onlyImmediate ? "text-white" : "text-amber-600"
+                  }`}
+                  strokeWidth={1.75}
+                />
+                Solo Relevos Urgentes
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOnlyMotorcycle(!onlyMotorcycle)}
+                className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border inline-flex items-center gap-1.5 transition-all ${
+                  onlyMotorcycle
+                    ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
+                }`}
+              >
+                <Bike className="w-4 h-4" strokeWidth={1.75} />
+                Solo con Moto
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOnlyMilitaryBooklet(!onlyMilitaryBooklet)}
+                className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap border inline-flex items-center gap-1.5 transition-all ${
+                  onlyMilitaryBooklet
+                    ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
+                }`}
+              >
+                <Shield className="w-4 h-4" strokeWidth={1.75} />
+                Solo con Libreta Militar
+              </button>
+            </div>
+
+            {(searchTerm || activeSecondaryFiltersCount > 0) && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="text-xs font-semibold text-[#005DA4] hover:underline px-2 py-1"
+              >
+                Limpiar filtros
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* GRID DE TARJETAS CON SEMÁFORO INTEGRAL DE VERIFICACIÓN */}
+      {/* GRID DE TARJETAS DE PERSONAL VERIFICADO */}
       {isLoading ? (
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-12 text-center shadow-2xs">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-12 text-center shadow-sm">
           <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-xs font-semibold text-slate-600">
             Sincronizando directorio de personal verificado y soportes documentales...
           </p>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-12 text-center shadow-2xs space-y-3">
-          <Users className="w-10 h-10 mx-auto text-slate-300" strokeWidth={1.5} />
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-12 text-center shadow-sm space-y-3">
+          <Users className="w-10 h-10 mx-auto text-slate-300" strokeWidth={1.75} />
           <h3 className="text-base font-bold tracking-tight text-slate-900">
             No se encontraron perfiles operativos con estos filtros
           </h3>
@@ -832,155 +895,162 @@ export default function RadarRelevosPage() {
               roleLabel
             )}%20y%20nos%20gustaría%20validar%20tu%20disponibilidad%20para%20un%20puesto.`;
 
-            // Semáforo Dinámico del Curso SuperVigilancia
+            // Badge 1: Estado de verificación / vigencia curso SuperVigilancia
             let courseBadgeClass =
-              "bg-slate-100 text-slate-600 border-slate-200";
-            let courseBadgeText = "Por validar / Sin curso vigente";
+              "bg-slate-100 text-slate-700 border-slate-200";
+            let courseBadgeText = "Curso por validar";
+            let courseState: "vigente" | "proximo" | "pendiente" = "pendiente";
             if (guard.days_remaining > 30) {
               courseBadgeClass =
                 "bg-emerald-50 text-emerald-700 border-emerald-200";
-              courseBadgeText = `✅ Curso Vigente · ${guard.days_remaining}d`;
+              courseBadgeText = `Curso Vigente · ${guard.days_remaining}d`;
+              courseState = "vigente";
             } else if (guard.days_remaining >= 1 && guard.days_remaining <= 30) {
               courseBadgeClass =
                 "bg-amber-50 text-amber-700 border-amber-200";
-              courseBadgeText = `⚠️ Próximo a vencer · ${guard.days_remaining}d`;
+              courseBadgeText = `Vence en ${guard.days_remaining}d`;
+              courseState = "proximo";
             }
+
+            // Metadatos planos secundarios separados por ·
+            const locationText =
+              guard.locality &&
+              normalizeSearchStr(guard.locality) !== normalizeSearchStr(guard.city)
+                ? `${guard.city} (${guard.locality})`
+                : guard.city;
+
+            const secondaryMetadataItems = [
+              `${guard.years_experience || 0} años exp.`,
+              locationText,
+              guard.has_own_motorcycle
+                ? `Moto ${guard.motorcycle_cc || 150}cc`
+                : "Sin moto",
+              guard.has_military_booklet
+                ? "Libreta al día"
+                : "Libreta por validar",
+              guard.available_immediately ? "Turno inmediato" : "Turno fijo",
+            ];
 
             return (
               <div
                 key={guard.id}
-                className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-2xs hover:border-[#005DA4] transition-all flex flex-col justify-between space-y-4"
+                className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-sm hover:border-[#005DA4] transition-all flex flex-col justify-between space-y-4"
               >
-                <div className="space-y-4">
-                  {/* Cabecera: Foto Real o Iniciales + Nombre + Cargo + Semáforo Curso */}
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      {guard.avatar_url ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={guard.avatar_url}
-                          alt={guard.full_name}
-                          className="w-12 h-12 rounded-full object-cover border border-slate-200 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-[#0B3B70] text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-2xs">
-                          {getInitials(guard.full_name)}
-                        </div>
-                      )}
+                <div className="space-y-3.5">
+                  {/* Cabecera: Foto Real o Iniciales + Nombre + Cargo */}
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    {guard.avatar_url ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={guard.avatar_url}
+                        alt={guard.full_name}
+                        className="w-12 h-12 rounded-full object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-[#0B3B70] text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm">
+                        {getInitials(guard.full_name)}
+                      </div>
+                    )}
 
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold tracking-tight text-slate-900 leading-snug truncate">
-                          {guard.full_name}
-                        </h3>
-                        <div className="text-xs font-semibold text-[#005DA4] mt-0.5">
-                          {roleLabel}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
-                            {guard.years_experience || 0} años exp.
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-bold tracking-tight text-slate-900 leading-snug truncate">
+                        {guard.full_name}
+                      </h3>
+                      <div className="text-xs font-semibold text-[#005DA4] mt-0.5 truncate">
+                        {roleLabel}
+                      </div>
+
+                      {/* Máximo 2 badges semánticos: (1) Verificación curso + (2) Atributo principal */}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${courseBadgeClass}`}
+                        >
+                          {courseState === "vigente" ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                          ) : courseState === "proximo" ? (
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                          )}
+                          <span>{courseBadgeText}</span>
+                        </span>
+
+                        {guard.available_immediately ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]">
+                            <Clock className="w-3.5 h-3.5 shrink-0 text-[#005DA4]" strokeWidth={1.75} />
+                            <span>Relevo Inmediato</span>
                           </span>
-                          <span className="text-[11px] text-slate-500 flex items-center gap-1 truncate">
-                            <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                            {guard.city}
-                            {guard.locality &&
-                            normalizeSearchStr(guard.locality) !==
-                              normalizeSearchStr(guard.city)
-                              ? ` · ${guard.locality}`
-                              : ""}
+                        ) : guard.has_own_motorcycle ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]">
+                            <Bike className="w-3.5 h-3.5 shrink-0 text-[#005DA4]" strokeWidth={1.75} />
+                            <span>Moto {guard.motorcycle_cc || 150}cc</span>
                           </span>
-                        </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]">
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#005DA4]" strokeWidth={1.75} />
+                            <span>Verificado</span>
+                          </span>
+                        )}
                       </div>
                     </div>
-
-                    {/* Semáforo Curso SuperVigilancia */}
-                    <span
-                      className={`text-[10px] font-bold px-2.5 py-1 rounded-full border shrink-0 whitespace-nowrap ${courseBadgeClass}`}
-                    >
-                      {courseBadgeText}
-                    </span>
                   </div>
 
-                  {/* Atributos Operativos + Teléfono (con Candado B2B si aplica) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs py-3 border-t border-b border-slate-100">
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                        Contacto Celular
+                  {/* Metadatos secundarios planos separados por · */}
+                  <div className="text-xs text-slate-600 leading-relaxed pt-3 border-t border-slate-100">
+                    {secondaryMetadataItems.join(" · ")}
+                  </div>
+
+                  {/* Contacto y estado documental en texto plano limpio */}
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-slate-600 pt-2.5 border-t border-slate-100">
+                    {hasB2BAccess ? (
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800 tabular-nums">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                        +57 {guard.phone_whatsapp || "Registrado"}
                       </span>
-                      {hasB2BAccess ? (
-                        <span className="font-bold text-slate-800 font-mono tabular-nums truncate block">
-                          +57 {guard.phone_whatsapp || "Registrado"}
-                        </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsPaywallModalOpen(true)}
+                        className="inline-flex items-center gap-1 font-mono font-semibold text-slate-600 hover:text-[#005DA4] tabular-nums transition-colors cursor-pointer"
+                        title="Desbloquear teléfono con Plan B2B o Créditos"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                        <span>+57 3•• ••• ••••</span>
+                      </button>
+                    )}
+
+                    <span className="text-slate-300">·</span>
+
+                    <span className="inline-flex items-center gap-1">
+                      {guard.has_resume_pdf ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setIsPaywallModalOpen(true)}
-                          className="font-bold text-slate-600 hover:text-[#005DA4] font-mono tabular-nums flex items-center gap-1 transition-colors"
-                          title="Desbloquear teléfono con Plan B2B o Créditos"
-                        >
-                          <span>🔒 +57 3•• ••• ••••</span>
-                        </button>
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
                       )}
-                    </div>
-
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                        Libreta Militar
-                      </span>
-                      <span className="font-bold text-slate-800 block">
-                        {guard.has_military_booklet ? "✅ Primera Clase / Al día" : "Por validar"}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                        Movilidad / Turno
-                      </span>
-                      <span className="font-bold text-slate-800 tabular-nums block truncate">
-                        {guard.has_own_motorcycle
-                          ? `🏍️ Moto ${guard.motorcycle_cc || 150}cc`
-                          : guard.available_immediately
-                          ? "⚡ Relevo Inmediato"
-                          : "Turno Fijo"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Fila de Semáforo Documental (3 Soportes en PDF) */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Soportes PDF:
+                      <span>{guard.has_resume_pdf ? "HV PDF" : "HV pendiente"}</span>
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                          guard.has_resume_pdf
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
-                      >
-                        {guard.has_resume_pdf ? "✅ HV PDF" : "⚠️ HV Pendiente"}
-                      </span>
 
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                          guard.has_cedula_pdf
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
-                      >
-                        {guard.has_cedula_pdf ? "✅ Cédula" : "⚠️ Cédula"}
-                      </span>
+                    <span className="text-slate-300">·</span>
 
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                          guard.has_diploma_pdf
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border-amber-200"
-                        }`}
-                      >
-                        {guard.has_diploma_pdf ? "✅ Diploma" : "⚠️ Diploma"}
-                      </span>
-                    </div>
+                    <span className="inline-flex items-center gap-1">
+                      {guard.has_cedula_pdf ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                      )}
+                      <span>Cédula</span>
+                    </span>
+
+                    <span className="text-slate-300">·</span>
+
+                    <span className="inline-flex items-center gap-1">
+                      {guard.has_diploma_pdf ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                      )}
+                      <span>Diploma</span>
+                    </span>
                   </div>
                 </div>
 
@@ -990,12 +1060,12 @@ export default function RadarRelevosPage() {
                   <button
                     type="button"
                     onClick={() => handleActionViewResume(guard)}
-                    className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                    className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                   >
                     {!hasB2BAccess ? (
-                      <Lock className="w-3.5 h-3.5 text-[#0B3B70] shrink-0" />
+                      <Lock className="w-4 h-4 text-[#0B3B70] shrink-0" strokeWidth={1.75} />
                     ) : (
-                      <FileText className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={2} />
+                      <FileText className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
                     )}
                     <span className="truncate">Ver Hoja de Vida</span>
                   </button>
@@ -1004,12 +1074,12 @@ export default function RadarRelevosPage() {
                   <button
                     type="button"
                     onClick={() => handleActionOpenWhatsapp(guard, directWhatsappLink)}
-                    className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                    className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                   >
                     {!hasB2BAccess ? (
-                      <Lock className="w-3.5 h-3.5 text-white shrink-0" />
+                      <Lock className="w-4 h-4 text-white shrink-0" strokeWidth={1.75} />
                     ) : (
-                      <MessageCircle className="w-3.5 h-3.5 text-white shrink-0" strokeWidth={2} />
+                      <MessageCircle className="w-4 h-4 text-white shrink-0" strokeWidth={1.75} />
                     )}
                     <span className="truncate">WhatsApp Inmediato</span>
                   </button>
@@ -1018,12 +1088,12 @@ export default function RadarRelevosPage() {
                   <button
                     type="button"
                     onClick={() => handleOpenStudyModal(guard)}
-                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+                    className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-3 font-semibold inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                   >
                     {!hasB2BAccess ? (
-                      <Lock className="w-3.5 h-3.5 text-white shrink-0" />
+                      <Lock className="w-4 h-4 text-white shrink-0" strokeWidth={1.75} />
                     ) : (
-                      <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" strokeWidth={2} />
+                      <Shield className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
                     )}
                     <span className="truncate">Solicitar Poligrafía</span>
                   </button>
@@ -1061,48 +1131,46 @@ export default function RadarRelevosPage() {
         onConfirmOrder={handleConfirmStudyOrder}
       />
 
-      {/* MODAL COMERCIAL B2B ESTILO COMPUTRABAJO (PAYWALL POR CRÉDITOS O PLAN) */}
+      {/* MODAL COMERCIAL B2B (PAYWALL POR CRÉDITOS O PLAN) */}
       {isPaywallModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
-                  <Lock className="w-6 h-6 text-[#005DA4]" strokeWidth={2} />
+                  <Lock className="w-6 h-6 text-[#005DA4]" strokeWidth={1.75} />
                 </div>
-                <div>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#005DA4] block">
-                    Acceso Corporativo B2B
-                  </span>
-                  <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                    Desbloquea el Directorio de Personal Verificado
-                  </h3>
-                </div>
+                <h3 className="text-lg font-bold text-slate-900 tracking-tight">
+                  Desbloquea el Directorio de Personal Verificado
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsPaywallModalOpen(false)}
                 className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" strokeWidth={1.75} />
               </button>
             </div>
 
             <div className="p-4 rounded-2xl bg-[#F2F5F8] border border-slate-200/90 text-xs text-slate-700 leading-relaxed space-y-2">
-              <p className="font-semibold text-slate-900">
-                🔒 Desbloquea el contacto directo y Hojas de Vida verificadas. Necesitas créditos disponibles o un Plan Corporativo B2B activo para ver el teléfono/WhatsApp, descargar soportes en PDF y solicitar estudios de poligrafía.
+              <p className="font-semibold text-slate-900 flex items-start gap-2">
+                <Lock className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>
+                  Desbloquea el contacto directo y Hojas de Vida verificadas. Necesitas créditos disponibles o un Plan Corporativo B2B activo para ver el teléfono/WhatsApp, descargar soportes en PDF y solicitar estudios de poligrafía.
+                </span>
               </p>
               <ul className="space-y-1.5 pt-1 text-slate-600">
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                   <span>Contacto inmediato por WhatsApp y celular para cubrir relevos en minutos.</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                   <span>Descarga directa de Hoja de Vida, Cédula y Diploma SuperVigilancia en PDF.</span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                   <span>Activación en 1 clic de estudios de poligrafía y visita domiciliaria.</span>
                 </li>
               </ul>
@@ -1115,7 +1183,7 @@ export default function RadarRelevosPage() {
                 className="w-full sm:w-auto flex-1 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold h-11 px-6 inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <span>Ver Planes y Recargar Créditos</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </Link>
 
               <a
@@ -1124,7 +1192,7 @@ export default function RadarRelevosPage() {
                 rel="noopener noreferrer"
                 className="w-full sm:w-auto rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-11 px-5 inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
-                <MessageCircle className="w-4 h-4" />
+                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Hablar con Ventas</span>
               </a>
             </div>

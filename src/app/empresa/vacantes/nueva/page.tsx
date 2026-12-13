@@ -6,21 +6,21 @@ import Link from "next/link";
 import {
   Briefcase,
   Shield,
+  ShieldCheck,
   MapPin,
   Clock,
   CheckCircle2,
   AlertTriangle,
+  AlertCircle,
+  Award,
   Zap,
   Bike,
-  Sparkles,
   ArrowLeft,
   ArrowUp,
   ArrowDown,
   Check,
   Radio,
   EyeOff,
-  Star,
-  Flame,
   Plus,
   Trash2,
   X,
@@ -675,14 +675,14 @@ export default function NuevaVacantePage() {
   return (
     <div className="space-y-6 pb-12">
       {/* Page Header Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Publicador Profesional de Vacantes
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <Sparkles className="w-3 h-3 text-[#005DA4]" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               Seguridad Privada Colombia
             </span>
           </div>
@@ -693,16 +693,16 @@ export default function NuevaVacantePage() {
 
         <Link
           href="/empresa/vacantes"
-          className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-2xs shrink-0"
+          className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5" strokeWidth={2} />
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
           <span>Volver a Mis Vacantes</span>
         </Link>
       </div>
 
       {successToast && (
         <div className="p-4 rounded-2xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2.5 shadow-md">
-          <CheckCircle2 className="w-4 h-4 text-white" strokeWidth={2.5} />
+          <CheckCircle2 className="w-4 h-4 text-white" strokeWidth={1.75} />
           <span>
             ¡Vacante publicada con éxito! Redirigiendo a tu bandeja ATS...
           </span>
@@ -710,9 +710,9 @@ export default function NuevaVacantePage() {
       )}
 
       {errorMessage && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
             <span className="font-medium leading-relaxed">{errorMessage}</span>
           </div>
           <button
@@ -726,11 +726,11 @@ export default function NuevaVacantePage() {
       )}
 
       {/* PLANTILLAS RÁPIDAS DEL SECTOR SEGURIDAD (1 CLIC) */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-3.5">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center font-bold text-xs">
-              ⚡
+            <span className="w-7 h-7 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+              <Zap className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
             </span>
             <span className="text-sm font-bold text-slate-900 tracking-tight">
               Plantillas Rápidas del Sector Seguridad (Publicación en 30 Segundos)
@@ -753,8 +753,8 @@ export default function NuevaVacantePage() {
                 onClick={() => handleApplyTemplate(tmpl)}
                 className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                   isSelected
-                    ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
-                    : "bg-white border-slate-200 text-slate-700 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30 shadow-2xs"
+                    ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                    : "bg-white border-slate-200 text-slate-700 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30 shadow-sm"
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
@@ -765,11 +765,12 @@ export default function NuevaVacantePage() {
                         : "bg-[#EAF3FA] border border-[#D5E6F5] text-[#005DA4]"
                     }`}
                   >
-                    <Icon className="w-4 h-4" strokeWidth={2} />
+                    <Icon className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   {isSelected && (
-                    <span className="text-[10px] font-bold text-[#FFE066] uppercase tracking-wider">
-                      Aplicada ✓
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#FFE066] uppercase tracking-wider">
+                      <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Aplicada</span>
                     </span>
                   )}
                 </div>
@@ -809,7 +810,7 @@ export default function NuevaVacantePage() {
           {/* =============================================================== */}
           {/* BLOQUE 1 — VISIBILIDAD Y PRIVACIDAD DE LA OFERTA                */}
           {/* =============================================================== */}
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-5">
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
               <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 1
@@ -844,7 +845,7 @@ export default function NuevaVacantePage() {
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
-                    <Star className="w-4 h-4" />
+                    <Award className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   <div>
                     <span className="text-xs font-bold text-slate-900 block">
@@ -862,7 +863,7 @@ export default function NuevaVacantePage() {
                       : "bg-slate-300 justify-start"
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
               </button>
 
@@ -884,7 +885,7 @@ export default function NuevaVacantePage() {
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
-                    <Flame className="w-4 h-4" />
+                    <AlertCircle className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   <div>
                     <span className="text-xs font-bold text-slate-900 block">
@@ -902,7 +903,7 @@ export default function NuevaVacantePage() {
                       : "bg-slate-300 justify-start"
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
               </button>
 
@@ -924,7 +925,7 @@ export default function NuevaVacantePage() {
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
-                    <Zap className="w-4 h-4" />
+                    <Zap className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   <div>
                     <span className="text-xs font-bold text-slate-900 block">
@@ -942,7 +943,7 @@ export default function NuevaVacantePage() {
                       : "bg-slate-300 justify-start"
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
               </button>
 
@@ -964,7 +965,7 @@ export default function NuevaVacantePage() {
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
-                    <EyeOff className="w-4 h-4" />
+                    <EyeOff className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   <div>
                     <span
@@ -990,7 +991,7 @@ export default function NuevaVacantePage() {
                       : "bg-slate-300 justify-start"
                   }`}
                 >
-                  <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
               </button>
             </div>
@@ -1058,7 +1059,7 @@ export default function NuevaVacantePage() {
           {/* =============================================================== */}
           {/* BLOQUE 2 — DATOS DE LA OFERTA                                   */}
           {/* =============================================================== */}
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-5">
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
               <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 2
@@ -1086,7 +1087,7 @@ export default function NuevaVacantePage() {
                     onClick={() => setRoleRequired(prof.label)}
                     className={`p-2.5 rounded-xl text-xs font-semibold border text-left transition-all cursor-pointer ${
                       normalizeSecurityRole(roleRequired) === prof.label
-                        ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
+                        ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                         : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
                     }`}
                   >
@@ -1374,7 +1375,7 @@ export default function NuevaVacantePage() {
           {/* =============================================================== */}
           {/* BLOQUE 3 — REQUERIMIENTOS DEL CANDIDATO                         */}
           {/* =============================================================== */}
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-5">
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
               <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 3
@@ -1451,7 +1452,7 @@ export default function NuevaVacantePage() {
                       onClick={() => handleToggleSkill(skill)}
                       className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                         selected
-                          ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-2xs"
+                          ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                           : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/40"
                       }`}
                     >
@@ -1611,7 +1612,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
 
@@ -1635,7 +1636,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
 
@@ -1657,7 +1658,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
               </div>
@@ -1714,7 +1715,7 @@ export default function NuevaVacantePage() {
                           : "bg-slate-300 justify-start"
                       }`}
                     >
-                      <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                      <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                     </button>
                   </div>
 
@@ -1767,7 +1768,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
 
@@ -1793,7 +1794,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
 
@@ -1819,7 +1820,7 @@ export default function NuevaVacantePage() {
                         : "bg-slate-300 justify-start"
                     }`}
                   >
-                    <div className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                    <div className="w-4 h-4 rounded-full bg-white shadow-sm" />
                   </button>
                 </div>
               </div>
@@ -1829,7 +1830,7 @@ export default function NuevaVacantePage() {
           {/* =============================================================== */}
           {/* BLOQUE 4 — PREGUNTAS DE FILTRADO (MÁXIMO 5)                     */}
           {/* =============================================================== */}
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4">
+          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
@@ -2032,14 +2033,14 @@ export default function NuevaVacantePage() {
           </section>
 
           {/* BOTÓN FINAL DE PUBLICACIÓN */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-xs text-slate-500">
               Al publicar, la vacante queda activa inmediatamente en el buscador nacional y en tu bandeja ATS.
             </div>
             <button
               type="submit"
               disabled={loading}
-              className="w-full sm:w-auto rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-11 px-8 inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-60 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+              className="w-full sm:w-auto rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-11 px-8 inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed shrink-0 cursor-pointer"
             >
               {loading ? (
                 <span className="flex items-center gap-2">
@@ -2061,8 +2062,8 @@ export default function NuevaVacantePage() {
         </form>
 
         {/* RIGHT COLUMN: LIVE CARD PREVIEW (4 cols) */}
-        <div className="lg:col-span-4 sticky top-20 space-y-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+        <div className="lg:col-span-4 lg:sticky lg:top-20 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Vista Previa en el Portal
@@ -2084,22 +2085,22 @@ export default function NuevaVacantePage() {
                 <div className="flex flex-wrap gap-1.5">
                   {isFeatured && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                      <Star className="w-3 h-3" /> Destacada
+                      <Award className="w-3.5 h-3.5" strokeWidth={1.75} /> Destacada
                     </span>
                   )}
                   {isUrgent && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
-                      <Flame className="w-3 h-3" /> Urgente
+                      <AlertCircle className="w-3.5 h-3.5" strokeWidth={1.75} /> Urgente
                     </span>
                   )}
                   {isFlash && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#EAF3FA] text-[#005DA4] px-2 py-0.5 rounded-full">
-                      <Zap className="w-3 h-3" /> Flash
+                      <Zap className="w-3.5 h-3.5" strokeWidth={1.75} /> Flash
                     </span>
                   )}
                   {inclusiveDisability && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">
-                      <Accessibility className="w-3 h-3" /> Inclusiva
+                      <Accessibility className="w-3.5 h-3.5" strokeWidth={1.75} /> Inclusiva
                     </span>
                   )}
                 </div>

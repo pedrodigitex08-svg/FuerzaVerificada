@@ -721,9 +721,7 @@ export default function ATSVacantePage() {
     } catch (err: any) {
       console.error("Error updating application status:", err);
       setNotificationToast(
-        `No se pudo guardar el cambio en Supabase: ${
-          err?.message || "Verifica permisos RLS en public.applications"
-        }`
+        "No fue posible cargar las postulaciones en este momento. Intenta recargar o contacta soporte."
       );
       setTimeout(() => setNotificationToast(null), 5000);
     }
@@ -755,8 +753,19 @@ export default function ATSVacantePage() {
     }
   };
 
-  // Seleccionar candidato para ver su perfil -> marca is_read: true en segundo plano y abre Visor 360°
+  // Seleccionar tarjeta: en xl+ actualiza panel inline sin abrir modal encima; en < xl abre Visor 360°
   const handleSelectCandidate = (candidate: ATSCandidate) => {
+    setSelectedCandidate({ ...candidate, is_read: true });
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
+      setCvModalCandidateId(candidate.id);
+    }
+    if (!candidate.is_read) {
+      void markCandidateAsReadSilently(candidate);
+    }
+  };
+
+  // Abrir explícitamente el Visor 360° desde botón dedicado
+  const handleOpenCvModal = (candidate: ATSCandidate) => {
     setSelectedCandidate({ ...candidate, is_read: true });
     setCvModalCandidateId(candidate.id);
     if (!candidate.is_read) {
@@ -901,9 +910,7 @@ export default function ATSVacantePage() {
             insertOrderErr
           );
           setNotificationToast(
-            `Error al radicar orden en Supabase: ${
-              insertOrderErr?.message || "Error al insertar registro"
-            }`
+            "No fue posible radicar la orden de estudio en este momento. Intenta nuevamente o contacta soporte."
           );
           setTimeout(() => setNotificationToast(null), 5000);
           return;
@@ -1159,20 +1166,20 @@ export default function ATSVacantePage() {
 
   return (
     <div className="space-y-5">
-      {/* Top Breadcrumb & Vacancy Header Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Top Breadcrumb & Vacancy Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs text-slate-500 mb-1.5">
             <Link
               href="/empresa/vacantes"
               className="text-[#005DA4] hover:text-[#0B3B70] font-semibold flex items-center gap-1 transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
               Mis Vacantes
             </Link>
             <span>/</span>
             <span className="text-slate-700 font-medium">
-              Bandeja ATS SherlockHR
+              Gestión de Candidatos (ATS)
             </span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">
@@ -1187,15 +1194,15 @@ export default function ATSVacantePage() {
             </span>
             <span>•</span>
             <span className="flex items-center gap-1 text-slate-600">
-              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              <MapPin className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
               {vacancyAddress}
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          <div className="p-3 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center gap-2.5 shadow-2xs">
-            <Shield className="w-5 h-5 text-[#005DA4]" strokeWidth={2} />
+          <div className="p-3 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center gap-2.5 shadow-sm">
+            <Shield className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
             <div className="text-xs">
               <span className="text-[10px] text-slate-500 block uppercase font-bold leading-none">
                 Créditos Poligrafía
@@ -1212,14 +1219,14 @@ export default function ATSVacantePage() {
         <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center gap-2.5 shadow-md border border-slate-700">
           <CheckCircle2
             className="w-4 h-4 text-emerald-400 shrink-0"
-            strokeWidth={2.5}
+            strokeWidth={1.75}
           />
           <span>{notificationToast}</span>
         </div>
       )}
 
-      {/* 1. BARRA DE PESTAÑAS DE EMBUDO DE 5 ETAPAS (SHERLOCK HR FUNNEL TABS) */}
-      <div className="bg-white border-b border-slate-200/90 px-6 pt-2 rounded-2xl shadow-2xs overflow-x-auto">
+      {/* 1. BARRA DE PESTAÑAS DE EMBUDO DE 5 ETAPAS (ATS FUNNEL TABS) */}
+      <div className="bg-white border-b border-slate-200/90 px-6 pt-2 rounded-2xl shadow-sm overflow-x-auto">
         <div className="flex items-center gap-6 min-w-max">
           {[
             {
@@ -1287,16 +1294,16 @@ export default function ATSVacantePage() {
       </div>
 
       {/* 2. LAYOUT DE 2 ZONAS: SIDEBAR IZQUIERDO DE FILTROS + ZONA DERECHA DE POSTULADOS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 xl:grid-cols-[256px_minmax(0,1fr)] gap-5 items-start">
         {/* Botón colapsable de filtros visible solo en móvil/tablet (< lg) */}
         <button
           type="button"
           onClick={() => setShowMobileFilters((prev) => !prev)}
           aria-expanded={showMobileFilters}
-          className="lg:hidden w-full bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-2xs flex items-center justify-between gap-2 text-xs font-bold text-[#0B3B70] hover:border-[#005DA4] transition-colors cursor-pointer"
+          className="lg:hidden w-full bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-sm flex items-center justify-between gap-2 text-xs font-bold text-[#0B3B70] hover:border-[#005DA4] transition-colors cursor-pointer"
         >
           <span className="inline-flex items-center gap-2">
-            <SlidersHorizontal className="w-4 h-4 text-[#005DA4]" />
+            <SlidersHorizontal className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
             <span>Filtros de candidatos</span>
             {hasActiveFilters && (
               <span className="text-[10px] font-bold bg-[#EAF3FA] text-[#005DA4] px-2 py-0.5 rounded-full">
@@ -1310,12 +1317,12 @@ export default function ATSVacantePage() {
         </button>
 
         {/* =============================================================== */}
-        {/* ZONA IZQUIERDA: SIDEBAR DE FILTROS DE CANDIDATOS (3 COLS)       */}
+        {/* ZONA IZQUIERDA: SIDEBAR DE FILTROS DE CANDIDATOS                */}
         {/* =============================================================== */}
         <aside
           className={`${
             showMobileFilters ? "block" : "hidden"
-          } lg:block lg:col-span-3 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-5 lg:sticky lg:top-20`}
+          } lg:block lg:col-span-3 xl:col-span-1 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5 lg:sticky lg:top-20`}
         >
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
@@ -1379,7 +1386,7 @@ export default function ATSVacantePage() {
                   onClick={() => setReadFilter(opt.id)}
                   className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border text-center transition-all cursor-pointer ${
                     readFilter === opt.id
-                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-2xs"
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                       : "bg-white text-slate-600 border-slate-200 hover:border-[#005DA4]"
                   }`}
                 >
@@ -1509,14 +1516,14 @@ export default function ATSVacantePage() {
         </aside>
 
         {/* =============================================================== */}
-        {/* ZONA DERECHA: BARRA DE CHIPS + LISTADO + EXPEDIENTE (9 COLS)    */}
+        {/* ZONA DERECHA: BARRA DE CHIPS + LISTADO + EXPEDIENTE             */}
         {/* =============================================================== */}
-        <div className="lg:col-span-9 space-y-4">
+        <div className="lg:col-span-9 xl:col-span-1 min-w-0 space-y-4">
           {/* Barra superior: Contador dinámico + Ordenamiento + Chips activos */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#005DA4]" />
+                <Users className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
                 <h2 className="text-sm font-bold text-slate-900">
                   Mostrando{" "}
                   <span className="font-mono text-[#005DA4]">
@@ -1535,11 +1542,11 @@ export default function ATSVacantePage() {
                   onClick={toggleMatchSort}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-all cursor-pointer ${
                     sortMode === "match_desc" || sortMode === "match_asc"
-                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-2xs"
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                       : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
                   }`}
                 >
-                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  <ArrowUpDown className="w-4 h-4" strokeWidth={1.75} />
                   <span>
                     % Adecuación:{" "}
                     {sortMode === "match_asc"
@@ -1553,21 +1560,21 @@ export default function ATSVacantePage() {
                   onClick={() => setSortMode("recent")}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5 transition-all cursor-pointer ${
                     sortMode === "recent"
-                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-2xs"
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                       : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
                   }`}
                 >
-                  <Clock className="w-3.5 h-3.5" />
+                  <Clock className="w-4 h-4" strokeWidth={1.75} />
                   <span>Más recientes</span>
                 </button>
               </div>
             </div>
 
-            {/* Chips de filtros activos con botón ✕ */}
+            {/* Chips de filtros activos con botón de cierre */}
             {hasActiveFilters && (
               <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
                 <span className="text-[11px] font-semibold text-slate-400 inline-flex items-center gap-1">
-                  <Filter className="w-3 h-3" />
+                  <Filter className="w-3.5 h-3.5" strokeWidth={1.75} />
                   Activos:
                 </span>
                 {activeFilterChips.map((chip) => (
@@ -1578,7 +1585,7 @@ export default function ATSVacantePage() {
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-[11px] font-semibold transition-colors cursor-pointer"
                   >
                     <span>{chip.label}</span>
-                    <X className="w-3 h-3" />
+                    <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                   </button>
                 ))}
                 <button
@@ -1595,16 +1602,16 @@ export default function ATSVacantePage() {
           {/* VISOR MASTER-DETAIL: LISTA DE POSTULADOS (5 COLS) + EXPEDIENTE (7 COLS) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             {/* COLUMNA DE TARJETAS DE POSTULADOS */}
-            <div className="xl:col-span-5 space-y-3">
+            <div className="xl:col-span-5 min-w-0 space-y-3">
               {isLoading ? (
-                <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+                <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
                   <div className="w-7 h-7 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
                   <p className="text-xs text-slate-600 font-semibold">
                     Calculando % de adecuación y cargando postulados...
                   </p>
                 </div>
               ) : filteredCandidates.length === 0 ? (
-                <div className="p-8 text-center bg-white border border-slate-200 rounded-2xl space-y-2 shadow-2xs">
+                <div className="p-8 text-center bg-white border border-slate-200 rounded-2xl space-y-2 shadow-sm">
                   <Users
                     className="w-8 h-8 text-slate-300 mx-auto"
                     strokeWidth={1.5}
@@ -1632,7 +1639,7 @@ export default function ATSVacantePage() {
                           isSelected
                             ? "bg-white border-[1.5px] border-[#005DA4] ring-1 ring-[#005DA4]/15 shadow-sm"
                             : isUnread
-                            ? "bg-white border border-slate-200 hover:border-[#005DA4]/60 shadow-2xs"
+                            ? "bg-white border border-slate-200 hover:border-[#005DA4]/60 shadow-sm"
                             : "bg-slate-50/70 border border-slate-200/80 hover:bg-white hover:border-slate-300"
                         }`}
                       >
@@ -1783,11 +1790,11 @@ export default function ATSVacantePage() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleSelectCandidate(cand);
+                            handleOpenCvModal(cand);
                           }}
                           className="xl:hidden mt-3 w-full h-9 rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <FileText className="w-3.5 h-3.5 text-[#005DA4] shrink-0" />
+                          <FileText className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
                           <span>Ver Hoja de Vida 360°</span>
                         </button>
                       </div>
@@ -1797,14 +1804,14 @@ export default function ATSVacantePage() {
               )}
             </div>
 
-            {/* COLUMNA DERECHA: EXPEDIENTE DEL CANDIDATO Y EMBUDO ATS (7 COLS) */}
-            <div className="xl:col-span-7 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto space-y-4">
+            {/* COLUMNA DERECHA: EXPEDIENTE DEL CANDIDATO Y EMBUDO ATS (7 COLS, SOLO ESCRITORIO xl+) */}
+            <div className="hidden xl:block xl:col-span-7 min-w-0 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto space-y-4">
               {selectedCandidate ? (
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-2xs space-y-5">
+                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-sm space-y-5">
                   {/* Expediente Header */}
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-slate-200">
                     <div className="flex items-start gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center font-extrabold text-lg shrink-0 shadow-2xs">
+                      <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center font-extrabold text-lg shrink-0 shadow-sm">
                         {selectedCandidate.full_name.charAt(0).toUpperCase()}
                       </div>
                       <div>
@@ -1871,7 +1878,7 @@ export default function ATSVacantePage() {
                             e.target.value as ApplicationStatus
                           )
                         }
-                        className="mt-1 rounded-full px-4 py-1.5 text-xs font-bold border border-slate-300 bg-white shadow-2xs focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/10 cursor-pointer"
+                        className="mt-1 rounded-full px-4 py-1.5 text-xs font-bold border border-slate-300 bg-white shadow-sm focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/10 cursor-pointer"
                       >
                         <option value="postulado">
                           Postulado (Sin revisar)
@@ -1960,11 +1967,11 @@ export default function ATSVacantePage() {
                             "citado_entrevista"
                           )
                         }
-                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold px-5 py-2.5 inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold px-5 py-2.5 inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
                       >
                         <Calendar
-                          className="w-3.5 h-3.5 text-[#FFE066]"
-                          strokeWidth={2}
+                          className="w-4 h-4 text-[#FFE066]"
+                          strokeWidth={1.75}
                         />
                         <span>Citar a Entrevista</span>
                       </button>
@@ -1988,11 +1995,11 @@ export default function ATSVacantePage() {
                             "citado_entrevista"
                           )
                         }
-                        className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                        className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors"
                       >
                         <MessageCircle
-                          className="w-3.5 h-3.5 text-emerald-600"
-                          strokeWidth={2}
+                          className="w-4 h-4 text-emerald-600"
+                          strokeWidth={1.75}
                         />
                         <span>WhatsApp</span>
                       </a>
@@ -2002,11 +2009,11 @@ export default function ATSVacantePage() {
                         onClick={() =>
                           setSelectedCandidateForStudy(selectedCandidate)
                         }
-                        className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                       >
                         <ShieldAlert
-                          className="w-3.5 h-3.5 text-[#005DA4]"
-                          strokeWidth={2}
+                          className="w-4 h-4 text-[#005DA4]"
+                          strokeWidth={1.75}
                         />
                         <span>Solicitar Polígrafo</span>
                       </button>
@@ -2019,11 +2026,11 @@ export default function ATSVacantePage() {
                             "examenes_medicos"
                           )
                         }
-                        className="rounded-full bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        className="rounded-full bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                       >
                         <Stethoscope
-                          className="w-3.5 h-3.5 text-purple-600"
-                          strokeWidth={2}
+                          className="w-4 h-4 text-purple-600"
+                          strokeWidth={1.75}
                         />
                         <span>Exámenes Médicos</span>
                       </button>
@@ -2033,11 +2040,11 @@ export default function ATSVacantePage() {
                         onClick={() =>
                           handleStatusChange(selectedCandidate.id, "contratado")
                         }
-                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                       >
                         <CheckCircle2
-                          className="w-3.5 h-3.5"
-                          strokeWidth={2.5}
+                          className="w-4 h-4"
+                          strokeWidth={1.75}
                         />
                         <span>Contratar</span>
                       </button>
@@ -2047,10 +2054,10 @@ export default function ATSVacantePage() {
                         onClick={() =>
                           handleStatusChange(selectedCandidate.id, "descartado")
                         }
-                        className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
+                        className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
                         title="Descartar candidato"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" strokeWidth={1.75} />
                         <span>Descartar</span>
                       </button>
                     </div>
@@ -2192,11 +2199,11 @@ export default function ATSVacantePage() {
                         <button
                           type="button"
                           onClick={() => handleOpenResumePdf(selectedCandidate)}
-                          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                          className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-4 h-4" strokeWidth={1.75} />
                           <span>Abrir / Descargar Hoja de Vida (PDF)</span>
-                          <ExternalLink className="w-3 h-3 text-slate-300" />
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-300" strokeWidth={1.75} />
                         </button>
                       ) : (
                         <div className="p-3 bg-white border border-dashed border-slate-200 rounded-xl text-xs text-slate-500 text-center w-full">
@@ -2207,18 +2214,17 @@ export default function ATSVacantePage() {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          setCvModalCandidateId(selectedCandidate.id)
-                        }
-                        className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-4 font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                        onClick={() => handleOpenCvModal(selectedCandidate)}
+                        className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-4 font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                       >
-                        <span>Abrir Visor 360° de Hoja de Vida</span>
+                        <FileText className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+                        <span>Ver Hoja de Vida 360°</span>
                       </button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-2 shadow-2xs">
+                <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-2 shadow-sm">
                   <User
                     className="w-8 h-8 text-slate-300 mx-auto"
                     strokeWidth={1.5}

@@ -14,7 +14,8 @@ import {
   Check,
   Calendar,
   Bike,
-  Sparkles,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import { CandidateWithCourseStatusView, SecurityRoleType } from "@/types/database";
 import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
@@ -62,12 +63,12 @@ export function ResumeDrawerModal({
   if (!isOpen || !candidate) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex justify-end">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex justify-end">
       {/* Background click to close */}
       <div className="flex-1" onClick={onClose} />
 
       {/* Slide-over panel */}
-      <div className="w-full max-w-xl bg-white h-full shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] border-l border-slate-200/90 overflow-y-auto flex flex-col justify-between animate-in slide-in-from-right duration-200">
+      <div className="w-full max-w-xl bg-white h-full max-h-[100dvh] shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] border-l border-slate-200/90 overflow-y-auto flex flex-col justify-between">
         <div>
           {/* Header */}
           <div className="p-5 border-b border-slate-200/80 flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-md z-10">
@@ -99,7 +100,9 @@ export function ResumeDrawerModal({
                   Credencial SuperVigilancia Vigente
                 </span>
                 <span className="text-xs font-mono text-slate-400 tabular-nums">
-                  {candidate.days_remaining || 184} días restantes
+                  {typeof candidate.days_remaining === "number" && candidate.days_remaining > 0
+                    ? `${candidate.days_remaining} días restantes`
+                    : "Sin registro"}
                 </span>
               </div>
 
@@ -180,8 +183,9 @@ export function ResumeDrawerModal({
                       Ver / Descargar PDF
                     </button>
                   ) : (
-                    <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
-                      ⚠️ Pendiente
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>Pendiente</span>
                     </span>
                   )}
                 </div>
@@ -211,12 +215,14 @@ export function ResumeDrawerModal({
                       Ver Diploma
                     </button>
                   ) : candidate.has_diploma_pdf === false ? (
-                    <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
-                      ⚠️ Pendiente
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>Pendiente</span>
                     </span>
                   ) : (
-                    <span className="badge-emerald text-[11px] font-mono shrink-0">
-                      ✅ Registrado
+                    <span className="badge-emerald inline-flex items-center gap-1 text-[11px] font-mono shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>Registrado</span>
                     </span>
                   )}
                 </div>
@@ -246,12 +252,14 @@ export function ResumeDrawerModal({
                       Ver Cédula
                     </button>
                   ) : candidate.has_cedula_pdf === false ? (
-                    <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
-                      ⚠️ Pendiente
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>Pendiente</span>
                     </span>
                   ) : (
-                    <span className="text-[11px] text-emerald-700 font-medium bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0">
-                      ✅ Auditada
+                    <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>Auditada</span>
                     </span>
                   )}
                 </div>

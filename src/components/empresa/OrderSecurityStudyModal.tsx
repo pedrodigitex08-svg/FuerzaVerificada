@@ -11,7 +11,6 @@ import {
   Building2,
   Lock,
   ArrowRight,
-  Sparkles,
   MessageCircle,
 } from "lucide-react";
 import { generatePackageRechargeLink } from "@/lib/utils/whatsappTemplates";
@@ -59,8 +58,8 @@ export function OrderSecurityStudyModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] p-5 sm:p-6 space-y-5">
         {/* Header */}
         <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
           <div className="flex items-center gap-2.5">
@@ -201,18 +200,18 @@ export function OrderSecurityStudyModal({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Link
                 href="/precios-empresas"
-                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
+                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
               >
                 <span>Comprar / Recargar Créditos</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </Link>
               <a
                 href="https://wa.me/573102737603?text=Hola,%20deseo%20comprar%20créditos%20para%20estudios%20de%20seguridad%20y%20poligrafía"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
+                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
+                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Recargar por WhatsApp</span>
               </a>
             </div>
@@ -250,7 +249,7 @@ export function OrderSecurityStudyModal({
             ) : (
               <>
                 Confirmar y Descontar 1 Crédito
-                <ArrowRight className="w-4 h-4 text-emerald-400" strokeWidth={1.5} />
+                <ArrowRight className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
               </>
             )}
           </button>

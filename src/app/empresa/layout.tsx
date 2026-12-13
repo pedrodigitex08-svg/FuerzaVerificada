@@ -11,6 +11,7 @@ import {
   Building2,
 } from "lucide-react";
 import { Navbar } from "@/components/public/Navbar";
+import { BottomNav } from "@/components/guarda/BottomNav";
 import { generatePackageRechargeLink } from "@/lib/utils/whatsappTemplates";
 import { useAuth, ensureRoleProvisioning, UserRole } from "@/lib/supabase/useAuth";
 import { createClient } from "@/lib/supabase/client";
@@ -228,23 +229,23 @@ export default function EmpresaLayout({
       <Navbar />
 
       {/* 2. Sub-barra Corporativa B2B (Créditos de Poligrafía y Estado SuperVigilancia) */}
-      <div className="bg-white border-b border-[#E1E4E9] shadow-2xs py-2 px-4 sm:px-6 lg:px-8">
+      <div className="bg-white border-b border-[#E1E4E9] shadow-sm py-2 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="text-slate-500 font-medium">Portal Empresas:</span>
               <strong className="text-slate-900 font-bold">{companyName}</strong>
             </div>
             <span className="text-slate-300 hidden sm:inline">•</span>
             {isVerifiedCompany ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.5} />
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
                 Sello SuperVigilancia Activo
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                <Clock className="w-3.5 h-3.5 text-amber-600" strokeWidth={1.75} />
                 Validación NIT en Curso
               </span>
             )}
@@ -252,7 +253,7 @@ export default function EmpresaLayout({
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 font-medium text-slate-700">
-              <Shield className="w-4 h-4 text-[#005DA4]" />
+              <Shield className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
               <span>Créditos Poligrafía:</span>
               <strong className="font-mono text-[#0B3B70] font-bold tabular-nums">
                 {credits} disp.
@@ -263,9 +264,9 @@ export default function EmpresaLayout({
               href={whatsappRechargeLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-1 text-[11px] inline-flex items-center gap-1.5 transition-colors shadow-xs"
+              className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-1 text-[11px] inline-flex items-center gap-1.5 transition-colors shadow-sm"
             >
-              <MessageCircle className="w-3 h-3" />
+              <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
               <span>Recargar Paquete</span>
             </a>
           </div>
@@ -273,9 +274,12 @@ export default function EmpresaLayout({
       </div>
 
       {/* 3. Área de Contenido Principal a Ancho Completo */}
-      <main className="flex-1 w-full p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      <main className="flex-1 w-full p-4 sm:p-6 lg:p-8 pb-20 md:pb-8 max-w-7xl mx-auto">
         {children}
       </main>
+
+      {/* 4. Navegación Inferior Móvil */}
+      <BottomNav />
     </div>
   );
 }

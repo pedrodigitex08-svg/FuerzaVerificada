@@ -167,7 +167,7 @@ export default function EmpresaDashboardPage() {
                 salary: j.salary_monthly,
                 zone: j.zone_neighborhood || j.city,
                 applicants_count: appCount,
-                avg_match: 90,
+                avg_match: null as number | null,
                 is_urgent: j.is_urgent_relief,
                 created_at: new Date(j.created_at).toLocaleDateString("es-CO"),
               };
@@ -280,14 +280,14 @@ export default function EmpresaDashboardPage() {
   return (
     <div className="space-y-6">
       {/* Page Title & Quick Actions Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Panel de Control B2B & Reclutamiento
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <Shield className="w-3 h-3 text-[#005DA4]" />
+              <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               SuperVigilancia
             </span>
           </div>
@@ -299,16 +299,16 @@ export default function EmpresaDashboardPage() {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Link
             href="/empresa/relevos"
-            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
+            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
           >
-            <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
+            <Zap className="w-4 h-4 text-amber-500 fill-amber-500" strokeWidth={1.75} />
             <span>Radar de Relevos</span>
           </Link>
           <Link
             href="/empresa/vacantes/nueva"
-            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-xs"
+            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm"
           >
-            <PlusCircle className="w-4 h-4 text-white" strokeWidth={2} />
+            <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
             <span>Nueva Vacante</span>
           </Link>
         </div>
@@ -316,10 +316,10 @@ export default function EmpresaDashboardPage() {
 
       {/* BANNER INFORMATIVO SI LA EMPRESA NO ESTÁ VERIFICADA */}
       {!isVerifiedCompany && (
-        <div className="p-5 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-2xs">
+        <div className="p-5 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-start gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-              <Shield className="w-5 h-5 text-amber-700" strokeWidth={2} />
+              <Shield className="w-5 h-5 text-amber-700" strokeWidth={1.75} />
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -338,7 +338,7 @@ export default function EmpresaDashboardPage() {
 
           <Link
             href="/precios-empresas"
-            className="rounded-full text-xs h-9 px-4 shrink-0 font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-100 transition-colors shadow-2xs"
+            className="rounded-full text-xs h-9 px-4 shrink-0 font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-100 transition-colors shadow-sm inline-flex items-center"
           >
             Planes Corporativos
           </Link>
@@ -348,13 +348,13 @@ export default function EmpresaDashboardPage() {
       {/* 1. BENTO GRID: 4 OPERATIONAL KPIS ESTILO COMPUTRABAJO */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Vacantes Activas */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Vacantes Activas
             </span>
             <div className="w-8 h-8 rounded-xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70]">
-              <Briefcase className="w-4 h-4 text-[#005DA4]" strokeWidth={2} />
+              <Briefcase className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
             </div>
           </div>
           <div className="mt-4">
@@ -370,13 +370,13 @@ export default function EmpresaDashboardPage() {
         </div>
 
         {/* KPI 2: Candidatos Postulados */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Aspirantes en ATS
             </span>
             <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-              <Users className="w-4 h-4 text-emerald-600" strokeWidth={2} />
+              <Users className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
             </div>
           </div>
           <div className="mt-4">
@@ -390,13 +390,13 @@ export default function EmpresaDashboardPage() {
         </div>
 
         {/* KPI 3: Estudios & Polígrafos */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Estudios & Polígrafo
             </span>
             <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-              <Shield className="w-4 h-4 text-amber-600" strokeWidth={2} />
+              <Shield className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
             </div>
           </div>
           <div className="mt-4">
@@ -412,13 +412,13 @@ export default function EmpresaDashboardPage() {
         </div>
 
         {/* KPI 4: Guardas Disponibles Relevo */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between hover:border-[#005DA4] transition-all">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               Disponibles para Relevo
             </span>
             <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-              <Zap className="w-4 h-4 fill-amber-500 text-amber-600" />
+              <Zap className="w-4 h-4 fill-amber-500 text-amber-600" strokeWidth={1.75} />
             </div>
           </div>
           <div className="mt-4">
@@ -433,7 +433,7 @@ export default function EmpresaDashboardPage() {
       </div>
 
       {/* 2. RECENT VACANCIES TABLE */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold tracking-tight text-slate-900">
@@ -474,8 +474,8 @@ export default function EmpresaDashboardPage() {
                       Crea tu primera oferta laboral para recibir aspirantes verificados.
                     </p>
                     <div className="mt-3.5">
-                      <Link href="/empresa/vacantes/nueva" className="rounded-full bg-[#0B3B70] text-white text-xs font-semibold h-8 px-4 inline-flex items-center gap-1.5 shadow-xs">
-                        <PlusCircle className="w-3.5 h-3.5" />
+                      <Link href="/empresa/vacantes/nueva" className="rounded-full bg-[#0B3B70] text-white text-xs font-semibold h-8 px-4 inline-flex items-center gap-1.5 shadow-sm">
+                        <PlusCircle className="w-4 h-4" strokeWidth={1.75} />
                         <span>Publicar Vacante</span>
                       </Link>
                     </div>
@@ -503,17 +503,23 @@ export default function EmpresaDashboardPage() {
                       </span>
                     </td>
                     <td className="py-3.5">
-                      <span className="text-[11px] font-bold font-mono tabular-nums text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        {vac.avg_match}% Match
-                      </span>
+                      {typeof vac.avg_match === "number" ? (
+                        <span className="text-[11px] font-bold font-mono tabular-nums text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          {vac.avg_match}% Match
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                          Sin cálculo
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 text-right">
                       <Link
                         href={`/empresa/vacantes/${vac.id}`}
-                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-8 px-3.5 inline-flex items-center gap-1.5 tabular-nums shadow-xs transition-colors"
+                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-8 px-3.5 inline-flex items-center gap-1.5 tabular-nums shadow-sm transition-colors"
                       >
                         <span>Ver ATS ({vac.applicants_count})</span>
-                        <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                       </Link>
                     </td>
                   </tr>
@@ -525,7 +531,7 @@ export default function EmpresaDashboardPage() {
       </div>
 
       {/* 3. RECENT SECURITY STUDY ORDERS WIDGET */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold tracking-tight text-slate-900">
@@ -592,9 +598,9 @@ export default function EmpresaDashboardPage() {
                       href={study.report_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-8 px-3.5 font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-all"
+                      className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-8 px-3.5 font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all"
                     >
-                      <FileCheck className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2} />
+                      <FileCheck className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
                       Descargar Dictamen (PDF)
                     </a>
                   ) : (

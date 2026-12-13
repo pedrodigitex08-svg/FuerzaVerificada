@@ -16,7 +16,6 @@ import {
   Building2,
   PlusCircle,
   X,
-  Sparkles,
   Lock,
   ArrowRight,
 } from "lucide-react";
@@ -358,7 +357,7 @@ export default function EmpresaEstudiosPage() {
       if (insertErr || !insertedOrder) {
         console.error("Error creating security order in Supabase:", insertErr);
         setFormError(
-          `No se pudo radicar la orden en Supabase: ${insertErr?.message || "Error al insertar registro"}. Verifica tus permisos de empresa o ejecuta el script de migración SQL.`
+          "No fue posible radicar la solicitud de estudio en este momento. Verifica los datos e intenta nuevamente, o contacta a soporte."
         );
         return;
       }
@@ -419,23 +418,23 @@ export default function EmpresaEstudiosPage() {
     <div className="space-y-6">
       {/* Toast Feedback */}
       {successToast && (
-        <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-between shadow-md border border-slate-700 animate-in fade-in duration-150">
+        <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-between shadow-md border border-slate-700">
           <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={2.5} />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
             <span>{successToast}</span>
           </div>
         </div>
       )}
 
-      {/* Header Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
               Centro de Estudios de Seguridad & Poligrafía
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <Shield className="w-3 h-3 text-[#005DA4]" />
+              <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               Confiabilidad B2B
             </span>
           </div>
@@ -444,21 +443,21 @@ export default function EmpresaEstudiosPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => (credits > 0 ? setIsModalOpen(true) : setIsNoCreditsModalOpen(true))}
-            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold flex items-center gap-2 transition-colors shadow-xs"
+            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm"
           >
-            <PlusCircle className="w-4 h-4 text-white" strokeWidth={2} />
+            <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
             <span>Solicitar Estudio / Polígrafo</span>
           </button>
 
           <Link
             href="/precios-empresas"
-            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold flex items-center gap-1.5 tabular-nums transition-colors shadow-2xs"
+            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 tabular-nums transition-colors shadow-sm"
           >
-            <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={2} />
+            <Shield className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
             <span>Recargar Créditos ({credits} disp.)</span>
           </Link>
         </div>
@@ -466,23 +465,23 @@ export default function EmpresaEstudiosPage() {
 
       {/* KPI BENTO STRIP */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">Total Evaluados</span>
           <span className="text-2xl font-bold tracking-tight font-mono text-slate-900 tabular-nums mt-1 block">{orders.length}</span>
         </div>
-        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">En Proceso / Agendados</span>
           <span className="text-2xl font-bold tracking-tight font-mono text-amber-600 tabular-nums mt-1 block">
             {orders.filter((o) => o.status === "en_proceso" || o.status === "agendado" || o.status === "solicitado").length}
           </span>
         </div>
-        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">Aprobados Sin Riesgo</span>
           <span className="text-2xl font-bold tracking-tight font-mono text-emerald-700 tabular-nums mt-1 block">
             {orders.filter((o) => o.status === "aprobado").length}
           </span>
         </div>
-        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs hover:border-[#005DA4] transition-all">
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm hover:border-[#005DA4] transition-all">
           <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">Riesgo Detectado</span>
           <span className="text-2xl font-bold tracking-tight font-mono text-rose-600 tabular-nums mt-1 block">
             {orders.filter((o) => o.status === "rechazado_riesgo").length}
@@ -493,13 +492,13 @@ export default function EmpresaEstudiosPage() {
       {/* FILTER & SEARCH EN PÍLDORA */}
       <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" strokeWidth={2} />
+          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3.5" strokeWidth={1.75} />
           <input
             type="text"
             placeholder="Buscar por aspirante o cédula..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-11 bg-white border border-slate-300 rounded-full pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-2xs transition-all"
+            className="w-full h-11 bg-white border border-slate-300 rounded-full pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 shadow-sm transition-all"
           />
         </div>
 
@@ -516,7 +515,7 @@ export default function EmpresaEstudiosPage() {
               onClick={() => setSelectedFilter(f.key)}
               className={`h-10 px-4 rounded-full text-xs font-semibold whitespace-nowrap border transition-all ${
                 selectedFilter === f.key
-                  ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-xs"
+                  ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                   : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
               }`}
             >
@@ -528,13 +527,13 @@ export default function EmpresaEstudiosPage() {
 
       {/* ORDERS LIST OR CLEAN EMPTY STATE */}
       {isLoading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-2xs">
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-sm">
           <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-xs font-semibold text-slate-600">Cargando estudios periciales...</p>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-2xs">
-          <Shield className="w-10 h-10 mx-auto mb-3 text-slate-300" strokeWidth={1.5} />
+        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-sm">
+          <Shield className="w-10 h-10 mx-auto mb-3 text-slate-300" strokeWidth={1.75} />
           <h3 className="text-base font-bold tracking-tight text-slate-900">
             {searchTerm || selectedFilter !== "todos"
               ? "No se encontraron evaluaciones con ese criterio"
@@ -550,9 +549,9 @@ export default function EmpresaEstudiosPage() {
               <button
                 type="button"
                 onClick={() => (credits > 0 ? setIsModalOpen(true) : setIsNoCreditsModalOpen(true))}
-                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center gap-2 shadow-xs transition-colors"
+                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
               >
-                <PlusCircle className="w-3.5 h-3.5 text-white" />
+                <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
                 <span>Solicitar mi primer estudio</span>
               </button>
             </div>
@@ -563,7 +562,7 @@ export default function EmpresaEstudiosPage() {
           {filtered.map((order) => (
             <div
               key={order.id}
-              className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xs space-y-4 hover:border-[#005DA4] transition-all"
+              className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4 hover:border-[#005DA4] transition-all"
             >
               {/* Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -609,9 +608,9 @@ export default function EmpresaEstudiosPage() {
                   <button
                     type="button"
                     onClick={() => openSecureDocument(order.report_pdf_url)}
-                    className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-4 font-semibold self-start sm:self-auto inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                    className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-4 font-semibold self-start sm:self-auto inline-flex items-center gap-1.5 shadow-sm transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2} />
+                    <Download className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
                     Descargar Dictamen (PDF)
                   </button>
                 )}
@@ -653,8 +652,8 @@ export default function EmpresaEstudiosPage() {
 
       {/* MODAL SOLICITUD DE NUEVO ESTUDIO */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-xl p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 sm:p-7 space-y-5">
             {/* Header */}
             <div className="flex items-start justify-between pb-3.5 border-b border-slate-100">
               <div className="flex items-center gap-3">
@@ -832,18 +831,18 @@ export default function EmpresaEstudiosPage() {
                 <button
                   type="submit"
                   disabled={submittingOrder || credits <= 0}
-                  className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-6 font-semibold flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-6 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submittingOrder ? (
                     <span>Registrando orden...</span>
                   ) : credits <= 0 ? (
                     <>
-                      <Lock className="w-4 h-4 text-white" />
+                      <Lock className="w-4 h-4 text-white" strokeWidth={1.75} />
                       <span>Créditos Requeridos</span>
                     </>
                   ) : (
                     <>
-                      <Shield className="w-4 h-4 text-[#FFE066]" />
+                      <Shield className="w-4 h-4 text-[#FFE066]" strokeWidth={1.75} />
                       <span>Confirmar y Enviar Orden</span>
                     </>
                   )}
@@ -856,10 +855,10 @@ export default function EmpresaEstudiosPage() {
 
       {/* MODAL CANDADO ESTRICTO DE CRÉDITOS (REGLA A) */}
       {isNoCreditsModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-2xl p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150 text-center">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-5 text-center">
             <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-              <Lock className="w-7 h-7" strokeWidth={2} />
+              <Lock className="w-7 h-7" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-1.5">
@@ -874,19 +873,19 @@ export default function EmpresaEstudiosPage() {
             <div className="space-y-2.5 pt-2">
               <Link
                 href="/precios-empresas"
-                className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors"
+                className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <span>Comprar / Recargar Créditos</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </Link>
 
               <a
                 href="https://wa.me/573102737603?text=Hola,%20deseo%20comprar%20créditos%20para%20estudios%20de%20seguridad%20y%20poligrafía"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors"
+                className="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
-                <MessageCircle className="w-4 h-4" />
+                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Recargar por WhatsApp</span>
               </a>
 
