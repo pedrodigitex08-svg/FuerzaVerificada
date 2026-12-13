@@ -17,7 +17,6 @@ import {
   Download,
   Plus,
   RefreshCw,
-  Sparkles,
   BadgeCheck,
   FileText,
   Award,
@@ -443,7 +442,7 @@ export default function AdminEstudiosPage() {
       case "pendiente":
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-blue-50/80 text-blue-700 border border-blue-200/70">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
             Solicitado (Pendiente)
           </span>
         );
@@ -484,12 +483,13 @@ export default function AdminEstudiosPage() {
     <div className="space-y-6">
       {/* Toast Notification */}
       {notification && (
-        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card animate-in fade-in">
+        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
             <span>{notification}</span>
           </div>
           <button
+            type="button"
             onClick={() => setNotification(null)}
             className="text-slate-400 hover:text-white text-xs ml-4"
           >
@@ -501,7 +501,7 @@ export default function AdminEstudiosPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900 tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Bandeja Operativa: Estudios de Seguridad y Validación de Personal
           </h1>
           <p className="text-xs text-slate-500 font-normal">
@@ -511,15 +511,16 @@ export default function AdminEstudiosPage() {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={async () => {
               await Promise.all([loadOrdersFromSupabase(), loadCandidatesFromSupabase()]);
               setNotification("Bandeja operativa sincronizada con Supabase.");
               setTimeout(() => setNotification(null), 3000);
             }}
-            className="h-9 px-4 rounded-full bg-white border border-slate-300 hover:bg-[#EAF3FA] text-[#0B3B70] text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs active:scale-[0.99]"
+            className="h-9 px-4 rounded-full bg-white border border-slate-300 hover:bg-[#EAF3FA] text-[#0B3B70] text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm active:scale-[0.99]"
             title="Recargar órdenes y candidatos"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={2} />
+            <RefreshCw className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
             <span>Sincronizar</span>
           </button>
         </div>
@@ -654,7 +655,7 @@ export default function AdminEstudiosPage() {
                       onClick={() => setSelectedFilter(chip.id)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border active:scale-[0.98] ${
                         active
-                          ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-xs"
+                          ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-sm"
                           : "bg-white border-slate-200/90 text-slate-600 hover:bg-[#EAF3FA]/50 hover:text-[#0B3B70]"
                       }`}
                     >
@@ -880,7 +881,7 @@ export default function AdminEstudiosPage() {
                       onClick={() => setCandidateFilter(chip.id as any)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border active:scale-[0.98] ${
                         active
-                          ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-xs"
+                          ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-sm"
                           : "bg-white border-slate-200/90 text-slate-600 hover:bg-[#EAF3FA]/50 hover:text-[#0B3B70]"
                       }`}
                     >
@@ -1064,10 +1065,10 @@ export default function AdminEstudiosPage() {
                             <button
                               type="button"
                               onClick={() => handleToggleCandidateVerification(cand)}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] h-8 px-3 rounded-md shadow-xs transition-colors inline-flex items-center gap-1"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] h-8 px-3 rounded-md shadow-sm transition-colors inline-flex items-center gap-1"
                               title="Validar antecedentes y otorgar sello oficial"
                             >
-                              <Check className="w-3.5 h-3.5" />
+                              <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
                               <span>Otorgar Sello</span>
                             </button>
                           )}

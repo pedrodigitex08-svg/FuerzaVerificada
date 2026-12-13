@@ -11,6 +11,7 @@ import {
   Mail,
   Phone,
   User,
+  ArrowLeft,
   ArrowRight,
   CheckCircle,
   AlertCircle,
@@ -900,8 +901,8 @@ function LoginForm() {
       {/* 1. BRAND HEADER */}
       <div className="text-center space-y-2">
         <Link href="/" className="inline-flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-xs group-hover:bg-[#082B54] transition-colors">
-            <Shield className="w-5 h-5 text-[#FFE066]" strokeWidth={2} />
+          <div className="w-10 h-10 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors">
+            <Shield className="w-5 h-5 text-[#FFE066]" strokeWidth={1.75} />
           </div>
           <div className="text-left">
             <span className="text-lg font-extrabold tracking-tight text-[#0B3B70] block leading-none">
@@ -944,9 +945,9 @@ function LoginForm() {
         {/* CASO: CONFIRMACIÓN EXCLUSIVA DE CUENTA CREADA                            */}
         {/* ========================================================================= */}
         {registrationCompleted ? (
-          <div className="space-y-5 text-center py-2 animate-in fade-in zoom-in-95 duration-200">
+          <div className="space-y-5 text-center py-2">
             <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-              <CheckCircle className="w-6 h-6" strokeWidth={2} />
+              <CheckCircle className="w-6 h-6" strokeWidth={1.75} />
             </div>
 
             <div className="space-y-2">
@@ -965,8 +966,9 @@ function LoginForm() {
                   Por favor abre tu correo (revisa también Spam) y haz clic en el enlace para activar tu cuenta y continuar.
                 </p>
                 {successMsg && successMsg.includes("reenviado") && (
-                  <p className="font-semibold text-emerald-900 pt-1.5 border-t border-emerald-200/80">
-                    ✓ {successMsg}
+                  <p className="font-semibold text-emerald-900 pt-1.5 border-t border-emerald-200/80 flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span>{successMsg}</span>
                   </p>
                 )}
               </div>
@@ -1010,10 +1012,10 @@ function LoginForm() {
                   setPassword("");
                   setMode("login");
                 }}
-                className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-xs"
+                className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-sm"
               >
                 <span>Ir a Iniciar Sesión</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
           </div>
@@ -1056,14 +1058,14 @@ function LoginForm() {
                     Correo Electrónico *
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" strokeWidth={1.5} />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                     <input
                       type="email"
                       required
                       value={forgotEmail}
                       onChange={(e) => setForgotEmail(e.target.value)}
                       placeholder="usuario@correo.com"
-                      className="w-full h-10 bg-white border border-slate-200/90 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-colors"
+                      className="w-full h-11 bg-white border border-slate-200/90 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 transition-colors"
                     />
                   </div>
                 </div>
@@ -1071,7 +1073,7 @@ function LoginForm() {
                 <button
                   type="submit"
                   disabled={forgotLoading}
-                  className="w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-xs bg-[#0B3B70] hover:bg-[#082B54] text-white disabled:opacity-75 disabled:cursor-not-allowed"
+                  className="w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-sm bg-[#0B3B70] hover:bg-[#082B54] text-white disabled:opacity-75 disabled:cursor-not-allowed"
                 >
                   {forgotLoading ? (
                     <span className="flex items-center gap-2">
@@ -1081,7 +1083,7 @@ function LoginForm() {
                   ) : (
                     <>
                       <span>Enviar enlace de recuperación</span>
-                      <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                      <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                     </>
                   )}
                 </button>
@@ -1096,23 +1098,24 @@ function LoginForm() {
                   setForgotSuccess(false);
                   setForgotError(null);
                 }}
-                className="text-xs font-semibold text-[#005DA4] hover:underline transition-colors"
+                className="text-xs font-semibold text-[#005DA4] hover:underline transition-colors inline-flex items-center gap-1"
               >
-                ← Regresar a Iniciar Sesión
+                <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Regresar a Iniciar Sesión</span>
               </button>
             </div>
           </div>
         ) : mode === "login" ? (
           <>
-            {/* INFORMATIVE BADGE: DETECCIÓN AUTOMÁTICA DE ROL */}
+            {/* INFORMATIVE BADGE */}
             <div className="p-4 rounded-2xl bg-[#EAF3FA]/70 border border-[#D5E6F5] flex items-start gap-2.5 text-xs text-slate-700">
-              <Shield className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={2} />
+              <Shield className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={1.75} />
               <div className="leading-relaxed">
                 <strong className="text-[#0B3B70] block font-bold">
-                  Acceso Único con Detección Automática de Rol
+                  Inicia sesión con tu correo
                 </strong>
                 <span className="text-[11px] text-slate-600">
-                  Personal Operativo, Empresas de Seguridad y Administradores. El sistema te dirigirá automáticamente al panel correspondiente según tu cuenta registrada.
+                  Personal Operativo, Empresas de Seguridad y Administradores. Te dirigiremos al panel correspondiente a tu cuenta registrada.
                 </span>
               </div>
             </div>
@@ -1185,7 +1188,7 @@ function LoginForm() {
                 type="button"
                 onClick={() => handleGoogleLogin("login")}
                 disabled={loading}
-                className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-full border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 text-xs font-semibold transition-all shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-full border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 text-xs font-semibold transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <GoogleIcon />
                 <span>{loading ? "Conectando con Google..." : "Continuar con Google"}</span>
@@ -1216,14 +1219,14 @@ function LoginForm() {
                     Correo Electrónico *
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                     <input
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="usuario@correo.com"
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     />
                   </div>
                 </div>
@@ -1247,7 +1250,7 @@ function LoginForm() {
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                     <input
                       type={showPassword ? "text" : "password"}
                       required
@@ -1255,14 +1258,15 @@ function LoginForm() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Tu contraseña"
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                       className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-700"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                     </button>
                   </div>
                 </div>
@@ -1270,7 +1274,7 @@ function LoginForm() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className={`w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-xs bg-[#0B3B70] hover:bg-[#082B54] text-white ${
+                  className={`w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-sm bg-[#0B3B70] hover:bg-[#082B54] text-white ${
                     loading ? "opacity-75 cursor-not-allowed" : ""
                   }`}
                 >
@@ -1327,13 +1331,13 @@ function LoginForm() {
                 }}
                 className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between group min-h-[120px] ${
                   selectedRole === "candidate"
-                    ? "border-[#005DA4] bg-[#EAF3FA] ring-2 ring-[#005DA4]/20 shadow-xs"
+                    ? "border-[#005DA4] bg-[#EAF3FA] ring-2 ring-[#005DA4]/20 shadow-sm"
                     : "border-slate-200 bg-white hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
                 }`}
               >
                 <div>
-                  <div className="w-8 h-8 rounded-xl bg-white border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70] mb-2 shadow-2xs">
-                    <UserCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={2} />
+                  <div className="w-8 h-8 rounded-xl bg-white border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70] mb-2 shadow-sm">
+                    <UserCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
                   </div>
                   <h3 className="text-xs font-bold text-slate-900 leading-snug">
                     Personal Operativo de Seguridad
@@ -1343,7 +1347,7 @@ function LoginForm() {
                   </p>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-[#005DA4]">
-                  <CheckCircle className="w-3.5 h-3.5" strokeWidth={2} />
+                  <CheckCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Personal Operativo</span>
                 </div>
               </button>
@@ -1357,13 +1361,13 @@ function LoginForm() {
                 }}
                 className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between group min-h-[120px] ${
                   selectedRole === "company"
-                    ? "border-[#005DA4] bg-[#EAF3FA] ring-2 ring-[#005DA4]/20 shadow-xs"
+                    ? "border-[#005DA4] bg-[#EAF3FA] ring-2 ring-[#005DA4]/20 shadow-sm"
                     : "border-slate-200 bg-white hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
                 }`}
               >
                 <div>
-                  <div className="w-8 h-8 rounded-xl bg-white border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70] mb-2 shadow-2xs">
-                    <Building2 className="w-4 h-4 text-[#0B3B70]" strokeWidth={2} />
+                  <div className="w-8 h-8 rounded-xl bg-white border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70] mb-2 shadow-sm">
+                    <Building2 className="w-4 h-4 text-[#0B3B70]" strokeWidth={1.75} />
                   </div>
                   <h3 className="text-xs font-bold text-slate-900 leading-snug">
                     Soy Empresa de Seguridad
@@ -1373,26 +1377,11 @@ function LoginForm() {
                   </p>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-[#0B3B70]">
-                  <Shield className="w-3.5 h-3.5" strokeWidth={2} />
+                  <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
                   <span>Empresa de Seguridad</span>
                 </div>
               </button>
             </div>
-
-            {/* FEEDBACK ALERTS */}
-            {errorMsg && (
-              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={2} />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {successMsg && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
-                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" strokeWidth={2} />
-                <span className="font-semibold">{successMsg}</span>
-              </div>
-            )}
 
             {/* REGISTRO PERSONAL OPERATIVO */}
             {selectedRole === "candidate" ? (
@@ -1402,7 +1391,7 @@ function LoginForm() {
                   type="button"
                   onClick={() => handleGoogleLogin("register")}
                   disabled={loading}
-                  className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-full border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 text-xs font-semibold transition-all shadow-2xs disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="w-full h-11 flex items-center justify-center gap-2.5 px-4 rounded-full border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 text-xs font-semibold transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <GoogleIcon />
                   <span>{loading ? "Conectando con Google..." : "Registrarme con Google (1 Clic)"}</span>
@@ -1439,14 +1428,14 @@ function LoginForm() {
                       Nombre Completo (como en Cédula) *
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                       <input
                         type="text"
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Nombres y apellidos completos"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                       />
                     </div>
                   </div>
@@ -1458,7 +1447,7 @@ function LoginForm() {
                     <select
                       value={primaryRole}
                       onChange={(e) => setPrimaryRole(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     >
                       {SECURITY_ROLE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1473,14 +1462,14 @@ function LoginForm() {
                       Número de WhatsApp *
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                       <input
                         type="tel"
                         required
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="3101234567"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs tabular-nums"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm tabular-nums"
                       />
                     </div>
                   </div>
@@ -1490,14 +1479,14 @@ function LoginForm() {
                       Correo Electrónico *
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                       <input
                         type="email"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="candidato@correo.com"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                       />
                     </div>
                   </div>
@@ -1507,7 +1496,7 @@ function LoginForm() {
                       Contraseña *
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.5} />
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" strokeWidth={1.75} />
                       <input
                         type={showPassword ? "text" : "password"}
                         required
@@ -1515,55 +1504,18 @@ function LoginForm() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Mínimo 6 caracteres"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-2xs"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-10 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                         className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-700"
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                       </button>
                     </div>
                   </div>
-
-                  {errorMsg && (
-                    <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={2} />
-                        <span className="leading-relaxed">{errorMsg}</span>
-                      </div>
-                      {pendingConfirmEmail && (
-                        <button
-                          type="button"
-                          onClick={handleResendConfirmation}
-                          disabled={resendLoading}
-                          className="w-full h-10 px-3 rounded-full bg-white border border-rose-300 text-slate-900 font-semibold text-[11px] hover:bg-slate-50 transition-colors"
-                        >
-                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {successMsg && (
-                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" strokeWidth={2} />
-                        <span className="font-semibold leading-relaxed">{successMsg}</span>
-                      </div>
-                      {pendingConfirmEmail && (
-                        <button
-                          type="button"
-                          onClick={handleResendConfirmation}
-                          disabled={resendLoading}
-                          className="w-full h-10 px-3 rounded-full bg-white border border-emerald-300 text-emerald-800 font-semibold text-[11px] hover:bg-emerald-50 transition-colors"
-                        >
-                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
-                        </button>
-                      )}
-                    </div>
-                  )}
 
                   {/* Aceptación de Términos y Política de Datos */}
                   <div className="flex items-start gap-2 pt-1 text-left">
@@ -1586,10 +1538,46 @@ function LoginForm() {
                     </label>
                   </div>
 
+                  {errorMsg ? (
+                    <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                        <span className="leading-relaxed">{errorMsg}</span>
+                      </div>
+                      {pendingConfirmEmail && (
+                        <button
+                          type="button"
+                          onClick={handleResendConfirmation}
+                          disabled={resendLoading}
+                          className="w-full h-10 px-3 rounded-full bg-white border border-rose-300 text-slate-900 font-semibold text-[11px] hover:bg-slate-50 transition-colors"
+                        >
+                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
+                        </button>
+                      )}
+                    </div>
+                  ) : successMsg ? (
+                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                        <span className="font-semibold leading-relaxed">{successMsg}</span>
+                      </div>
+                      {pendingConfirmEmail && (
+                        <button
+                          type="button"
+                          onClick={handleResendConfirmation}
+                          disabled={resendLoading}
+                          className="w-full h-10 px-3 rounded-full bg-white border border-emerald-300 text-emerald-800 font-semibold text-[11px] hover:bg-emerald-50 transition-colors"
+                        >
+                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+
                   <button
                     type="submit"
                     disabled={loading}
-                    className={`w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-xs bg-[#0B3B70] hover:bg-[#082B54] text-white ${
+                    className={`w-full h-11 font-semibold px-4 rounded-full flex items-center justify-center gap-2 text-xs transition-all shadow-sm bg-[#0B3B70] hover:bg-[#082B54] text-white ${
                       loading ? "opacity-75 cursor-not-allowed" : ""
                     }`}
                   >
@@ -1635,14 +1623,14 @@ function LoginForm() {
                       Nombre de la Persona de Contacto *
                     </label>
                     <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.5} />
+                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                       <input
                         type="text"
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Ej: Dra. Claudia Santamaría (RRHH)"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors shadow-sm"
                       />
                     </div>
                   </div>
@@ -1652,14 +1640,14 @@ function LoginForm() {
                       Razón Social de la Empresa *
                     </label>
                     <div className="relative">
-                      <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.5} />
+                      <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                       <input
                         type="text"
                         required
                         value={companyName}
                         onChange={(e) => setCompanyName(e.target.value)}
                         placeholder="Ej: Seguridad Atlas de Colombia"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors shadow-sm"
                       />
                     </div>
                   </div>
@@ -1675,7 +1663,7 @@ function LoginForm() {
                         value={companyNit}
                         onChange={(e) => setCompanyNit(e.target.value)}
                         placeholder="860.024.112-9"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors font-mono tabular-nums"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors font-mono tabular-nums shadow-sm"
                       />
                     </div>
                     <div>
@@ -1685,7 +1673,7 @@ function LoginForm() {
                       <select
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors shadow-sm"
                       >
                         <option value="Bogotá D.C.">Bogotá D.C.</option>
                         <option value="Medellín">Medellín</option>
@@ -1701,14 +1689,14 @@ function LoginForm() {
                       Teléfono / WhatsApp Corporativo *
                     </label>
                     <div className="relative">
-                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.5} />
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                       <input
                         type="tel"
                         required
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="3101234567"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors tabular-nums"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors tabular-nums shadow-sm"
                       />
                     </div>
                   </div>
@@ -1718,14 +1706,14 @@ function LoginForm() {
                       Correo Corporativo *
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.5} />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                       <input
                         type="email"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="seleccion@seguridadatlas.com.co"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-9 pr-3.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors shadow-sm"
                       />
                     </div>
                   </div>
@@ -1735,7 +1723,7 @@ function LoginForm() {
                       Contraseña *
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.5} />
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" strokeWidth={1.75} />
                       <input
                         type={showPassword ? "text" : "password"}
                         required
@@ -1743,55 +1731,18 @@ function LoginForm() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Mínimo 6 caracteres"
-                        className="w-full h-11 bg-white border border-slate-300 rounded-xl pl-9 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md pl-9 pr-10 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors shadow-sm"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
                         className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-700"
                       >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                       </button>
                     </div>
                   </div>
-
-                  {errorMsg && (
-                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.5} />
-                        <span className="leading-relaxed">{errorMsg}</span>
-                      </div>
-                      {pendingConfirmEmail && (
-                        <button
-                          type="button"
-                          onClick={handleResendConfirmation}
-                          disabled={resendLoading}
-                          className="w-full h-9 px-3 rounded-full bg-white border border-rose-300 text-slate-900 font-medium text-[11px] hover:bg-slate-50 transition-colors"
-                        >
-                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {successMsg && (
-                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
-                      <div className="flex items-start gap-2">
-                        <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
-                        <span className="font-medium leading-relaxed">{successMsg}</span>
-                      </div>
-                      {pendingConfirmEmail && (
-                        <button
-                          type="button"
-                          onClick={handleResendConfirmation}
-                          disabled={resendLoading}
-                          className="w-full h-9 px-3 rounded-full bg-white border border-emerald-300 text-emerald-800 font-medium text-[11px] hover:bg-emerald-50 transition-colors"
-                        >
-                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
-                        </button>
-                      )}
-                    </div>
-                  )}
 
                   {/* Aceptación de Términos y Política de Datos */}
                   <div className="flex items-start gap-2 pt-1 text-left">
@@ -1813,6 +1764,42 @@ function LoginForm() {
                       </Link>.
                     </label>
                   </div>
+
+                  {errorMsg ? (
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                        <span className="leading-relaxed">{errorMsg}</span>
+                      </div>
+                      {pendingConfirmEmail && (
+                        <button
+                          type="button"
+                          onClick={handleResendConfirmation}
+                          disabled={resendLoading}
+                          className="w-full h-9 px-3 rounded-full bg-white border border-rose-300 text-slate-900 font-medium text-[11px] hover:bg-slate-50 transition-colors"
+                        >
+                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
+                        </button>
+                      )}
+                    </div>
+                  ) : successMsg ? (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                        <span className="font-medium leading-relaxed">{successMsg}</span>
+                      </div>
+                      {pendingConfirmEmail && (
+                        <button
+                          type="button"
+                          onClick={handleResendConfirmation}
+                          disabled={resendLoading}
+                          className="w-full h-9 px-3 rounded-full bg-white border border-emerald-300 text-emerald-800 font-medium text-[11px] hover:bg-emerald-50 transition-colors"
+                        >
+                          {resendLoading ? "Reenviando correo..." : "Reenviar correo de confirmación"}
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
 
                   <button
                     type="submit"

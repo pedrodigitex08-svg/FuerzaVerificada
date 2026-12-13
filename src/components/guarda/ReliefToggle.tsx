@@ -20,12 +20,21 @@ export function ReliefToggle({
     if (onToggle) onToggle(nextVal);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleToggle();
+    }
+  };
+
   return (
     <div
       onClick={handleToggle}
-      role="button"
+      onKeyDown={handleKeyDown}
+      role="switch"
+      aria-checked={isActive}
       tabIndex={0}
-      className={`cursor-pointer select-none rounded-lg p-4 border transition-colors duration-200 flex items-center justify-between gap-3 shadow-subtle ${
+      className={`cursor-pointer select-none rounded-lg p-4 border transition-colors duration-200 flex items-center justify-between gap-3 shadow-subtle focus:outline-none focus:ring-2 focus:ring-[#005DA4]/30 ${
         isActive
           ? "bg-emerald-50/70 border-emerald-200/80"
           : "bg-white border-slate-200/90 hover:border-slate-300"
@@ -49,7 +58,7 @@ export function ReliefToggle({
                 : "No disponible para turnos inmediatos"}
             </h4>
             {isActive && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             )}
           </div>
           <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
@@ -66,8 +75,8 @@ export function ReliefToggle({
           isActive ? "bg-emerald-600 justify-end" : "bg-slate-200 justify-start"
         }`}
       >
-        <div className="w-4 h-4 rounded-full bg-white shadow-xs flex items-center justify-center">
-          {isActive ? <Check className="w-2.5 h-2.5 text-emerald-600 stroke-[2.5]" /> : null}
+        <div className="w-4 h-4 rounded-full bg-white shadow-sm flex items-center justify-center">
+          {isActive ? <Check className="w-2.5 h-2.5 text-emerald-600" strokeWidth={1.75} /> : null}
         </div>
       </div>
     </div>

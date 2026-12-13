@@ -10,6 +10,7 @@ import {
   EyeOff,
   CheckCircle,
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   KeyRound,
   Check,
@@ -200,6 +201,7 @@ function ActualizarPasswordContent() {
           {isVerifying ? (
             /* Estado 1: Verificando enlace o sesión */
             <div className="py-8 text-center space-y-3">
+              <h1 className="sr-only">Restablecer Contraseña</h1>
               <div className="w-7 h-7 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
               <p className="text-xs text-slate-600 font-medium">
                 Verificando enlace de recuperación seguro...
@@ -212,9 +214,9 @@ function ActualizarPasswordContent() {
                 <AlertCircle className="w-6 h-6" strokeWidth={1.75} />
               </div>
               <div className="space-y-1">
-                <h2 className="text-base font-bold tracking-tight text-slate-900">
+                <h1 className="text-base font-bold tracking-tight text-slate-900">
                   Enlace inválido o expirado
-                </h2>
+                </h1>
                 <p className="text-xs text-slate-600 max-w-xs mx-auto leading-relaxed">
                   El enlace para restablecer tu contraseña ha caducado por seguridad o ya fue utilizado anteriormente.
                 </p>
@@ -226,7 +228,7 @@ function ActualizarPasswordContent() {
                   className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-4 text-xs font-semibold transition-all shadow-sm flex items-center justify-center gap-2 active:scale-[0.99]"
                 >
                   <span>Solicitar nuevo enlace en Iniciar Sesión</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                 </Link>
               </div>
             </div>
@@ -235,12 +237,12 @@ function ActualizarPasswordContent() {
             <div className="space-y-5">
               <div className="flex items-center gap-2.5 pb-2 border-b border-slate-200/80">
                 <div className="w-9 h-9 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 flex items-center justify-center text-[#0B3B70]">
-                  <KeyRound className="w-4 h-4" />
+                  <KeyRound className="w-4 h-4" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold tracking-tight text-slate-900">
+                  <h1 className="text-base font-bold tracking-tight text-slate-900">
                     Restablecer Contraseña
-                  </h2>
+                  </h1>
                   <p className="text-[11px] text-slate-500">
                     Ingresa y confirma tu nueva clave de acceso
                   </p>
@@ -282,9 +284,10 @@ function ActualizarPasswordContent() {
                     <button
                       type="button"
                       onClick={() => setShowNewPassword(!showNewPassword)}
+                      aria-label={showNewPassword ? "Ocultar nueva contraseña" : "Mostrar nueva contraseña"}
                       className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-700"
                     >
-                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showNewPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                     </button>
                   </div>
                   <span className="text-[11px] text-slate-500 mt-1 block">
@@ -312,9 +315,10 @@ function ActualizarPasswordContent() {
                     <button
                       type="button"
                       onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      aria-label={showConfirmPassword ? "Ocultar confirmación de contraseña" : "Mostrar confirmación de contraseña"}
                       className="absolute right-3 top-3.5 text-slate-400 hover:text-slate-700"
                     >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
                     </button>
                   </div>
                   {passwordsMatch && (
@@ -348,9 +352,10 @@ function ActualizarPasswordContent() {
               <div className="pt-2 text-center border-t border-slate-200/80">
                 <Link
                   href="/login"
-                  className="text-xs font-bold text-[#005DA4] hover:underline transition-colors"
+                  className="text-xs font-bold text-[#005DA4] hover:underline transition-colors inline-flex items-center gap-1"
                 >
-                  ← Regresar al Inicio de Sesión
+                  <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>Regresar al Inicio de Sesión</span>
                 </Link>
               </div>
             </div>

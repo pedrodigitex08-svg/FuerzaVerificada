@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { MapPin, X, Check } from "lucide-react";
+import { MapPin, X, Check, ArrowRight } from "lucide-react";
 
 export const COLOMBIAN_CITIES = [
   "Bogotá D.C.",
@@ -153,17 +153,18 @@ export function CityAutocompleteInput({
           <button
             type="button"
             onClick={handleClear}
-            className="text-slate-400 hover:text-slate-600 p-0.5 rounded transition-colors"
-            title="Borrar ubicación"
+            aria-label="Limpiar ciudad"
+            className="text-slate-400 hover:text-slate-600 min-w-[36px] min-h-[36px] flex items-center justify-center rounded transition-colors shrink-0"
+            title="Limpiar ciudad"
           >
-            <X className="w-3.5 h-3.5" strokeWidth={2} />
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
           </button>
         )}
       </div>
 
       {/* Floating Predictive Suggestions Dropdown */}
       {isOpen && query.length > 0 && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200/90 rounded-lg shadow-lg overflow-hidden py-1 max-h-60 overflow-y-auto animate-in fade-in zoom-in-95 duration-100 text-left">
+        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200/90 rounded-lg shadow-lg overflow-hidden py-1 max-h-60 overflow-y-auto text-left">
           <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between">
             <span>Ciudades Sugeridas</span>
             <span>Colombia</span>
@@ -206,10 +207,11 @@ export function CityAutocompleteInput({
                     </div>
 
                     {isSelected ? (
-                      <Check className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={2} />
+                      <Check className="w-3.5 h-3.5 text-[#10B981]" strokeWidth={1.75} />
                     ) : (
-                      <span className="text-[10px] font-semibold text-slate-400 opacity-0 group-hover:opacity-100 group-hover:text-[#0F172A] transition-opacity">
-                        Elegir →
+                      <span className="text-[10px] font-semibold text-slate-400 opacity-0 group-hover:opacity-100 group-hover:text-[#0F172A] transition-opacity inline-flex items-center gap-1">
+                        <span>Elegir</span>
+                        <ArrowRight className="w-3 h-3" strokeWidth={1.75} />
                       </span>
                     )}
                   </button>

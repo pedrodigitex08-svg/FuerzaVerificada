@@ -10,14 +10,8 @@ import {
   CheckCircle2,
   AlertCircle,
   ExternalLink,
-  Shield,
   Layers,
-  Sparkles,
   Info,
-  Building2,
-  Database,
-  Copy,
-  Check,
   Coins,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -34,7 +28,6 @@ export default function AdminConfiguracionPage() {
   const [loading, setLoading] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [copiedSql, setCopiedSql] = useState(false);
 
   // Load current number from Supabase and fallback to localStorage cache
   useEffect(() => {
@@ -119,44 +112,16 @@ export default function AdminConfiguracionPage() {
     supportPhone: salesPhone,
   });
 
-  const sqlSnippet = `-- Tabla de configuración global en Supabase
-CREATE TABLE IF NOT EXISTS public.platform_settings (
-  id text PRIMARY KEY DEFAULT 'global',
-  whatsapp_sales_number text NOT NULL DEFAULT '573133778276',
-  updated_at timestamp with time zone DEFAULT now()
-);
-
--- Habilitar RLS
-ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
-
--- Políticas de lectura pública y escritura admin
-CREATE POLICY "Lectura pública configuraciones"
-  ON public.platform_settings FOR SELECT USING (true);
-
-CREATE POLICY "Modificación admin configuraciones"
-  ON public.platform_settings FOR ALL USING (true);
-
--- Registro inicial
-INSERT INTO public.platform_settings (id, whatsapp_sales_number)
-VALUES ('global', '573133778276')
-ON CONFLICT (id) DO NOTHING;`;
-
-  const copySql = () => {
-    navigator.clipboard.writeText(sqlSnippet);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2500);
-  };
-
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-6">
       {/* 1. HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-md bg-slate-900 flex items-center justify-center text-white shadow-xs">
+            <div className="w-8 h-8 rounded-md bg-slate-900 flex items-center justify-center text-white shadow-sm">
               <Settings className="w-4 h-4 text-white" strokeWidth={1.75} />
             </div>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
               Configuración Comercial de la Plataforma
             </h1>
           </div>
@@ -167,7 +132,7 @@ ON CONFLICT (id) DO NOTHING;`;
 
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50/80 border border-emerald-200/60 text-xs font-medium text-emerald-700">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             Canal WhatsApp Activo
           </span>
         </div>
@@ -179,21 +144,21 @@ ON CONFLICT (id) DO NOTHING;`;
           href="/admin/configuracion"
           className="pb-2.5 px-2 border-b-2 border-[#0B3B70] text-xs font-bold text-[#0B3B70] flex items-center gap-1.5"
         >
-          <MessageCircle className="w-4 h-4 text-[#005DA4]" strokeWidth={2} />
+          <MessageCircle className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
           <span>Canal WhatsApp Ventas</span>
         </Link>
         <Link
           href="/admin/planes"
           className="pb-2.5 px-2 border-b-2 border-transparent text-xs font-semibold text-slate-500 hover:text-[#0B3B70] flex items-center gap-1.5 transition-colors"
         >
-          <Coins className="w-4 h-4 text-slate-400" strokeWidth={2} />
+          <Coins className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
           <span>Planes & Tarifas B2B</span>
         </Link>
       </div>
 
       {/* FEEDBACK NOTIFICATION */}
       {savedSuccess && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-3 shadow-sm animate-in fade-in duration-200">
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-3 shadow-sm">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" strokeWidth={2} />
           <div>
             <strong className="font-bold block text-sm">
@@ -263,7 +228,7 @@ ON CONFLICT (id) DO NOTHING;`;
                 href={testWhatsAppUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-white border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-[#EAF3FA] hover:text-[#0B3B70] transition-colors shadow-xs active:scale-[0.99]"
+                className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-white border border-slate-300 text-xs font-semibold text-slate-800 hover:bg-[#EAF3FA] hover:text-[#0B3B70] transition-colors shadow-sm active:scale-[0.99]"
               >
                 <MessageCircle className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2} />
                 <span>Probar enlace en WhatsApp Web</span>
@@ -338,43 +303,6 @@ ON CONFLICT (id) DO NOTHING;`;
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Card: SQL Migration Helper */}
-          <div className="bg-white border border-slate-200/90 rounded-lg p-5 shadow-subtle space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-slate-500" strokeWidth={1.75} />
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-800">
-                  Esquema SQL de Supabase
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={copySql}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-900 hover:underline"
-              >
-                {copiedSql ? (
-                  <>
-                    <Check className="w-3 h-3 text-emerald-600" />
-                    <span>Copiado</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    <span>Copiar SQL</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              La tabla <code className="bg-slate-100 px-1 py-0.5 rounded font-mono text-slate-900">public.platform_settings</code> permite almacenar configuraciones globales de la plataforma.
-            </p>
-
-            <pre className="p-2.5 rounded-md bg-slate-900 text-slate-300 text-[10px] font-mono overflow-x-auto max-h-36">
-              {sqlSnippet}
-            </pre>
           </div>
         </div>
       </div>

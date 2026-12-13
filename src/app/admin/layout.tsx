@@ -15,12 +15,8 @@ import {
   Clock,
   BadgeCheck,
   Users,
-  Search,
-  Bell,
-  Sparkles,
   ExternalLink,
   Lock,
-  AlertCircle,
   Settings,
   Coins,
 } from "lucide-react";
@@ -238,40 +234,40 @@ export default function AdminLayout({
 
   const navigation = [
     {
-      name: "Centro de Verificación",
+      name: "Verificación",
       href: "/admin/verificacion",
       icon: BadgeCheck,
       badge: pendingVerificationsCount.toString(),
     },
     {
-      name: "Bandeja de Estudios & Poligrafía",
+      name: "Estudios",
       href: "/admin/estudios",
       icon: FileCheck2,
       badge: activeStudiesCount.toString(),
     },
     {
-      name: "Empresas & Recarga B2B",
+      name: "Empresas",
       href: "/admin/empresas",
       icon: Building2,
       badge: companiesCount.toString(),
     },
     {
-      name: "Red de Academias Aliadas",
+      name: "Academias",
       href: "/admin/academias",
       icon: GraduationCap,
       badge: academiesCount.toString(),
     },
     {
-      name: "Planes & Tarifas B2B",
+      name: "Planes",
       href: "/admin/planes",
       icon: Coins,
-      badge: "Precios",
+      badge: null,
     },
     {
-      name: "Configuración Comercial",
+      name: "Config.",
       href: "/admin/configuracion",
       icon: Settings,
-      badge: "WhatsApp",
+      badge: null,
     },
   ];
 
@@ -309,15 +305,15 @@ export default function AdminLayout({
       {/* TOP ADMINISTRATIVE NAVBAR (ESTILO COMPUTRABAJO B2B) */}
       <header className="bg-[#0B3B70] text-white sticky top-0 z-40 shadow-sm border-b border-[#082B54]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 gap-4">
+          <div className="flex items-center justify-between h-16 gap-2 xl:gap-3">
             {/* Left: Brand & Insignia */}
-            <div className="flex items-center gap-3 shrink-0">
-              <Link href="/admin/estudios" className="flex items-center gap-2.5 group">
-                <div className="w-9 h-9 rounded-xl bg-white flex items-center justify-center text-[#0B3B70] shadow-sm group-hover:scale-105 transition-transform">
-                  <Shield className="w-5 h-5 text-[#0B3B70]" strokeWidth={2} />
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link href="/admin/estudios" className="flex items-center gap-2 group">
+                <div className="w-8 h-8 rounded-xl bg-white flex items-center justify-center text-[#0B3B70] shadow-sm group-hover:scale-105 transition-transform">
+                  <Shield className="w-4 h-4 text-[#0B3B70]" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <div className="text-base font-bold tracking-tight text-white flex items-center gap-1.5 leading-none">
+                  <div className="text-sm font-bold tracking-tight text-white flex items-center gap-1 leading-none">
                     Fuerza<span className="text-[#EAF3FA]">Verificada</span>
                   </div>
                   <div className="text-[10px] text-sky-200 font-semibold tracking-wider uppercase mt-0.5">
@@ -326,37 +322,37 @@ export default function AdminLayout({
                 </div>
               </Link>
 
-              <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#005DA4] text-[10px] font-bold text-[#EAF3FA] border border-sky-400/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#005DA4] text-[10px] font-bold text-[#EAF3FA] border border-sky-400/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 SuperAdmin
               </span>
             </div>
 
             {/* Center: Desktop Navigation Pills */}
-            <nav className="hidden lg:flex items-center gap-1.5 overflow-x-auto py-1">
+            <nav className="hidden lg:flex items-center gap-1 py-1 min-w-0">
               {navigation.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
                 return (
                   <Link
-                    key={item.name}
+                    key={item.href}
                     href={item.href}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold transition-all shrink-0 active:scale-[0.98] ${
+                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 whitespace-nowrap active:scale-[0.98] ${
                       isActive
                         ? "bg-[#005DA4] text-white shadow-sm ring-1 ring-white/20"
                         : "text-sky-100 hover:text-white hover:bg-white/10"
                     }`}
                   >
                     <Icon
-                      className={`w-4 h-4 shrink-0 ${
+                      className={`w-3.5 h-3.5 shrink-0 ${
                         isActive ? "text-[#EAF3FA]" : "text-sky-200"
                       }`}
-                      strokeWidth={isActive ? 2.2 : 1.75}
+                      strokeWidth={1.75}
                     />
                     <span>{item.name}</span>
                     {item.badge && (
                       <span
-                        className={`text-[10px] tabular-nums font-mono px-2 py-0.5 rounded-full font-bold ${
+                        className={`hidden xl:inline-flex text-[10px] tabular-nums font-mono px-1.5 py-0.5 rounded-full font-bold ${
                           isActive
                             ? "bg-[#EAF3FA] text-[#0B3B70]"
                             : "bg-[#082B54] text-sky-200"
@@ -371,20 +367,20 @@ export default function AdminLayout({
             </nav>
 
             {/* Right: Actions, Vista Empresa & User Profile */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               <Link
                 href="/empresa/dashboard"
                 target="_blank"
-                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold transition-colors active:scale-[0.99]"
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.99]"
                 title="Abrir panel corporativo en nueva pestaña"
               >
                 <span>Vista Empresa</span>
-                <ExternalLink className="w-3.5 h-3.5 text-sky-200" strokeWidth={2} />
+                <ExternalLink className="w-3.5 h-3.5 text-sky-200" strokeWidth={1.75} />
               </Link>
 
               {/* User Pill */}
               <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-white/15">
-                <div className="w-8 h-8 rounded-full bg-[#005DA4] border border-white/30 flex items-center justify-center text-xs font-bold text-white shadow-xs">
+                <div className="w-8 h-8 rounded-full bg-[#005DA4] border border-white/30 flex items-center justify-center text-xs font-bold text-white shadow-sm">
                   {adminName
                     .split(" ")
                     .map((w) => w[0])
@@ -393,7 +389,7 @@ export default function AdminLayout({
                     .toUpperCase() || "SA"}
                 </div>
                 <div className="hidden xl:block text-left">
-                  <p className="text-xs font-bold text-white leading-tight max-w-[120px] truncate">
+                  <p className="text-xs font-bold text-white leading-tight max-w-[100px] truncate">
                     {adminName}
                   </p>
                   <p className="text-[10px] text-sky-200 leading-tight">Dirección General</p>
@@ -405,9 +401,10 @@ export default function AdminLayout({
                 type="button"
                 onClick={handleSignOut}
                 title="Cerrar sesión de SuperAdmin"
+                aria-label="Cerrar sesión de SuperAdmin"
                 className="p-2 rounded-full hover:bg-white/15 text-sky-200 hover:text-white transition-colors"
               >
-                <LogOut className="w-4 h-4" strokeWidth={2} />
+                <LogOut className="w-4 h-4" strokeWidth={1.75} />
               </button>
 
               {/* Mobile Hamburger Toggle */}
@@ -415,9 +412,10 @@ export default function AdminLayout({
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 className="lg:hidden p-2 rounded-full hover:bg-white/15 text-white"
-                aria-label="Abrir menú"
+                aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
+                aria-expanded={mobileMenuOpen}
               >
-                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+                {mobileMenuOpen ? <X className="w-5 h-5" strokeWidth={1.75} /> : <Menu className="w-5 h-5" strokeWidth={1.75} />}
               </button>
             </div>
           </div>
@@ -425,7 +423,7 @@ export default function AdminLayout({
 
         {/* MOBILE DRAWER */}
         {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#082B54] border-t border-sky-900/60 p-4 space-y-2 animate-in slide-in-from-top-2 duration-200">
+          <div className="lg:hidden bg-[#082B54] border-t border-sky-900/60 p-4 space-y-2">
             <nav className="space-y-1">
               {navigation.map((item) => {
                 const Icon = item.icon;
@@ -479,7 +477,7 @@ export default function AdminLayout({
       </header>
 
       {/* SECONDARY LIVE KPI TICKER BAR */}
-      <section className="bg-white border-b border-slate-200/90 shadow-xs hidden md:block">
+      <section className="bg-white border-b border-slate-200/90 shadow-sm hidden md:block">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center justify-between gap-4 overflow-x-auto text-xs">
             <div className="flex items-center gap-2 shrink-0">

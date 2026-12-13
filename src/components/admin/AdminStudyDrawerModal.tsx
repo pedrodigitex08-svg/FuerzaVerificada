@@ -20,7 +20,6 @@ import {
   ExternalLink,
   Lock,
   ArrowRight,
-  Sparkles,
 } from "lucide-react";
 import { SecurityStudyStatus, DemoSecurityOrder } from "@/types/database";
 import {
@@ -57,6 +56,17 @@ export function AdminStudyDrawerModal({
       setReportPdfUrl(order.report_pdf_url);
     }
   }, [order]);
+
+  useEffect(() => {
+    if (!order) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [order, onClose]);
 
   if (!order) return null;
 
@@ -118,23 +128,44 @@ export function AdminStudyDrawerModal({
     }
   };
 
+  const normalizedCandidatePhone =
+    order.candidate_phone &&
+    order.candidate_phone.trim() &&
+    order.candidate_phone.trim().toLowerCase() !== "sin registrar"
+      ? order.candidate_phone.trim()
+      : "";
+
+  const normalizedCandidateAddress =
+    order.candidate_address &&
+    order.candidate_address.trim() &&
+    order.candidate_address.trim().toLowerCase() !== "por confirmar"
+      ? order.candidate_address.trim()
+      : "";
+
+  const normalizedCompanyPhone =
+    order.company_phone &&
+    order.company_phone.trim() &&
+    order.company_phone.trim() !== "3150000000"
+      ? order.company_phone.trim()
+      : "";
+
   // WhatsApp Links
   const candidateCitationLink = generateCandidatePolygraphCitationLink({
-    candidatePhone: order.candidate_phone,
+    candidatePhone: normalizedCandidatePhone,
     candidateName: order.candidate_name,
     companyName: order.company_name,
     scheduledDateText: scheduledDate || "Fecha por confirmar",
     appointmentType: "Poligrafía de Confiabilidad y Visita Domiciliaria",
-    locationAddress: "Laboratorio Central FuerzaVerificada (Calle 100 # 19-61, Of. 402)",
+    locationAddress: normalizedCandidateAddress || undefined,
   });
 
   const companyDeliveryLink = generateCompanyReportDeliveryLink({
-    companyPhone: order.company_phone || "3154829100",
+    companyPhone: normalizedCompanyPhone,
     companyName: order.company_name,
     candidateName: order.candidate_name,
     candidateNationalId: order.national_id,
     status: status,
-    finalConceptSummary: finalConcept.slice(0, 140) + "...",
+    finalConceptSummary: finalConcept ? finalConcept.slice(0, 140) + "..." : undefined,
   });
 
   const handleSave = () => {
@@ -154,9 +185,14 @@ export function AdminStudyDrawerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex justify-end">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Gestión de orden ${order.id}`}
+    >
       {/* Drawer Container */}
-      <div className="bg-white w-full max-w-2xl h-full shadow-2xl flex flex-col border-l border-slate-200/90 animate-in slide-in-from-right duration-200">
+      <div className="bg-white w-full max-w-2xl h-full max-h-[100dvh] shadow-2xl flex flex-col border-l border-slate-200/90 overflow-hidden">
         {/* Drawer Header */}
         <div className="p-5 border-b border-slate-800 bg-slate-900 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -177,9 +213,11 @@ export function AdminStudyDrawerModal({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             title="Cerrar panel"
+            aria-label="Cerrar panel de orden"
           >
             <X className="w-5 h-5" strokeWidth={1.75} />
           </button>
@@ -189,8 +227,8 @@ export function AdminStudyDrawerModal({
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
           {/* Notification Toast */}
           {saveSuccess && (
-            <div className="p-3.5 rounded-lg bg-emerald-600 text-white text-xs font-medium flex items-center gap-2 animate-in fade-in">
-              <CheckCircle2 className="w-4 h-4" strokeWidth={2} />
+            <div className="p-3.5 rounded-lg bg-emerald-600 text-white text-xs font-medium flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
               <span>¡Orden actualizada con éxito! La empresa cliente puede consultar el dictamen.</span>
             </div>
           )}
@@ -215,16 +253,16 @@ export function AdminStudyDrawerModal({
               <div>
                 <span className="text-slate-400 text-[11px] block">Teléfono / WhatsApp</span>
                 <span className="font-semibold text-slate-900 font-mono tabular-nums">
-                  +57 {order.candidate_phone}
+                  {normalizedCandidatePhone ? `+57 ${normalizedCandidatePhone}` : "Sin registro"}
                 </span>
               </div>
               <div className="sm:col-span-2">
                 <span className="text-slate-400 text-[11px] block flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-slate-400" />
+                  <MapPin className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
                   Dirección para Visita Domiciliaria
                 </span>
                 <span className="font-medium text-slate-800">
-                  {order.candidate_address || "Cra 78B # 45-20 Sur, Bogotá D.C."}
+                  {normalizedCandidateAddress || "Sin registro"}
                 </span>
               </div>
             </div>

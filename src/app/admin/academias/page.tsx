@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   XCircle,
   MapPin,
-  Sparkles,
   Edit2,
   Trash2,
   Phone,
@@ -58,6 +57,17 @@ export default function AdminAcademiasPage() {
 
     loadAcademies();
   }, []);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isModalOpen]);
 
   const syncAcademies = (updated: PartnerAcademy[]) => {
     setAcademies(updated);
@@ -214,12 +224,13 @@ export default function AdminAcademiasPage() {
     <div className="space-y-6">
       {/* Toast Notification */}
       {notification && (
-        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card animate-in fade-in">
+        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
             <span>{notification}</span>
           </div>
           <button
+            type="button"
             onClick={() => setNotification(null)}
             className="text-slate-400 hover:text-white text-xs ml-4"
           >
@@ -231,7 +242,7 @@ export default function AdminAcademiasPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900 tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Red de Academias de Vigilancia Aliadas
           </h1>
           <p className="text-xs text-slate-500 font-normal">
@@ -240,10 +251,11 @@ export default function AdminAcademiasPage() {
         </div>
 
         <button
+          type="button"
           onClick={handleOpenCreate}
           className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-[0.99]"
         >
-          <Plus className="w-4 h-4" strokeWidth={2} />
+          <Plus className="w-4 h-4" strokeWidth={1.75} />
           <span>Añadir Academia Aliada</span>
         </button>
       </div>
@@ -429,6 +441,7 @@ export default function AdminAcademiasPage() {
                       onClick={() => handleOpenEdit(acad)}
                       className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100"
                       title="Editar academia"
+                      aria-label={`Editar academia ${acad.name}`}
                     >
                       <Edit2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
@@ -437,6 +450,7 @@ export default function AdminAcademiasPage() {
                       onClick={() => handleDeleteAcademy(acad.id, acad.name)}
                       className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                       title="Eliminar convenio"
+                      aria-label={`Eliminar academia ${acad.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
                     </button>
@@ -450,15 +464,20 @@ export default function AdminAcademiasPage() {
 
       {/* CREATE / EDIT MODAL */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingAcademy ? "Editar convenio con academia" : "Registrar nueva academia aliada"}
+        >
           <form
             onSubmit={handleSaveAcademy}
-            className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-elevated p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-elevated p-6 space-y-4"
           >
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-md bg-slate-900 flex items-center justify-center text-white">
-                  <GraduationCap className="w-4 h-4" />
+                  <GraduationCap className="w-4 h-4" strokeWidth={1.75} />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
@@ -472,9 +491,10 @@ export default function AdminAcademiasPage() {
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
+                aria-label="Cerrar modal de academia"
                 className="text-slate-400 hover:text-slate-600 p-1"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 

@@ -8,7 +8,6 @@ import {
   XCircle,
   Plus,
   Coins,
-  Sparkles,
   ExternalLink,
   Search,
   BadgeCheck,
@@ -117,6 +116,22 @@ export default function AdminEmpresasPage() {
 
     loadCompanies();
   }, []);
+
+  useEffect(() => {
+    if (!selectedCompanyForRecharge && !isAddCompanyOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (selectedCompanyForRecharge && !isProcessing) {
+          setSelectedCompanyForRecharge(null);
+        }
+        if (isAddCompanyOpen) {
+          setIsAddCompanyOpen(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedCompanyForRecharge, isAddCompanyOpen, isProcessing]);
 
   // Update companies state
   const syncCompanies = (updated: Company[]) => {
@@ -266,12 +281,13 @@ export default function AdminEmpresasPage() {
     <div className="space-y-6">
       {/* Toast Notification */}
       {notification && (
-        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card animate-in fade-in">
+        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
             <span>{notification}</span>
           </div>
           <button
+            type="button"
             onClick={() => setNotification(null)}
             className="text-slate-400 hover:text-white text-xs ml-4"
           >
@@ -283,7 +299,7 @@ export default function AdminEmpresasPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900 tracking-tight flex items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             Empresas Clientes & Recarga de Créditos B2B
           </h1>
           <p className="text-xs text-slate-500 font-normal">
@@ -292,10 +308,11 @@ export default function AdminEmpresasPage() {
         </div>
 
         <button
+          type="button"
           onClick={() => setIsAddCompanyOpen(true)}
           className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-[0.99]"
         >
-          <Plus className="w-4 h-4" strokeWidth={2} />
+          <Plus className="w-4 h-4" strokeWidth={1.75} />
           <span>Registrar Empresa Cliente</span>
         </button>
       </div>
@@ -445,13 +462,18 @@ export default function AdminEmpresasPage() {
 
       {/* RECHARGE CREDITS MODAL */}
       {selectedCompanyForRecharge && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Recarga de paquete B2B"
+        >
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-5">
             {/* Header */}
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 flex items-center justify-center text-[#0B3B70]">
-                  <Coins className="w-5 h-5 text-[#005DA4]" strokeWidth={2} />
+                  <Coins className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 tracking-tight">
@@ -463,10 +485,12 @@ export default function AdminEmpresasPage() {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedCompanyForRecharge(null)}
+                aria-label="Cerrar modal de recarga"
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -508,7 +532,7 @@ export default function AdminEmpresasPage() {
                     onClick={() => setCreditAmount(num)}
                     className={`py-2 text-xs font-bold rounded-xl border tabular-nums transition-colors ${
                       creditAmount === num
-                        ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-xs"
+                        ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-sm"
                         : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
                     }`}
                   >
@@ -557,15 +581,20 @@ export default function AdminEmpresasPage() {
 
       {/* ADD COMPANY MODAL */}
       {isAddCompanyOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Registrar nueva empresa de seguridad"
+        >
           <form
             onSubmit={handleCreateCompany}
-            className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-4"
           >
             <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 text-[#0B3B70] flex items-center justify-center">
-                  <Building2 className="w-5 h-5 text-[#005DA4]" />
+                  <Building2 className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
@@ -579,9 +608,10 @@ export default function AdminEmpresasPage() {
               <button
                 type="button"
                 onClick={() => setIsAddCompanyOpen(false)}
+                aria-label="Cerrar modal de registro de empresa"
                 className="text-slate-400 hover:text-slate-600 p-1"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 

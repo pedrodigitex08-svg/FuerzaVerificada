@@ -420,6 +420,17 @@ export default function AdminVerificacionPage() {
     loadCandidates();
   }, [loadCandidates]);
 
+  useEffect(() => {
+    if (!rejectModalCandidate) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !processingUserId) {
+        setRejectModalCandidate(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [rejectModalCandidate, processingUserId]);
+
   // Copiar cédula en 1 clic
   const handleCopyNationalId = async (cand: CandidateAuditRecord) => {
     if (!cand.national_id) return;
@@ -674,14 +685,14 @@ export default function AdminVerificacionPage() {
   return (
     <div className="space-y-6 pb-12">
       {/* Cabecera Principal */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
               Centro de Verificación de Antecedentes
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
               Auditoría SuperAdmin
             </span>
           </div>
@@ -694,9 +705,9 @@ export default function AdminVerificacionPage() {
           type="button"
           onClick={loadCandidates}
           disabled={isLoading}
-          className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-2xs self-start sm:self-center cursor-pointer disabled:opacity-60"
+          className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm self-start sm:self-center cursor-pointer disabled:opacity-60"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} strokeWidth={1.75} />
           <span>Actualizar bandeja</span>
         </button>
       </div>
@@ -733,7 +744,7 @@ export default function AdminVerificacionPage() {
         <button
           type="button"
           onClick={() => setActiveTab("todos")}
-          className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-slate-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-slate-300 transition-all cursor-pointer"
         >
           <div className="min-w-0">
             <span className="text-xs font-semibold text-slate-500 block">
@@ -744,14 +755,14 @@ export default function AdminVerificacionPage() {
             </span>
           </div>
           <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#005DA4]">
-            <Users className="w-5 h-5" />
+            <Users className="w-5 h-5" strokeWidth={1.75} />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("pendiente")}
-          className="bg-amber-50/75 rounded-2xl border-2 border-amber-300 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-amber-400 transition-all cursor-pointer"
+          className="bg-amber-50/75 rounded-2xl border-2 border-amber-300 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-amber-400 transition-all cursor-pointer"
         >
           <div className="min-w-0">
             <span className="text-xs font-bold text-amber-900 block">
@@ -762,14 +773,14 @@ export default function AdminVerificacionPage() {
             </span>
           </div>
           <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700">
-            <Clock className="w-5 h-5" />
+            <Clock className="w-5 h-5" strokeWidth={1.75} />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("aprobado")}
-          className="bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-emerald-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-emerald-300 transition-all cursor-pointer"
         >
           <div className="min-w-0">
             <span className="text-xs font-semibold text-emerald-800 block">
@@ -780,14 +791,14 @@ export default function AdminVerificacionPage() {
             </span>
           </div>
           <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
-            <ShieldCheck className="w-5 h-5" />
+            <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("rechazado")}
-          className="bg-white rounded-2xl border border-rose-200 p-3.5 sm:p-5 shadow-2xs flex items-center justify-between gap-2 text-left hover:border-rose-300 transition-all cursor-pointer"
+          className="bg-white rounded-2xl border border-rose-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-rose-300 transition-all cursor-pointer"
         >
           <div className="min-w-0">
             <span className="text-xs font-semibold text-rose-800 block">
@@ -798,13 +809,13 @@ export default function AdminVerificacionPage() {
             </span>
           </div>
           <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
-            <ShieldAlert className="w-5 h-5" />
+            <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />
           </div>
         </button>
       </div>
 
       {/* PESTAÑAS DE FILTRO + BUSCADOR EN TIEMPO REAL */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
           {(
             [
@@ -842,7 +853,7 @@ export default function AdminVerificacionPage() {
                 onClick={() => setActiveTab(tab.key)}
                 className={`px-4 py-2 rounded-full text-xs font-bold border inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? `${tab.activeCls} shadow-xs`
+                    ? `${tab.activeCls} shadow-sm`
                     : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                 }`}
               >
@@ -874,9 +885,10 @@ export default function AdminVerificacionPage() {
             <button
               type="button"
               onClick={() => setSearchTerm("")}
+              aria-label="Limpiar búsqueda"
               className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" strokeWidth={1.75} />
             </button>
           )}
         </div>
@@ -884,14 +896,14 @@ export default function AdminVerificacionPage() {
 
       {/* BANDEJA DE TARJETAS DE AUDITORÍA */}
       {isLoading ? (
-        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
           <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold text-slate-600">
             Cargando expedientes de candidatos desde Supabase...
           </p>
         </div>
       ) : filteredCandidates.length === 0 ? (
-        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-2xs">
+        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-sm">
           <ShieldCheck
             className="w-10 h-10 text-slate-300 mx-auto"
             strokeWidth={1.5}
@@ -922,12 +934,12 @@ export default function AdminVerificacionPage() {
             return (
               <article
                 key={cand.user_id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden"
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
               >
                 {/* Fila Superior: Identidad + Cédula con Copiar 1 Clic + Estado */}
                 <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col xl:flex-row xl:items-start justify-between gap-4">
                   <div className="flex items-start gap-4 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-[#0B3B70] text-white flex items-center justify-center font-extrabold text-lg shrink-0 shadow-xs">
+                    <div className="w-12 h-12 rounded-2xl bg-[#0B3B70] text-white flex items-center justify-center font-extrabold text-lg shrink-0 shadow-sm">
                       {cand.full_name.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 space-y-1">
@@ -1040,12 +1052,12 @@ export default function AdminVerificacionPage() {
                 </div>
 
                 {/* Cuerpo de Auditoría: Soportes + Cursos SIMETRIC + Portales Oficiales */}
-                <div className="p-5 sm:p-6 space-y-5 bg-slate-50/40">
+                <div className="p-5 sm:p-6 space-y-5">
                   {/* Motivo de rechazo si aplica */}
                   {cand.verification_status === "rechazado" &&
                     cand.verification_notes && (
                       <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5">
-                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
                         <div>
                           <strong className="block text-rose-900">
                             Motivo de rechazo / novedad registrada:
@@ -1059,7 +1071,7 @@ export default function AdminVerificacionPage() {
                   {cand.verification_status === "aprobado" &&
                     cand.verified_at && (
                       <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                         <span>
                           Verificado oficialmente el{" "}
                           <strong>{formatDateEs(cand.verified_at)}</strong>.
@@ -1067,9 +1079,9 @@ export default function AdminVerificacionPage() {
                       </div>
                     )}
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* Bóveda de Soportes Documentales */}
-                    <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+                    <div className="space-y-3">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
                         Bóveda de Soportes Documentales
                       </span>
@@ -1085,10 +1097,10 @@ export default function AdminVerificacionPage() {
                             className="px-3 py-2 rounded-xl bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
                           >
                             <span className="inline-flex items-center gap-1.5 truncate">
-                              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                              <CreditCard className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                               <span>Cédula</span>
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                           </button>
                         ) : (
                           <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
@@ -1109,10 +1121,10 @@ export default function AdminVerificacionPage() {
                             className="px-3 py-2 rounded-xl bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
                           >
                             <span className="inline-flex items-center gap-1.5 truncate">
-                              <FileText className="w-3.5 h-3.5 shrink-0" />
+                              <FileText className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                               <span>Hoja de Vida</span>
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                           </button>
                         ) : (
                           <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
@@ -1133,10 +1145,10 @@ export default function AdminVerificacionPage() {
                             className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
                           >
                             <span className="inline-flex items-center gap-1.5 truncate">
-                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
                               <span>Libreta Militar</span>
                             </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                           </button>
                         ) : (
                           <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
@@ -1159,10 +1171,10 @@ export default function AdminVerificacionPage() {
                               className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
                             >
                               <span className="inline-flex items-center gap-1.5 min-w-0">
-                                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
                                 <span className="truncate">{dip.name}</span>
                               </span>
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                             </button>
                           ))
                         ) : (
@@ -1177,7 +1189,7 @@ export default function AdminVerificacionPage() {
                     </div>
 
                     {/* Cursos SIMETRIC registrados */}
-                    <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+                    <div className="space-y-3 border-t border-slate-100 pt-3 lg:border-t-0 lg:pt-0 lg:border-l lg:border-slate-100 lg:pl-6">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                           Cursos y Certificación SIMETRIC
@@ -1190,11 +1202,11 @@ export default function AdminVerificacionPage() {
                       </div>
 
                       {cand.security_courses.length > 0 ? (
-                        <div className="space-y-2">
+                        <div className="divide-y divide-slate-100">
                           {cand.security_courses.map((sc, idx) => (
                             <div
                               key={sc.id || `c_${idx}`}
-                              className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-xs"
+                              className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
                             >
                               <div className="min-w-0">
                                 <div className="font-bold text-slate-900 truncate">
@@ -1208,10 +1220,15 @@ export default function AdminVerificacionPage() {
                                 </div>
                               </div>
                               {sc.hasSimetric && (
-                                <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-                                  {sc.simetricNumber
-                                    ? `SIMETRIC #${sc.simetricNumber}`
-                                    : "SIMETRIC ✓"}
+                                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
+                                  {sc.simetricNumber ? (
+                                    `SIMETRIC #${sc.simetricNumber}`
+                                  ) : (
+                                    <>
+                                      <Check className="w-3 h-3" strokeWidth={1.75} />
+                                      <span>SIMETRIC</span>
+                                    </>
+                                  )}
                                 </span>
                               )}
                             </div>
@@ -1233,9 +1250,9 @@ export default function AdminVerificacionPage() {
                   </div>
 
                   {/* Barra de Consulta Oficial de Antecedentes (5 Portales) */}
-                  <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2.5">
+                  <div className="border-t border-slate-100 pt-3 space-y-2.5">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      <Scale className="w-3.5 h-3.5 text-[#005DA4]" />
+                      <Scale className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
                       <span>
                         Consulta Oficial de Antecedentes (Abre en nueva pestaña)
                       </span>
@@ -1250,14 +1267,14 @@ export default function AdminVerificacionPage() {
                           className="px-3.5 py-2 rounded-full bg-slate-50 hover:bg-[#EAF3FA] text-slate-700 hover:text-[#0B3B70] border border-slate-200 hover:border-[#005DA4]/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                         >
                           <span>{portal.name}</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400" />
+                          <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
                         </a>
                       ))}
                     </div>
                   </div>
 
                   {/* Barra de Acciones de Decisión en 1 Clic */}
-                  <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-200/80">
+                  <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
                     {cand.verification_status !== "pendiente" && (
                       <button
                         type="button"
@@ -1265,8 +1282,8 @@ export default function AdminVerificacionPage() {
                         onClick={() => handleResetToPending(cand)}
                         className="h-10 px-4 rounded-full bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer mr-auto"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>↩ Volver a Pendiente</span>
+                        <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Volver a Pendiente</span>
                       </button>
                     )}
 
@@ -1280,22 +1297,22 @@ export default function AdminVerificacionPage() {
                       }}
                       className="h-10 px-5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
-                      <XCircle className="w-4 h-4" />
-                      <span>✕ Rechazar / Pedir Corrección</span>
+                      <XCircle className="w-4 h-4" strokeWidth={1.75} />
+                      <span>Rechazar / Pedir Corrección</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={isBusy || cand.verification_status === "aprobado"}
                       onClick={() => handleApproveCandidate(cand)}
-                      className="h-10 px-6 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+                      className="h-10 px-6 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       {isBusy ? (
                         <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                       ) : (
-                        <CheckCircle2 className="w-4 h-4" />
+                        <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
                       )}
-                      <span>✓ Aprobar Candidato</span>
+                      <span>Aprobar Candidato</span>
                     </button>
                   </div>
                 </div>
@@ -1308,7 +1325,7 @@ export default function AdminVerificacionPage() {
       {/* MODAL RÁPIDO PARA RECHAZAR / PEDIR CORRECCIÓN */}
       {rejectModalCandidate && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Motivo de rechazo o corrección"
@@ -1334,9 +1351,10 @@ export default function AdminVerificacionPage() {
               <button
                 type="button"
                 onClick={() => setRejectModalCandidate(null)}
+                aria-label="Cerrar modal de rechazo"
                 className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1395,9 +1413,9 @@ export default function AdminVerificacionPage() {
               <button
                 type="submit"
                 disabled={Boolean(processingUserId)}
-                className="h-9 px-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+                className="h-9 px-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
               >
-                <XCircle className="w-3.5 h-3.5" />
+                <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
                 <span>Confirmar Rechazo</span>
               </button>
             </div>
