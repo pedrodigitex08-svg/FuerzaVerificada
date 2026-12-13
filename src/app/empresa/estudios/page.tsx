@@ -22,6 +22,11 @@ import {
 import { SecurityStudyStatus } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  generatePackageRechargeLink,
+} from "@/lib/utils/whatsappTemplates";
 
 interface SecurityOrder {
   id: string;
@@ -38,6 +43,8 @@ interface SecurityOrder {
 export default function EmpresaEstudiosPage() {
   const [orders, setOrders] = useState<SecurityOrder[]>([]);
   const [companyId, setCompanyId] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState("Empresa de Seguridad");
+  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
   const [credits, setCredits] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("todos");
@@ -61,6 +68,12 @@ export default function EmpresaEstudiosPage() {
       setIsLoading(true);
       const supabase = createClient();
 
+      fetchOfficialWhatsAppSalesNumber(supabase)
+        .then((officialPhone) => {
+          if (officialPhone) setSalesNumber(officialPhone);
+        })
+        .catch(() => {});
+
       try {
         let currentCompanyId: string | null = null;
         const {
@@ -70,7 +83,7 @@ export default function EmpresaEstudiosPage() {
         if (user) {
           let { data: comp } = await supabase
             .from("companies")
-            .select("id, credits_security_studies")
+            .select("id, company_name, credits_security_studies")
             .eq("owner_id", user.id)
             .maybeSingle();
 
@@ -101,7 +114,7 @@ export default function EmpresaEstudiosPage() {
                 plan_name: "basico",
                 credits_security_studies: 0,
               })
-              .select("id, credits_security_studies")
+              .select("id, company_name, credits_security_studies")
               .maybeSingle();
 
             if (createdComp) comp = createdComp;
@@ -110,6 +123,9 @@ export default function EmpresaEstudiosPage() {
           if (comp?.id) {
             currentCompanyId = comp.id;
             setCompanyId(comp.id);
+            if (comp.company_name?.trim()) {
+              setCompanyName(comp.company_name.trim());
+            }
             setCredits(Number(comp.credits_security_studies ?? 0));
           }
         }
@@ -412,6 +428,12 @@ export default function EmpresaEstudiosPage() {
       o.job_title.toLowerCase().includes(searchTerm.toLowerCase());
     const matchStatus = selectedFilter === "todos" || o.status === selectedFilter;
     return matchSearch && matchStatus;
+  });
+
+  const whatsappRechargeLink = generatePackageRechargeLink({
+    supportPhone: salesNumber,
+    companyName,
+    packageType: "Estudios de Seguridad y Poligrafía",
   });
 
   return (
@@ -808,12 +830,12 @@ export default function EmpresaEstudiosPage() {
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                     <a
-                      href="https://wa.me/573102737603?text=Hola,%20deseo%20comprar%20créditos%20para%20estudios%20de%20seguridad%20y%20poligrafía"
+                      href={whatsappRechargeLink}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors"
                     >
-                      <MessageCircle className="w-3.5 h-3.5" />
+                      <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
                       <span>WhatsApp</span>
                     </a>
                   </div>
@@ -880,7 +902,7 @@ export default function EmpresaEstudiosPage() {
               </Link>
 
               <a
-                href="https://wa.me/573102737603?text=Hola,%20deseo%20comprar%20créditos%20para%20estudios%20de%20seguridad%20y%20poligrafía"
+                href={whatsappRechargeLink}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"

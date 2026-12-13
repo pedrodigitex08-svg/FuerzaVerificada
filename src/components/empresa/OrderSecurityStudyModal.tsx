@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Shield,
@@ -13,7 +13,12 @@ import {
   ArrowRight,
   MessageCircle,
 } from "lucide-react";
-import { generatePackageRechargeLink } from "@/lib/utils/whatsappTemplates";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  generatePackageRechargeLink,
+} from "@/lib/utils/whatsappTemplates";
+import { createClient } from "@/lib/supabase/client";
 
 interface OrderSecurityStudyModalProps {
   isOpen: boolean;
@@ -39,6 +44,49 @@ export function OrderSecurityStudyModal({
   const [includeHomeVisit, setIncludeHomeVisit] = useState(true);
   const [includeBackground, setIncludeBackground] = useState(true);
   const [confirmedSuccess, setConfirmedSuccess] = useState(false);
+  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
+  const [companyName, setCompanyName] = useState<string>("Empresa de Seguridad");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    const supabase = createClient();
+
+    fetchOfficialWhatsAppSalesNumber(supabase)
+      .then((officialPhone) => {
+        if (isMounted && officialPhone) {
+          setSalesNumber(officialPhone);
+        }
+      })
+      .catch(() => {});
+
+    supabase.auth
+      .getUser()
+      .then(({ data: { user } }) => {
+        if (!user || !isMounted) return;
+        return supabase
+          .from("companies")
+          .select("company_name")
+          .eq("owner_id", user.id)
+          .maybeSingle();
+      })
+      .then((res) => {
+        if (isMounted && res?.data?.company_name) {
+          setCompanyName(res.data.company_name.trim());
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
+  const whatsappRechargeLink = generatePackageRechargeLink({
+    supportPhone: salesNumber,
+    companyName,
+    packageType: "Estudios de Seguridad y Poligrafía",
+  });
 
   if (!isOpen) return null;
 
@@ -206,7 +254,7 @@ export function OrderSecurityStudyModal({
                 <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </Link>
               <a
-                href="https://wa.me/573102737603?text=Hola,%20deseo%20comprar%20créditos%20para%20estudios%20de%20seguridad%20y%20poligrafía"
+                href={whatsappRechargeLink}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"

@@ -38,6 +38,9 @@ import {
   Calendar,
   Users,
   FileText,
+  Lock,
+  MessageCircle,
+  ArrowRight,
 } from "lucide-react";
 import {
   SecurityRoleType,
@@ -67,6 +70,45 @@ import {
   findDepartmentByCity,
 } from "@/lib/constants/colombiaSecurityCatalog";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  generateBoostUpgradeLink,
+} from "@/lib/utils/whatsappTemplates";
+
+interface JobCreditBalances {
+  credits_job_posts: number;
+  credits_featured: number;
+  credits_urgent: number;
+  credits_flash: number;
+  credits_confidential: number;
+}
+
+function formatPlanDisplayName(rawPlan?: string | null): string {
+  if (!rawPlan || !rawPlan.trim()) return "Plan Básico";
+  const normalized = rawPlan.trim().toLowerCase().replace(/_/g, " ");
+  if (
+    normalized === "basico" ||
+    normalized === "básico" ||
+    normalized === "plan basico" ||
+    normalized === "plan básico"
+  ) {
+    return "Plan Básico";
+  }
+  if (normalized === "profesional" || normalized === "plan profesional") {
+    return "Plan Profesional";
+  }
+  if (normalized === "corporativo" || normalized === "plan corporativo") {
+    return "Plan Corporativo";
+  }
+  if (normalized === "empresarial" || normalized === "plan empresarial") {
+    return "Plan Empresarial";
+  }
+  const titleCased = normalized.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return titleCased.toLowerCase().startsWith("plan ")
+    ? titleCased
+    : `Plan ${titleCased}`;
+}
 
 // 4 PLANTILLAS RÁPIDAS DEL SECTOR SEGURIDAD CON PERFILES OFICIALES Y ENUMS CANÓNICOS
 const QUICK_TEMPLATES = [
@@ -203,7 +245,18 @@ export default function NuevaVacantePage() {
   const [loading, setLoading] = useState(false);
   const [successToast, setSuccessToast] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("Empresa de Seguridad");
+  const [planName, setPlanName] = useState<string>("Plan Básico");
+  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
+  const [creditsLoaded, setCreditsLoaded] = useState(false);
+  const [creditBalances, setCreditBalances] = useState<JobCreditBalances>({
+    credits_job_posts: 0,
+    credits_featured: 0,
+    credits_urgent: 0,
+    credits_flash: 0,
+    credits_confidential: 0,
+  });
   const [honeypot, setHoneypot] = useState("");
   const [activeTemplateName, setActiveTemplateName] = useState<string | null>(null);
   const [leakWarningAcknowledged, setLeakWarningAcknowledged] = useState(false);
@@ -301,21 +354,53 @@ export default function NuevaVacantePage() {
   }, [description]);
 
   useEffect(() => {
+    let isMounted = true;
+
     async function loadCompanyInfo() {
       try {
+        fetchOfficialWhatsAppSalesNumber(supabase)
+          .then((officialPhone) => {
+            if (isMounted && officialPhone) {
+              setSalesNumber(officialPhone);
+            }
+          })
+          .catch(() => {});
+
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (!user) return;
+        if (!user || !isMounted) return;
 
         const { data: comp } = await supabase
           .from("companies")
-          .select("company_name, city")
+          .select(
+            "id, company_name, city, plan_name, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
+          )
           .eq("owner_id", user.id)
           .maybeSingle();
 
-        if (comp?.company_name) {
-          setCompanyName(comp.company_name);
+        if (comp && isMounted) {
+          setCompanyId(comp.id);
+          if (comp.company_name) {
+            setCompanyName(comp.company_name);
+          }
+          setPlanName(formatPlanDisplayName(comp.plan_name));
+
+          const nextBalances: JobCreditBalances = {
+            credits_job_posts: Number(comp.credits_job_posts ?? 0),
+            credits_featured: Number(comp.credits_featured ?? 0),
+            credits_urgent: Number(comp.credits_urgent ?? 0),
+            credits_flash: Number(comp.credits_flash ?? 0),
+            credits_confidential: Number(comp.credits_confidential ?? 0),
+          };
+          setCreditBalances(nextBalances);
+          setCreditsLoaded(true);
+
+          if (nextBalances.credits_featured <= 0) setIsFeatured(false);
+          if (nextBalances.credits_urgent <= 0) setIsUrgent(false);
+          if (nextBalances.credits_flash <= 0) setIsFlash(false);
+          if (nextBalances.credits_confidential <= 0) setHideCompanyName(false);
+
           if (comp.city) {
             const matchedDept = findDepartmentByCity(comp.city);
             setDepartment(matchedDept);
@@ -328,21 +413,31 @@ export default function NuevaVacantePage() {
           return;
         }
 
+        if (isMounted) {
+          setCreditsLoaded(true);
+        }
+
         const { data: prof } = await supabase
           .from("profiles")
           .select("full_name")
           .eq("id", user.id)
           .maybeSingle();
 
-        if (prof?.full_name) {
+        if (prof?.full_name && isMounted) {
           setCompanyName(prof.full_name);
         }
       } catch (err) {
         console.error("Error loading company info:", err);
+        if (isMounted) {
+          setCreditsLoaded(true);
+        }
       }
     }
 
     loadCompanyInfo();
+    return () => {
+      isMounted = false;
+    };
   }, [supabase]);
 
   // Cambio en cascada Departamento -> Ciudad
@@ -498,16 +593,23 @@ export default function NuevaVacantePage() {
       return;
     }
 
+    if (creditsLoaded && creditBalances.credits_job_posts <= 0) {
+      setErrorMessage(
+        "No tienes unidades de publicación de vacantes disponibles. Recarga tu paquete o mejora tu plan para publicar."
+      );
+      return;
+    }
+
     setLoading(true);
     setErrorMessage(null);
 
     try {
-      let resolvedCompanyId: string | null = null;
+      let resolvedCompanyId: string | null = companyId;
       const {
         data: { user },
       } = await supabase.auth.getUser();
 
-      if (user) {
+      if (!resolvedCompanyId && user) {
         let { data: comp } = await supabase
           .from("companies")
           .select("id")
@@ -553,12 +655,53 @@ export default function NuevaVacantePage() {
           if (createdComp) comp = createdComp;
         }
 
-        if (comp) resolvedCompanyId = comp.id;
+        if (comp) {
+          resolvedCompanyId = comp.id;
+          setCompanyId(comp.id);
+        }
+      }
+
+      if (!resolvedCompanyId) {
+        setErrorMessage(
+          "No se pudo identificar tu empresa autenticada para descontar las unidades de publicación."
+        );
+        return;
       }
 
       const normalizedRoleRequired = normalizeSecurityRole(roleRequired);
       const roleLabel = formatSecurityRoleLabel(normalizedRoleRequired);
       const normalizedShift = normalizeShift(shift);
+      const resolvedTitle = title.trim() || `${roleLabel} - ${city}`;
+
+      // Consumo atómico de unidades de publicación y potenciadores en Supabase
+      const { data: rpcRawData, error: rpcError } = await supabase.rpc(
+        "consume_job_publication_credits",
+        {
+          p_company_id: resolvedCompanyId,
+          p_use_featured: isFeatured,
+          p_use_urgent: isUrgent,
+          p_use_flash: isFlash,
+          p_use_confidential: hideCompanyName,
+          p_job_title: resolvedTitle,
+        }
+      );
+
+      const rpcData = rpcRawData as {
+        ok?: boolean;
+        missing_item?: string;
+        error?: string;
+        balances?: Partial<JobCreditBalances>;
+      } | null;
+
+      if (rpcError || !rpcData?.ok) {
+        console.error("Error consuming publication credits:", rpcError || rpcData);
+        setErrorMessage(
+          rpcData?.error ||
+            rpcError?.message ||
+            "No cuentas con saldo suficiente para publicar esta vacante con los potenciadores seleccionados."
+        );
+        return;
+      }
 
       const cleanedScreeningQuestions: ScreeningQuestionItem[] =
         screeningQuestions
@@ -582,7 +725,7 @@ export default function NuevaVacantePage() {
       const payload = {
         // Columnas originales retrocompatibles
         company_id: resolvedCompanyId,
-        title: title.trim() || `${roleLabel} - ${city}`,
+        title: resolvedTitle,
         role_required: normalizedRoleRequired,
         city,
         zone_neighborhood: postalCodeZone.trim() || "Zona Principal",
@@ -650,6 +793,36 @@ export default function NuevaVacantePage() {
         return;
       }
 
+      if (rpcData.balances) {
+        const updatedBalances: JobCreditBalances = {
+          credits_job_posts: Number(
+            rpcData.balances.credits_job_posts ?? creditBalances.credits_job_posts
+          ),
+          credits_featured: Number(
+            rpcData.balances.credits_featured ?? creditBalances.credits_featured
+          ),
+          credits_urgent: Number(
+            rpcData.balances.credits_urgent ?? creditBalances.credits_urgent
+          ),
+          credits_flash: Number(
+            rpcData.balances.credits_flash ?? creditBalances.credits_flash
+          ),
+          credits_confidential: Number(
+            rpcData.balances.credits_confidential ??
+              creditBalances.credits_confidential
+          ),
+        };
+        setCreditBalances(updatedBalances);
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("fv:company-credits-updated", {
+            detail: rpcData.balances || null,
+          })
+        );
+      }
+
       setSuccessToast(true);
       setTimeout(() => {
         router.push("/empresa/vacantes");
@@ -672,6 +845,50 @@ export default function NuevaVacantePage() {
     EXPERIENCE_OPTIONS.find((e) => String(e.value) === experienceKey)?.label ||
     "1 año";
 
+  const hasJobPostCredits = creditBalances.credits_job_posts > 0;
+  const isOutOfJobCredits = creditsLoaded && !hasJobPostCredits;
+
+  const jobPackUpgradeLink = generateBoostUpgradeLink({
+    companyName,
+    planName,
+    itemLabel: "Paquete de Vacantes",
+    salesNumber,
+  });
+
+  const featuredUpgradeLink = generateBoostUpgradeLink({
+    companyName,
+    planName,
+    itemLabel: "Oferta Destacada",
+    salesNumber,
+  });
+
+  const urgentUpgradeLink = generateBoostUpgradeLink({
+    companyName,
+    planName,
+    itemLabel: "Oferta Urgente",
+    salesNumber,
+  });
+
+  const flashUpgradeLink = generateBoostUpgradeLink({
+    companyName,
+    planName,
+    itemLabel: "Oferta Flash",
+    salesNumber,
+  });
+
+  const confidentialUpgradeLink = generateBoostUpgradeLink({
+    companyName,
+    planName,
+    itemLabel: "Oferta Confidencial",
+    salesNumber,
+  });
+
+  const isFeaturedLocked = creditsLoaded && creditBalances.credits_featured <= 0;
+  const isUrgentLocked = creditsLoaded && creditBalances.credits_urgent <= 0;
+  const isFlashLocked = creditsLoaded && creditBalances.credits_flash <= 0;
+  const isConfidentialLocked =
+    creditsLoaded && creditBalances.credits_confidential <= 0;
+
   return (
     <div className="space-y-6 pb-12">
       {/* Page Header Estilo Computrabajo Empresas */}
@@ -684,6 +901,21 @@ export default function NuevaVacantePage() {
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
               <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
               Seguridad Privada Colombia
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border tabular-nums ${
+                isOutOfJobCredits
+                  ? "text-amber-800 bg-amber-50 border-amber-200"
+                  : "text-slate-800 bg-slate-50 border-slate-200"
+              }`}
+            >
+              <Briefcase className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+              <span>
+                Vacantes disponibles:{" "}
+                <strong className="font-mono font-bold">
+                  {creditsLoaded ? creditBalances.credits_job_posts : "..."}
+                </strong>
+              </span>
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
@@ -699,6 +931,44 @@ export default function NuevaVacantePage() {
           <span>Volver a Mis Vacantes</span>
         </Link>
       </div>
+
+      {/* AVISO CORPORATIVO SI NO HAY UNIDADES DE PUBLICACIÓN DE VACANTES */}
+      {isOutOfJobCredits && (
+        <div className="p-5 rounded-xl border border-amber-200 bg-amber-50 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock className="w-4 h-4 text-amber-700" strokeWidth={1.75} />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-xs font-bold text-amber-950 tracking-tight">
+                Unidades de publicación de vacantes agotadas
+              </h2>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                Actualmente cuentas con 0 vacantes disponibles en tu {planName}. Recarga tu paquete o actualiza tu plan corporativo para publicar nuevas ofertas.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/precios-empresas"
+              className="rounded-lg bg-white hover:bg-amber-100/60 text-amber-950 border border-amber-300 text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              <span>Ver Planes</span>
+              <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </Link>
+            <a
+              href={jobPackUpgradeLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Solicitar por WhatsApp</span>
+            </a>
+          </div>
+        </div>
+      )}
 
       {successToast && (
         <div className="p-4 rounded-2xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2.5 shadow-md">
@@ -811,189 +1081,428 @@ export default function NuevaVacantePage() {
           {/* BLOQUE 1 — VISIBILIDAD Y PRIVACIDAD DE LA OFERTA                */}
           {/* =============================================================== */}
           <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
-            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-              <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
-                1
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Visibilidad y Privacidad de la Oferta
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  Potencia el alcance de tu vacante y controla qué datos corporativos ven los postulantes.
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <span className="w-7 h-7 rounded-full bg-[#0B3B70] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Visibilidad y Privacidad de la Oferta
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Potencia el alcance de tu vacante y controla qué datos corporativos ven los postulantes.
+                  </p>
+                </div>
+              </div>
+              <div
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border tabular-nums ${
+                  isOutOfJobCredits
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : "bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]"
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>
+                  Vacantes disponibles:{" "}
+                  <strong className="font-mono font-bold">
+                    {creditsLoaded ? creditBalances.credits_job_posts : "..."}
+                  </strong>
+                </span>
               </div>
             </div>
 
-            {/* Tarjetas interactivas de visibilidad */}
+            {/* Tarjetas interactivas de visibilidad con candados reales */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Oferta destacada */}
-              <button
-                type="button"
-                onClick={() => setIsFeatured(!isFeatured)}
-                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 cursor-pointer ${
-                  isFeatured
-                    ? "bg-amber-50/70 border-amber-300 ring-1 ring-amber-200"
-                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300"
+              <div
+                role="button"
+                tabIndex={isFeaturedLocked ? -1 : 0}
+                aria-disabled={isFeaturedLocked}
+                aria-pressed={isFeatured}
+                onClick={() => {
+                  if (isFeaturedLocked) return;
+                  setIsFeatured((prev) => !prev);
+                }}
+                onKeyDown={(e) => {
+                  if (isFeaturedLocked) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setIsFeatured((prev) => !prev);
+                  }
+                }}
+                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 ${
+                  isFeaturedLocked
+                    ? "bg-slate-50 border-slate-200 opacity-85 cursor-not-allowed"
+                    : isFeatured
+                    ? "bg-amber-50/70 border-amber-300 ring-1 ring-amber-200 cursor-pointer"
+                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300 cursor-pointer"
                 }`}
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      isFeatured
+                      isFeaturedLocked
+                        ? "bg-slate-100 border border-slate-200 text-slate-400"
+                        : isFeatured
                         ? "bg-amber-500 text-white"
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
                     <Award className="w-4 h-4" strokeWidth={1.75} />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      Oferta destacada
-                    </span>
-                    <span className="text-[11px] text-slate-500 leading-snug block mt-0.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">
+                        Oferta destacada
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold font-mono tabular-nums px-2 py-0.5 rounded-md border ${
+                          isFeaturedLocked
+                            ? "bg-slate-100 text-slate-500 border-slate-200"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isFeaturedLocked && (
+                          <Lock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                        )}
+                        <span>
+                          {creditsLoaded
+                            ? `${creditBalances.credits_featured} disp.`
+                            : "..."}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500 leading-snug block">
                       Resalta tu oferta en el listado para atraer más candidatos
                     </span>
+                    {isFeaturedLocked ? (
+                      <a
+                        href={featuredUpgradeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline pt-0.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Solicitar por WhatsApp</span>
+                      </a>
+                    ) : (
+                      <span className="text-[10px] font-medium text-amber-800 block">
+                        Consume 1 unidad al publicar
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span
                   className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 mt-0.5 ${
-                    isFeatured
+                    isFeaturedLocked
+                      ? "bg-slate-200 justify-start"
+                      : isFeatured
                       ? "bg-amber-500 justify-end"
                       : "bg-slate-300 justify-start"
                   }`}
                 >
                   <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
-              </button>
+              </div>
 
               {/* Oferta urgente */}
-              <button
-                type="button"
-                onClick={() => setIsUrgent(!isUrgent)}
-                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 cursor-pointer ${
-                  isUrgent
-                    ? "bg-rose-50/70 border-rose-300 ring-1 ring-rose-200"
-                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300"
+              <div
+                role="button"
+                tabIndex={isUrgentLocked ? -1 : 0}
+                aria-disabled={isUrgentLocked}
+                aria-pressed={isUrgent}
+                onClick={() => {
+                  if (isUrgentLocked) return;
+                  setIsUrgent((prev) => !prev);
+                }}
+                onKeyDown={(e) => {
+                  if (isUrgentLocked) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setIsUrgent((prev) => !prev);
+                  }
+                }}
+                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 ${
+                  isUrgentLocked
+                    ? "bg-slate-50 border-slate-200 opacity-85 cursor-not-allowed"
+                    : isUrgent
+                    ? "bg-rose-50/70 border-rose-300 ring-1 ring-rose-200 cursor-pointer"
+                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300 cursor-pointer"
                 }`}
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      isUrgent
+                      isUrgentLocked
+                        ? "bg-slate-100 border border-slate-200 text-slate-400"
+                        : isUrgent
                         ? "bg-rose-600 text-white"
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
                     <AlertCircle className="w-4 h-4" strokeWidth={1.75} />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      Oferta urgente
-                    </span>
-                    <span className="text-[11px] text-slate-500 leading-snug block mt-0.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">
+                        Oferta urgente
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold font-mono tabular-nums px-2 py-0.5 rounded-md border ${
+                          isUrgentLocked
+                            ? "bg-slate-100 text-slate-500 border-slate-200"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isUrgentLocked && (
+                          <Lock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                        )}
+                        <span>
+                          {creditsLoaded
+                            ? `${creditBalances.credits_urgent} disp.`
+                            : "..."}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500 leading-snug block">
                       Prioriza candidatos con disponibilidad de incorporación inmediata
                     </span>
+                    {isUrgentLocked ? (
+                      <a
+                        href={urgentUpgradeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline pt-0.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Solicitar por WhatsApp</span>
+                      </a>
+                    ) : (
+                      <span className="text-[10px] font-medium text-rose-700 block">
+                        Consume 1 unidad al publicar
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span
                   className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 mt-0.5 ${
-                    isUrgent
+                    isUrgentLocked
+                      ? "bg-slate-200 justify-start"
+                      : isUrgent
                       ? "bg-rose-600 justify-end"
                       : "bg-slate-300 justify-start"
                   }`}
                 >
                   <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
-              </button>
+              </div>
 
               {/* Oferta flash */}
-              <button
-                type="button"
-                onClick={() => setIsFlash(!isFlash)}
-                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 cursor-pointer ${
-                  isFlash
-                    ? "bg-[#EAF3FA] border-[#005DA4]/50 ring-1 ring-[#005DA4]/20"
-                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300"
+              <div
+                role="button"
+                tabIndex={isFlashLocked ? -1 : 0}
+                aria-disabled={isFlashLocked}
+                aria-pressed={isFlash}
+                onClick={() => {
+                  if (isFlashLocked) return;
+                  setIsFlash((prev) => !prev);
+                }}
+                onKeyDown={(e) => {
+                  if (isFlashLocked) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setIsFlash((prev) => !prev);
+                  }
+                }}
+                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 ${
+                  isFlashLocked
+                    ? "bg-slate-50 border-slate-200 opacity-85 cursor-not-allowed"
+                    : isFlash
+                    ? "bg-[#EAF3FA] border-[#005DA4]/50 ring-1 ring-[#005DA4]/20 cursor-pointer"
+                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300 cursor-pointer"
                 }`}
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      isFlash
+                      isFlashLocked
+                        ? "bg-slate-100 border border-slate-200 text-slate-400"
+                        : isFlash
                         ? "bg-[#005DA4] text-white"
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
                     <Zap className="w-4 h-4" strokeWidth={1.75} />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-900 block">
-                      Oferta flash
-                    </span>
-                    <span className="text-[11px] text-slate-500 leading-snug block mt-0.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">
+                        Oferta flash
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold font-mono tabular-nums px-2 py-0.5 rounded-md border ${
+                          isFlashLocked
+                            ? "bg-slate-100 text-slate-500 border-slate-200"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isFlashLocked && (
+                          <Lock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                        )}
+                        <span>
+                          {creditsLoaded
+                            ? `${creditBalances.credits_flash} disp.`
+                            : "..."}
+                        </span>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-500 leading-snug block">
                       Notifica de inmediato a candidatos potenciales del perfil
                     </span>
+                    {isFlashLocked ? (
+                      <a
+                        href={flashUpgradeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline pt-0.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Solicitar por WhatsApp</span>
+                      </a>
+                    ) : (
+                      <span className="text-[10px] font-medium text-[#005DA4] block">
+                        Consume 1 unidad al publicar
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span
                   className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 mt-0.5 ${
-                    isFlash
+                    isFlashLocked
+                      ? "bg-slate-200 justify-start"
+                      : isFlash
                       ? "bg-[#005DA4] justify-end"
                       : "bg-slate-300 justify-start"
                   }`}
                 >
                   <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
-              </button>
+              </div>
 
               {/* Ocultar nombre de la empresa */}
-              <button
-                type="button"
-                onClick={() => setHideCompanyName(!hideCompanyName)}
-                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 cursor-pointer ${
-                  hideCompanyName
-                    ? "bg-slate-900 text-white border-slate-800"
-                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300"
+              <div
+                role="button"
+                tabIndex={isConfidentialLocked ? -1 : 0}
+                aria-disabled={isConfidentialLocked}
+                aria-pressed={hideCompanyName}
+                onClick={() => {
+                  if (isConfidentialLocked) return;
+                  setHideCompanyName((prev) => !prev);
+                }}
+                onKeyDown={(e) => {
+                  if (isConfidentialLocked) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setHideCompanyName((prev) => !prev);
+                  }
+                }}
+                className={`p-4 rounded-xl border text-left transition-all flex items-start justify-between gap-3 ${
+                  isConfidentialLocked
+                    ? "bg-slate-50 border-slate-200 opacity-85 cursor-not-allowed"
+                    : hideCompanyName
+                    ? "bg-slate-900 text-white border-slate-800 cursor-pointer"
+                    : "bg-slate-50/60 border-slate-200 hover:border-slate-300 cursor-pointer"
                 }`}
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div
                     className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      hideCompanyName
+                      isConfidentialLocked
+                        ? "bg-slate-100 border border-slate-200 text-slate-400"
+                        : hideCompanyName
                         ? "bg-white/15 text-white"
                         : "bg-white border border-slate-200 text-slate-500"
                     }`}
                   >
                     <EyeOff className="w-4 h-4" strokeWidth={1.75} />
                   </div>
-                  <div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`text-xs font-bold ${
+                          hideCompanyName && !isConfidentialLocked
+                            ? "text-white"
+                            : "text-slate-900"
+                        }`}
+                      >
+                        Ocultar nombre de la empresa
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[10px] font-semibold font-mono tabular-nums px-2 py-0.5 rounded-md border ${
+                          isConfidentialLocked
+                            ? "bg-slate-100 text-slate-500 border-slate-200"
+                            : hideCompanyName
+                            ? "bg-white/15 text-white border-white/20"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isConfidentialLocked && (
+                          <Lock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                        )}
+                        <span>
+                          {creditsLoaded
+                            ? `${creditBalances.credits_confidential} disp.`
+                            : "..."}
+                        </span>
+                      </span>
+                    </div>
                     <span
-                      className={`text-xs font-bold block ${
-                        hideCompanyName ? "text-white" : "text-slate-900"
-                      }`}
-                    >
-                      Ocultar nombre de la empresa
-                    </span>
-                    <span
-                      className={`text-[11px] leading-snug block mt-0.5 ${
-                        hideCompanyName ? "text-slate-300" : "text-slate-500"
+                      className={`text-[11px] leading-snug block ${
+                        hideCompanyName && !isConfidentialLocked
+                          ? "text-slate-300"
+                          : "text-slate-500"
                       }`}
                     >
                       Publica de forma confidencial usando un alias personalizado
                     </span>
+                    {isConfidentialLocked ? (
+                      <a
+                        href={confidentialUpgradeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline pt-0.5 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Solicitar por WhatsApp</span>
+                      </a>
+                    ) : (
+                      <span
+                        className={`text-[10px] font-medium block ${
+                          hideCompanyName ? "text-emerald-300" : "text-slate-600"
+                        }`}
+                      >
+                        Consume 1 unidad al publicar
+                      </span>
+                    )}
                   </div>
                 </div>
                 <span
                   className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 mt-0.5 ${
-                    hideCompanyName
+                    isConfidentialLocked
+                      ? "bg-slate-200 justify-start"
+                      : hideCompanyName
                       ? "bg-emerald-500 justify-end"
                       : "bg-slate-300 justify-start"
                   }`}
                 >
                   <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
                 </span>
-              </button>
+              </div>
             </div>
 
             {hideCompanyName && (
@@ -2034,12 +2543,19 @@ export default function NuevaVacantePage() {
 
           {/* BOTÓN FINAL DE PUBLICACIÓN */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="text-xs text-slate-500">
-              Al publicar, la vacante queda activa inmediatamente en el buscador nacional y en tu bandeja ATS.
+            <div className="text-xs text-slate-500 space-y-0.5">
+              <div>
+                Al publicar, la vacante queda activa inmediatamente en el buscador nacional y en tu bandeja ATS.
+              </div>
+              {isOutOfJobCredits && (
+                <div className="text-amber-800 font-semibold">
+                  Sin unidades de publicación disponibles. Recarga tu paquete para habilitar el envío.
+                </div>
+              )}
             </div>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || isOutOfJobCredits}
               className="w-full sm:w-auto rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-11 px-8 inline-flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed shrink-0 cursor-pointer"
             >
               {loading ? (
@@ -2047,9 +2563,14 @@ export default function NuevaVacantePage() {
                   <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                   Publicando Vacante...
                 </span>
+              ) : isOutOfJobCredits ? (
+                <>
+                  <Lock className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Publicar Vacante</span>
+                </>
               ) : (
                 <>
-                  <Check className="w-4 h-4" strokeWidth={2.5} />
+                  <Check className="w-4 h-4" strokeWidth={1.75} />
                   <span>
                     {dataLeakFindings.length > 0 && leakWarningAcknowledged
                       ? "Publicar Vacante de Todas Formas"

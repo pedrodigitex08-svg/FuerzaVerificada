@@ -38,7 +38,11 @@ import {
   formatSecurityRoleLabel,
   matchesOfficialSecurityProfile,
 } from "@/lib/utils/shiftNormalizer";
-import { generatePackageRechargeLink } from "@/lib/utils/whatsappTemplates";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  generatePackageRechargeLink,
+} from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
 
 export interface AvailableGuard {
@@ -124,6 +128,7 @@ export default function RadarRelevosPage() {
 
   // Company B2B State
   const [company, setCompany] = useState<CompanyB2BInfo | null>(null);
+  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
   const [notificationToast, setNotificationToast] = useState<string | null>(null);
 
   // Operational Filter States
@@ -146,6 +151,12 @@ export default function RadarRelevosPage() {
     async function loadCompanyAndGuards() {
       setIsLoading(true);
       const supabase = createClient();
+
+      fetchOfficialWhatsAppSalesNumber(supabase)
+        .then((officialPhone) => {
+          if (officialPhone) setSalesNumber(officialPhone);
+        })
+        .catch(() => {});
 
       try {
         // 0. Consultar la fila de la empresa autenticada en public.companies
@@ -586,6 +597,7 @@ export default function RadarRelevosPage() {
     (onlyMilitaryBooklet ? 1 : 0);
 
   const whatsappSalesLink = generatePackageRechargeLink({
+    supportPhone: salesNumber,
     companyName: company?.company_name || "Empresa de Seguridad",
     packageType: "Activación de Plan B2B y Paquete de Créditos",
   });

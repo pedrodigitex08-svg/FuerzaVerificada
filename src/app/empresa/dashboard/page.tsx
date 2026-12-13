@@ -16,12 +16,92 @@ import {
   ChevronRight,
   ExternalLink,
   Search,
+  Layers,
+  Award,
+  AlertCircle,
+  EyeOff,
+  MessageCircle,
+  History,
+  X,
+  Calendar,
 } from "lucide-react";
-import { JobPost, ApplicationStatus, SecurityStudyStatus } from "@/types/database";
+import {
+  JobPost,
+  ApplicationStatus,
+  SecurityStudyStatus,
+  CompanyCreditTransaction,
+} from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  generatePackageRechargeLink,
+} from "@/lib/utils/whatsappTemplates";
+
+function formatCompanyPlanLabel(rawPlan?: string | null): string {
+  if (!rawPlan || !rawPlan.trim()) return "Plan Básico";
+  const normalized = rawPlan.trim().toLowerCase().replace(/_/g, " ");
+  if (
+    normalized === "basico" ||
+    normalized === "básico" ||
+    normalized === "plan basico" ||
+    normalized === "plan básico"
+  ) {
+    return "Plan Básico";
+  }
+  if (normalized === "profesional" || normalized === "plan profesional") {
+    return "Plan Profesional";
+  }
+  if (normalized === "corporativo" || normalized === "plan corporativo") {
+    return "Plan Corporativo";
+  }
+  if (normalized === "empresarial" || normalized === "plan empresarial") {
+    return "Plan Empresarial";
+  }
+  const titleCased = normalized.replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return titleCased.toLowerCase().startsWith("plan ")
+    ? titleCased
+    : `Plan ${titleCased}`;
+}
+
+function formatTransactionTypeLabel(type?: string | null): string {
+  if (!type) return "Movimiento de unidades";
+  const key = type.trim().toLowerCase();
+  const map: Record<string, string> = {
+    job_publication: "Publicación de vacante",
+    job_publish: "Publicación de vacante",
+    plan_activation: "Activación de plan B2B",
+    plan_purchase: "Compra de plan B2B",
+    plan_grant: "Asignación de plan B2B",
+    admin_grant: "Recarga administrativa",
+    manual_adjustment: "Ajuste de unidades",
+    credit_recharge: "Recarga de unidades",
+    security_study: "Estudio de seguridad",
+    study_order: "Solicitud de estudio",
+  };
+  if (map[key]) return map[key];
+  const readable = key.replace(/_/g, " ");
+  return readable.charAt(0).toUpperCase() + readable.slice(1);
+}
 
 export default function EmpresaDashboardPage() {
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState("Empresa de Seguridad");
+  const [companyNit, setCompanyNit] = useState<string | undefined>(undefined);
+  const [planName, setPlanName] = useState<string>("basico");
+  const [planExpiresAt, setPlanExpiresAt] = useState<string | null>(null);
   const [credits, setCredits] = useState(0);
+  const [creditsJobPosts, setCreditsJobPosts] = useState(0);
+  const [creditsFeatured, setCreditsFeatured] = useState(0);
+  const [creditsUrgent, setCreditsUrgent] = useState(0);
+  const [creditsFlash, setCreditsFlash] = useState(0);
+  const [creditsConfidential, setCreditsConfidential] = useState(0);
+  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
+
+  const [isTransactionsOpen, setIsTransactionsOpen] = useState(false);
+  const [transactions, setTransactions] = useState<CompanyCreditTransaction[]>([]);
+  const [loadingTransactions, setLoadingTransactions] = useState(false);
+
   const [isVerifiedCompany, setIsVerifiedCompany] = useState<boolean>(true);
   const [vacancies, setVacancies] = useState<any[]>([]);
   const [recentStudies, setRecentStudies] = useState<any[]>([]);
@@ -29,6 +109,42 @@ export default function EmpresaDashboardPage() {
   const [totalApplicantsCount, setTotalApplicantsCount] = useState(0);
   const [totalStudiesCount, setTotalStudiesCount] = useState(0);
   const [reliefCount, setReliefCount] = useState(0);
+
+  useEffect(() => {
+    if (!isTransactionsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsTransactionsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isTransactionsOpen]);
+
+  const handleOpenTransactions = async () => {
+    setIsTransactionsOpen(true);
+    if (!companyId) return;
+    setLoadingTransactions(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from("company_credit_transactions")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("created_at", { ascending: false })
+        .limit(10);
+
+      if (!error && Array.isArray(data)) {
+        setTransactions(data as CompanyCreditTransaction[]);
+      } else {
+        setTransactions([]);
+      }
+    } catch {
+      setTransactions([]);
+    } finally {
+      setLoadingTransactions(false);
+    }
+  };
 
   useEffect(() => {
     const supabase = createClient();
@@ -46,6 +162,12 @@ export default function EmpresaDashboardPage() {
     async function loadDashboardData() {
       let currentCompanyId: string | null = null;
 
+      fetchOfficialWhatsAppSalesNumber(supabase)
+        .then((num) => {
+          if (num) setSalesNumber(num);
+        })
+        .catch(() => {});
+
       try {
         const {
           data: { user },
@@ -54,7 +176,9 @@ export default function EmpresaDashboardPage() {
         if (user) {
           let { data: comp } = await supabase
             .from("companies")
-            .select("*")
+            .select(
+              "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
+            )
             .eq("owner_id", user.id)
             .maybeSingle();
 
@@ -77,7 +201,9 @@ export default function EmpresaDashboardPage() {
                 plan_name: "basico",
                 credits_security_studies: 10,
               })
-              .select("*")
+              .select(
+                "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
+              )
               .maybeSingle();
 
             if (createdComp) comp = createdComp;
@@ -85,7 +211,19 @@ export default function EmpresaDashboardPage() {
 
           if (comp) {
             currentCompanyId = comp.id;
+            setCompanyId(comp.id);
+            setCompanyName(comp.company_name?.trim() || "Empresa de Seguridad");
+            if (comp.nit && !comp.nit.startsWith("NIT-")) {
+              setCompanyNit(comp.nit.trim());
+            }
+            setPlanName(comp.plan_name || "basico");
+            setPlanExpiresAt(comp.plan_expires_at ?? null);
             setCredits(Number(comp.credits_security_studies ?? 0));
+            setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
+            setCreditsFeatured(Number(comp.credits_featured ?? 0));
+            setCreditsUrgent(Number(comp.credits_urgent ?? 0));
+            setCreditsFlash(Number(comp.credits_flash ?? 0));
+            setCreditsConfidential(Number(comp.credits_confidential ?? 0));
             setIsVerifiedCompany(Boolean(comp.is_verified_company));
           }
         }
@@ -277,6 +415,60 @@ export default function EmpresaDashboardPage() {
     loadDashboardData();
   }, []);
 
+  const whatsappRechargeLink = generatePackageRechargeLink({
+    supportPhone: salesNumber,
+    companyName,
+    nit: companyNit,
+    packageType: "Recarga de Unidades B2B (Vacantes, Potenciadores y Estudios)",
+  });
+
+  const formattedPlanExpiry = planExpiresAt
+    ? `Vigente hasta ${new Date(planExpiresAt).toLocaleDateString("es-CO", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })}`
+    : "Sin vencimiento";
+
+  const quotaItems = [
+    {
+      label: "Vacantes",
+      value: creditsJobPosts,
+      icon: Briefcase,
+      accent: "text-[#005DA4]",
+    },
+    {
+      label: "Estudios",
+      value: credits,
+      icon: Shield,
+      accent: "text-emerald-600",
+    },
+    {
+      label: "Destacada",
+      value: creditsFeatured,
+      icon: Award,
+      accent: "text-amber-600",
+    },
+    {
+      label: "Urgente",
+      value: creditsUrgent,
+      icon: AlertCircle,
+      accent: "text-rose-600",
+    },
+    {
+      label: "Flash",
+      value: creditsFlash,
+      icon: Zap,
+      accent: "text-[#005DA4]",
+    },
+    {
+      label: "Confidencial",
+      value: creditsConfidential,
+      icon: EyeOff,
+      accent: "text-slate-700",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Page Title & Quick Actions Estilo Computrabajo Empresas */}
@@ -431,6 +623,83 @@ export default function EmpresaDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* 1.5 MI PLAN Y UNIDADES B2B */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
+                <Layers className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+              </div>
+              <h2 className="text-sm font-bold text-slate-900 tracking-tight">
+                Mi Plan y Unidades B2B
+              </h2>
+              <span className="text-[11px] font-semibold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-md">
+                {formatCompanyPlanLabel(planName)}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pl-0 sm:pl-10">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                <span>{formattedPlanExpiry}</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleOpenTransactions}
+                className="inline-flex items-center gap-1 text-[#005DA4] hover:text-[#0B3B70] font-semibold transition-colors cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Ver últimos movimientos</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/precios-empresas"
+              className="rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              <span>Ver Planes</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+            </Link>
+            <a
+              href={whatsappRechargeLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Recargar Unidades</span>
+            </a>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {quotaItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.label}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-600 truncate">
+                    {item.label}
+                  </span>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${item.accent}`} strokeWidth={1.75} />
+                </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-lg font-bold font-mono tabular-nums text-slate-900">
+                    {item.value}
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium">disp.</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* 2. RECENT VACANCIES TABLE */}
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
@@ -614,6 +883,137 @@ export default function EmpresaDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* MODAL ÚLTIMOS MOVIMIENTOS DE UNIDADES B2B */}
+      {isTransactionsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="b2b-transactions-modal-title"
+          onClick={() => setIsTransactionsOpen(false)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-sm p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
+                  <History className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h3
+                    id="b2b-transactions-modal-title"
+                    className="text-sm font-bold text-slate-900 tracking-tight"
+                  >
+                    Últimos movimientos de unidades B2B
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Historial reciente de consumos, recargas y asignaciones de plan (últimos 10).
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTransactionsOpen(false)}
+                aria-label="Cerrar historial de movimientos"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            {loadingTransactions ? (
+              <div className="py-10 text-center space-y-2">
+                <div className="w-6 h-6 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-slate-500 font-medium">
+                  Consultando movimientos recientes...
+                </p>
+              </div>
+            ) : transactions.length === 0 ? (
+              <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 space-y-1.5 px-4">
+                <History className="w-7 h-7 text-slate-300 mx-auto" strokeWidth={1.75} />
+                <p className="text-xs font-semibold text-slate-700">
+                  Aún no hay movimientos registrados
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Cuando publiques vacantes o recargues unidades B2B, los movimientos aparecerán aquí.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {transactions.map((tx) => {
+                  const deltaBadges = [
+                    { label: "Vacantes", delta: Number(tx.delta_job_posts || 0) },
+                    { label: "Estudios", delta: Number(tx.delta_security_studies || 0) },
+                    { label: "Destacada", delta: Number(tx.delta_featured || 0) },
+                    { label: "Urgente", delta: Number(tx.delta_urgent || 0) },
+                    { label: "Flash", delta: Number(tx.delta_flash || 0) },
+                    { label: "Confidencial", delta: Number(tx.delta_confidential || 0) },
+                  ].filter((d) => d.delta !== 0);
+
+                  return (
+                    <div
+                      key={tx.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-slate-900 font-semibold">
+                          {formatTransactionTypeLabel(tx.transaction_type)}
+                        </strong>
+                        <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {new Date(tx.created_at).toLocaleString("es-CO", {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+
+                      {tx.notes && (
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          {tx.notes}
+                        </p>
+                      )}
+
+                      {deltaBadges.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {deltaBadges.map((item) => (
+                            <span
+                              key={item.label}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono tabular-nums border ${
+                                item.delta > 0
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  : "bg-white text-slate-700 border-slate-200"
+                              }`}
+                            >
+                              <span>{item.label}:</span>
+                              <span>{item.delta > 0 ? `+${item.delta}` : item.delta}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsTransactionsOpen(false)}
+                className="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold h-9 px-4 transition-colors cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
