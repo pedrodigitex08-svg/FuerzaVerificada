@@ -1,41 +1,66 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
+  LayoutDashboard,
   Briefcase,
   Users,
   Shield,
   ShieldCheck,
-  Zap,
-  ArrowRight,
-  PlusCircle,
-  FileCheck,
-  CheckCircle2,
-  Clock,
-  MapPin,
+  Radar,
+  Plus,
+  FileText,
   ChevronRight,
-  ExternalLink,
-  Search,
-  Layers,
+  ArrowRight,
+  MapPin,
   Award,
   AlertCircle,
+  Zap,
   EyeOff,
-  MessageCircle,
+  MessageSquare,
   History,
   X,
-  Calendar,
+  Layers,
+  CreditCard,
+  BadgeCheck,
 } from "lucide-react";
-import {
-  CompanyCreditTransaction,
-} from "@/types/database";
+import { CompanyCreditTransaction, ProfileSegment } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
+import { inferProfileSegment } from "@/lib/utils/roleNormalizer";
 import {
   DEFAULT_WHATSAPP_SALES_NUMBER,
   fetchOfficialWhatsAppSalesNumber,
   generatePackageRechargeLink,
 } from "@/lib/utils/whatsappTemplates";
+
+type StudyFilterKey = "todos" | "en_proceso" | "favorable" | "riesgo";
+
+interface DashboardVacancyItem {
+  id: string;
+  title: string;
+  role_required: string | null;
+  profile_segment: ProfileSegment;
+  city: string;
+  zone: string;
+  applicants_count: number;
+  is_active: boolean;
+  created_at: string;
+}
+
+interface DashboardStudyItem {
+  id: string;
+  candidate_name: string;
+  national_id: string;
+  is_external: boolean;
+  modality_short: string;
+  modality_full: string;
+  status: string;
+  scheduled_date: string | null;
+  report_url: string | null;
+  created_date: string;
+}
 
 function formatCompanyPlanLabel(rawPlan?: string | null): string {
   if (!rawPlan || !rawPlan.trim()) return "Plan Básico";
@@ -86,6 +111,107 @@ function formatTransactionTypeLabel(type?: string | null): string {
   return readable.charAt(0).toUpperCase() + readable.slice(1);
 }
 
+function resolveStudyModality(study: {
+  study_type?: string | null;
+  include_polygraph?: boolean | null;
+  include_home_visit?: boolean | null;
+  include_background_check?: boolean | null;
+  include_background_study?: boolean | null;
+}): { shortLabel: string; fullLabel: string } {
+  if (study.study_type === "combo_integral_poligrafo_visita") {
+    return {
+      shortLabel: "Combo Integral",
+      fullLabel: "Combo Integral (Polígrafo + Visita + Antecedentes)",
+    };
+  }
+  if (study.study_type === "poligrafia_preempleo") {
+    return {
+      shortLabel: "Poligrafía Pre-empleo",
+      fullLabel: "Poligrafía Pre-empleo",
+    };
+  }
+  if (study.study_type === "visita_domiciliaria") {
+    return {
+      shortLabel: "Visita Domiciliaria",
+      fullLabel: "Visita Domiciliaria con Fotos",
+    };
+  }
+  if (study.study_type === "verificacion_antecedentes") {
+    return {
+      shortLabel: "Antecedentes",
+      fullLabel: "Verificación de Antecedentes y Credencial",
+    };
+  }
+  if (study.include_polygraph && study.include_home_visit) {
+    return {
+      shortLabel: "Combo Integral",
+      fullLabel: "Combo Integral (Polígrafo + Visita + Antecedentes)",
+    };
+  }
+  if (study.include_polygraph) {
+    return {
+      shortLabel: "Poligrafía Pre-empleo",
+      fullLabel: "Poligrafía Pre-empleo",
+    };
+  }
+  if (study.include_home_visit) {
+    return {
+      shortLabel: "Visita Domiciliaria",
+      fullLabel: "Visita Domiciliaria con Fotos",
+    };
+  }
+  if (study.include_background_check ?? study.include_background_study) {
+    return {
+      shortLabel: "Antecedentes",
+      fullLabel: "Verificación de Antecedentes y Credencial",
+    };
+  }
+  return {
+    shortLabel: "Estudio de Confiabilidad",
+    fullLabel: "Estudio de Confiabilidad",
+  };
+}
+
+function getStudyStatusMeta(status?: string | null): {
+  label: string;
+  badgeClass: string;
+} {
+  if (status === "aprobado") {
+    return {
+      label: "Favorable",
+      badgeClass:
+        "bg-emerald-50 text-emerald-800 border border-emerald-200/70",
+    };
+  }
+  if (status === "rechazado_riesgo") {
+    return {
+      label: "Riesgo",
+      badgeClass: "bg-rose-50 text-rose-800 border border-rose-200/70",
+    };
+  }
+  if (status === "agendado") {
+    return {
+      label: "Agendado",
+      badgeClass: "bg-blue-50 text-[#005DA4] border border-blue-200/70",
+    };
+  }
+  return {
+    label: "En Proceso",
+    badgeClass: "bg-amber-50 text-amber-800 border border-amber-200/70",
+  };
+}
+
+function formatShortDate(rawDate?: string | null): string | null {
+  if (!rawDate) return null;
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleDateString("es-CO", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default function EmpresaDashboardPage() {
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState("Empresa de Seguridad");
@@ -98,17 +224,29 @@ export default function EmpresaDashboardPage() {
   const [creditsUrgent, setCreditsUrgent] = useState(0);
   const [creditsFlash, setCreditsFlash] = useState(0);
   const [creditsConfidential, setCreditsConfidential] = useState(0);
-  const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
+  const [salesNumber, setSalesNumber] = useState<string>(
+    DEFAULT_WHATSAPP_SALES_NUMBER
+  );
 
   const [isTransactionsOpen, setIsTransactionsOpen] = useState(false);
-  const [transactions, setTransactions] = useState<CompanyCreditTransaction[]>([]);
+  const [transactions, setTransactions] = useState<CompanyCreditTransaction[]>(
+    []
+  );
   const [loadingTransactions, setLoadingTransactions] = useState(false);
 
-  const [isVerifiedCompany, setIsVerifiedCompany] = useState<boolean>(true);
-  const [vacancies, setVacancies] = useState<any[]>([]);
-  const [recentStudies, setRecentStudies] = useState<any[]>([]);
+  const [isVerifiedCompany, setIsVerifiedCompany] = useState<boolean | null>(
+    null
+  );
+  const [isLoadingDashboard, setIsLoadingDashboard] = useState(true);
+  const [studyFilter, setStudyFilter] = useState<StudyFilterKey>("todos");
+
+  const [vacancies, setVacancies] = useState<DashboardVacancyItem[]>([]);
+  const [recentStudies, setRecentStudies] = useState<DashboardStudyItem[]>([]);
   const [activeVacanciesCount, setActiveVacanciesCount] = useState(0);
+  const [activeOperativeCount, setActiveOperativeCount] = useState(0);
+  const [activeAdminCount, setActiveAdminCount] = useState(0);
   const [totalApplicantsCount, setTotalApplicantsCount] = useState(0);
+  const [pendingApplicantsCount, setPendingApplicantsCount] = useState(0);
   const [totalStudiesCount, setTotalStudiesCount] = useState(0);
   const [reliefCount, setReliefCount] = useState(0);
 
@@ -148,6 +286,35 @@ export default function EmpresaDashboardPage() {
     }
   };
 
+  const refreshCompanyCredits = useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data: comp } = await supabase
+        .from("companies")
+        .select(
+          "plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
+        )
+        .eq("owner_id", user.id)
+        .maybeSingle();
+
+      if (comp) {
+        setPlanName(comp.plan_name || "basico");
+        setPlanExpiresAt(comp.plan_expires_at ?? null);
+        setCredits(Number(comp.credits_security_studies ?? 0));
+        setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
+        setCreditsFeatured(Number(comp.credits_featured ?? 0));
+        setCreditsUrgent(Number(comp.credits_urgent ?? 0));
+        setCreditsFlash(Number(comp.credits_flash ?? 0));
+        setCreditsConfidential(Number(comp.credits_confidential ?? 0));
+      }
+    } catch {}
+  }, []);
+
   useEffect(() => {
     const supabase = createClient();
 
@@ -162,6 +329,7 @@ export default function EmpresaDashboardPage() {
     }
 
     async function loadDashboardData() {
+      setIsLoadingDashboard(true);
       let currentCompanyId: string | null = null;
 
       fetchOfficialWhatsAppSalesNumber(supabase)
@@ -196,7 +364,8 @@ export default function EmpresaDashboardPage() {
                 owner_id: user.id,
                 company_name: compName,
                 nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person: user.user_metadata?.full_name || "Contacto Empresa",
+                contact_person:
+                  user.user_metadata?.full_name || "Contacto Empresa",
                 contact_phone: user.user_metadata?.phone || "3000000000",
                 city: "Bogotá D.C.",
                 is_verified_company: false,
@@ -246,8 +415,12 @@ export default function EmpresaDashboardPage() {
         setVacancies([]);
         setRecentStudies([]);
         setActiveVacanciesCount(0);
+        setActiveOperativeCount(0);
+        setActiveAdminCount(0);
         setTotalApplicantsCount(0);
+        setPendingApplicantsCount(0);
         setTotalStudiesCount(0);
+        setIsLoadingDashboard(false);
         return;
       }
 
@@ -261,21 +434,71 @@ export default function EmpresaDashboardPage() {
           .eq("is_active", true);
         setActiveVacanciesCount(vCount ?? 0);
 
-        // Candidatos postulados a las vacantes de esta empresa
-        const { data: compJobs } = await supabase
+        // Vacantes de la empresa para conteo de postulados y desglose Oper./Admin.
+        let compJobsList: Array<{
+          id: string;
+          is_active?: boolean | null;
+          profile_segment?: string | null;
+          role_required?: string | null;
+          title?: string | null;
+        }> = [];
+
+        const { data: compJobs, error: compJobsErr } = await supabase
           .from("job_posts")
-          .select("id")
+          .select("id, is_active, profile_segment, role_required, title")
           .eq("company_id", currentCompanyId);
 
-        const jobIds = (compJobs || []).map((j: any) => j.id);
+        if (!compJobsErr && Array.isArray(compJobs)) {
+          compJobsList = compJobs;
+        } else {
+          const { data: fallbackJobs } = await supabase
+            .from("job_posts")
+            .select("id, is_active, role_required, title")
+            .eq("company_id", currentCompanyId);
+          compJobsList = Array.isArray(fallbackJobs) ? fallbackJobs : [];
+        }
+
+        let operCount = 0;
+        let admCount = 0;
+        for (const job of compJobsList) {
+          if (!job.is_active) continue;
+          const seg: ProfileSegment =
+            job.profile_segment === "administrativo" ||
+            job.profile_segment === "operativo"
+              ? job.profile_segment
+              : inferProfileSegment(job.role_required || job.title);
+          if (seg === "administrativo") {
+            admCount += 1;
+          } else {
+            operCount += 1;
+          }
+        }
+        setActiveOperativeCount(operCount);
+        setActiveAdminCount(admCount);
+
+        const jobIds = compJobsList.map((j) => j.id);
         if (jobIds.length > 0) {
-          const { count: aCount } = await supabase
-            .from("applications")
-            .select("*", { count: "exact", head: true })
-            .in("job_id", jobIds);
+          const [{ count: aCount }, { count: pendingCount, error: pendingErr }] =
+            await Promise.all([
+              supabase
+                .from("applications")
+                .select("*", { count: "exact", head: true })
+                .in("job_id", jobIds),
+              supabase
+                .from("applications")
+                .select("*", { count: "exact", head: true })
+                .in("job_id", jobIds)
+                .eq("status", "postulado"),
+            ]);
           setTotalApplicantsCount(aCount ?? 0);
+          setPendingApplicantsCount(
+            !pendingErr && typeof pendingCount === "number"
+              ? pendingCount
+              : aCount ?? 0
+          );
         } else {
           setTotalApplicantsCount(0);
+          setPendingApplicantsCount(0);
         }
 
         // Estudios de Seguridad solicitados por esta empresa
@@ -299,16 +522,21 @@ export default function EmpresaDashboardPage() {
           setVacancies(
             jobsData.map((j: any) => {
               const appCount = j.applications?.[0]?.count ?? 0;
+              const resolvedSegment: ProfileSegment =
+                j.profile_segment === "administrativo" ||
+                j.profile_segment === "operativo"
+                  ? j.profile_segment
+                  : inferProfileSegment(j.role_required || j.title);
+
               return {
                 id: j.id,
                 title: j.title,
-                role_required: j.role_required,
-                shift: j.shift,
-                salary: j.salary_monthly,
-                zone: j.zone_neighborhood || j.city,
+                role_required: j.role_required ?? null,
+                profile_segment: resolvedSegment,
+                city: j.city || j.zone_neighborhood || "Colombia",
+                zone: j.zone_neighborhood || j.city || "Colombia",
                 applicants_count: appCount,
-                avg_match: null as number | null,
-                is_urgent: j.is_urgent_relief,
+                is_active: Boolean(j.is_active),
                 created_at: new Date(j.created_at).toLocaleDateString("es-CO"),
               };
             })
@@ -320,19 +548,22 @@ export default function EmpresaDashboardPage() {
         setVacancies([]);
       }
 
-      // 3. Cargar las 5 órdenes más recientes de la empresa
+      // 3. Cargar las órdenes recientes de la empresa
       try {
         const { data: studiesData, error: studiesError } = await supabase
           .from("security_study_orders")
           .select("*")
           .eq("company_id", currentCompanyId)
           .order("created_at", { ascending: false })
-          .limit(5);
+          .limit(10);
 
-        const rawStudies = !studiesError && Array.isArray(studiesData) ? studiesData : [];
+        const rawStudies =
+          !studiesError && Array.isArray(studiesData) ? studiesData : [];
 
         if (rawStudies.length > 0) {
-          const candIds = rawStudies.map((s: any) => s.candidate_id).filter(Boolean);
+          const candIds = rawStudies
+            .map((s: any) => s.candidate_id)
+            .filter(Boolean);
           const [{ data: candProfs }, { data: profs }] = await Promise.all([
             candIds.length > 0
               ? supabase
@@ -351,7 +582,9 @@ export default function EmpresaDashboardPage() {
           const natMap = new Map(
             (candProfs || []).map((cp: any) => [cp.user_id, cp.national_id])
           );
-          const profMap = new Map((profs || []).map((p: any) => [p.id, p.full_name]));
+          const profMap = new Map(
+            (profs || []).map((p: any) => [p.id, p.full_name])
+          );
 
           setRecentStudies(
             rawStudies.map((s: any) => {
@@ -372,9 +605,14 @@ export default function EmpresaDashboardPage() {
                 candNatId = natMap.get(s.candidate_id) || "";
               }
 
-              if ((!candName || !candNatId) && typeof s.final_concept === "string") {
+              if (
+                (!candName || !candNatId) &&
+                typeof s.final_concept === "string"
+              ) {
                 if (!candName) {
-                  const nameMatch = s.final_concept.match(/para\s+([^(\n]+?)\s*\(/i);
+                  const nameMatch = s.final_concept.match(
+                    /para\s+([^(\n]+?)\s*\(/i
+                  );
                   if (nameMatch?.[1]) candName = nameMatch[1].trim();
                 }
                 if (!candNatId) {
@@ -386,38 +624,21 @@ export default function EmpresaDashboardPage() {
               if (!candName) candName = "Evaluado";
               if (!candNatId) candNatId = "Por confirmar";
 
-              let serviceTitle = "Estudio de Confiabilidad";
-              if (s.study_type === "combo_integral_poligrafo_visita") {
-                serviceTitle = "Combo Integral (Polígrafo + Visita + Antecedentes)";
-              } else if (s.study_type === "poligrafia_preempleo") {
-                serviceTitle = "Poligrafía Pre-empleo";
-              } else if (s.study_type === "visita_domiciliaria") {
-                serviceTitle = "Visita Domiciliaria con Fotos";
-              } else if (s.study_type === "verificacion_antecedentes") {
-                serviceTitle = "Verificación de Antecedentes y Credencial";
-              } else if (s.include_polygraph && s.include_home_visit) {
-                serviceTitle = "Combo Integral (Polígrafo + Visita + Antecedentes)";
-              } else if (s.include_polygraph) {
-                serviceTitle = "Poligrafía Pre-empleo";
-              } else if (s.include_home_visit) {
-                serviceTitle = "Visita Domiciliaria con Fotos";
-              } else if (s.include_background_check ?? s.include_background_study) {
-                serviceTitle = "Verificación de Antecedentes y Credencial";
-              }
+              const modality = resolveStudyModality(s);
 
               return {
                 id: s.id,
                 candidate_name: candName,
                 national_id: candNatId,
                 is_external: Boolean(s.is_external_candidate || !s.candidate_id),
-                job_title: serviceTitle,
-                status: s.status,
-                concept:
-                  (typeof s.final_concept === "string" && s.final_concept.trim()) ||
-                  (typeof s.notes === "string" && s.notes.trim()) ||
-                  "En proceso de validación pericial",
-                report_url: s.report_pdf_url,
-                date: new Date(s.created_at).toLocaleDateString("es-CO"),
+                modality_short: modality.shortLabel,
+                modality_full: modality.fullLabel,
+                status: s.status || "en_proceso",
+                scheduled_date: formatShortDate(s.scheduled_date),
+                report_url: s.report_pdf_url || null,
+                created_date:
+                  formatShortDate(s.created_at) ||
+                  new Date(s.created_at).toLocaleDateString("es-CO"),
               };
             })
           );
@@ -426,497 +647,811 @@ export default function EmpresaDashboardPage() {
         }
       } catch {
         setRecentStudies([]);
+      } finally {
+        setIsLoadingDashboard(false);
       }
     }
 
     loadDashboardData();
-  }, []);
+
+    const handleCreditsUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        credits_job_posts?: number;
+        credits_security_studies?: number;
+      } | null>;
+      if (customEvent?.detail) {
+        if (typeof customEvent.detail.credits_job_posts === "number") {
+          setCreditsJobPosts(customEvent.detail.credits_job_posts);
+        }
+        if (typeof customEvent.detail.credits_security_studies === "number") {
+          setCredits(customEvent.detail.credits_security_studies);
+        }
+      }
+      refreshCompanyCredits();
+    };
+
+    window.addEventListener("fv:company-credits-updated", handleCreditsUpdated);
+    return () => {
+      window.removeEventListener(
+        "fv:company-credits-updated",
+        handleCreditsUpdated
+      );
+    };
+  }, [refreshCompanyCredits]);
+
+  const filteredStudies = useMemo(() => {
+    if (studyFilter === "todos") return recentStudies;
+    if (studyFilter === "favorable") {
+      return recentStudies.filter((s) => s.status === "aprobado");
+    }
+    if (studyFilter === "riesgo") {
+      return recentStudies.filter((s) => s.status === "rechazado_riesgo");
+    }
+    return recentStudies.filter(
+      (s) => s.status !== "aprobado" && s.status !== "rechazado_riesgo"
+    );
+  }, [recentStudies, studyFilter]);
 
   const whatsappRechargeLink = generatePackageRechargeLink({
     supportPhone: salesNumber,
     companyName,
     nit: companyNit,
-    packageType: "Recarga de Unidades B2B (Vacantes, Potenciadores y Estudios)",
+    packageType:
+      "Recarga de Unidades B2B (Vacantes, Potenciadores y Estudios)",
   });
 
-  const formattedPlanExpiry = planExpiresAt
-    ? `Vigente hasta ${new Date(planExpiresAt).toLocaleDateString("es-CO", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })}`
-    : "Sin vencimiento";
+  const formattedPlanLabel = formatCompanyPlanLabel(planName);
+  const planExpiryDate = planExpiresAt ? new Date(planExpiresAt) : null;
+  const isPlanExpired = Boolean(
+    planExpiryDate &&
+      !Number.isNaN(planExpiryDate.getTime()) &&
+      planExpiryDate.getTime() < Date.now()
+  );
 
-  const quotaItems = [
+  const formattedPlanExpiry = planExpiresAt
+    ? `${isPlanExpired ? "Venció el" : "Vigente hasta"} ${
+        formatShortDate(planExpiresAt) || ""
+      }`
+    : `${formattedPlanLabel} sin vencimiento`;
+
+  const totalBoosters =
+    creditsFeatured + creditsUrgent + creditsFlash + creditsConfidential;
+
+  const balanceRows = [
     {
-      label: "Vacantes",
+      label: "Créditos de Estudios",
+      value: credits,
+      icon: ShieldCheck,
+      accent: "text-emerald-600",
+    },
+    {
+      label: "Cupos de Vacantes",
       value: creditsJobPosts,
       icon: Briefcase,
       accent: "text-[#005DA4]",
     },
     {
-      label: "Estudios",
-      value: credits,
-      icon: Shield,
-      accent: "text-emerald-600",
-    },
-    {
-      label: "Destacada",
+      label: "Vacantes Destacadas",
       value: creditsFeatured,
       icon: Award,
       accent: "text-amber-600",
     },
     {
-      label: "Urgente",
+      label: "Publicación Urgente",
       value: creditsUrgent,
       icon: AlertCircle,
       accent: "text-rose-600",
     },
     {
-      label: "Flash",
+      label: "Publicación Flash",
       value: creditsFlash,
       icon: Zap,
       accent: "text-[#005DA4]",
     },
     {
-      label: "Confidencial",
+      label: "Vacante Confidencial",
       value: creditsConfidential,
       icon: EyeOff,
-      accent: "text-slate-700",
+      accent: "text-slate-600",
     },
   ];
 
-  return (
-    <div className="space-y-6">
-      {/* Page Title & Quick Actions Estilo Computrabajo Empresas */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Panel de Control B2B & Reclutamiento
-            </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-              SuperVigilancia
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Gestión integral de vacantes, aspirantes calificados por compatibilidad y estudios de confiabilidad.
-          </p>
-        </div>
+  const studyFilters: Array<{ key: StudyFilterKey; label: string }> = [
+    { key: "todos", label: "Todos" },
+    { key: "en_proceso", label: "En Proceso" },
+    { key: "favorable", label: "Favorable" },
+    { key: "riesgo", label: "Riesgo" },
+  ];
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+  return (
+    <div className="w-full flex flex-col xl:flex-row gap-6 items-start">
+      {/* Navegación Lateral Compacta (Desktop >= 1280px) */}
+      <aside className="hidden xl:flex xl:flex-col w-60 shrink-0 bg-white border border-slate-200 rounded-xl overflow-hidden sticky top-6">
+        <div className="p-3 space-y-1">
+          <p className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Gestión Empresarial
+          </p>
+
+          <Link
+            href="/empresa/dashboard"
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#EFF6FF] text-[#005DA4] text-xs font-semibold transition-colors"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <LayoutDashboard
+                className="w-4 h-4 shrink-0 text-[#005DA4]"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Resumen</span>
+            </span>
+          </Link>
+
+          <Link
+            href="/empresa/vacantes"
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Briefcase
+                className="w-4 h-4 shrink-0 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Mis Vacantes</span>
+            </span>
+            <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+              {activeVacanciesCount}
+            </span>
+          </Link>
+
           <Link
             href="/empresa/estudios"
-            className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] border border-slate-300 hover:border-[#005DA4] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
           >
-            <ShieldCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
-            <span>Solicitar Estudio</span>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <ShieldCheck
+                className="w-4 h-4 shrink-0 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Estudios y Poligrafía</span>
+            </span>
+            {totalStudiesCount > 0 && (
+              <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                {totalStudiesCount}
+              </span>
+            )}
           </Link>
+
           <Link
             href="/empresa/relevos"
-            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
           >
-            <Zap className="w-4 h-4 text-amber-500 fill-amber-500" strokeWidth={1.75} />
-            <span>Radar de Relevos</span>
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Radar
+                className="w-4 h-4 shrink-0 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Radar de Relevos</span>
+            </span>
+            {reliefCount > 0 && (
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
+                {reliefCount}
+              </span>
+            )}
           </Link>
-          <Link
-            href="/empresa/vacantes/nueva"
-            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm"
-          >
-            <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
-            <span>Nueva Vacante</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* BANNER INFORMATIVO SI LA EMPRESA NO ESTÁ VERIFICADA */}
-      {!isVerifiedCompany && (
-        <div className="p-5 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-2xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-              <Shield className="w-5 h-5 text-amber-700" strokeWidth={1.75} />
-            </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-amber-900 uppercase tracking-wide">
-                  Cuenta en proceso de verificación por FuerzaVerificada
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-mono">
-                  VALIDACIÓN NIT
-                </span>
-              </div>
-              <p className="text-xs text-amber-800 leading-relaxed font-medium">
-                Puedes configurar tus vacantes y solicitar estudios de poligrafía/visita domiciliaria. Tus ofertas serán visibles al público en cuanto validemos tu personería jurídica ante la SuperVigilancia.
-              </p>
-            </div>
-          </div>
 
           <Link
             href="/precios-empresas"
-            className="rounded-full text-xs h-9 px-4 shrink-0 font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-100 transition-colors shadow-sm inline-flex items-center"
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
           >
-            Planes Corporativos
+            <span className="flex items-center gap-2.5 min-w-0">
+              <CreditCard
+                className="w-4 h-4 shrink-0 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">Planes y Créditos</span>
+            </span>
           </Link>
         </div>
-      )}
 
-      {/* 1. BENTO GRID: 4 OPERATIONAL KPIS ESTILO COMPUTRABAJO */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Vacantes Activas */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Vacantes Activas
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#0B3B70]">
-              <Briefcase className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
-            </div>
+        <div className="border-t border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-slate-900 truncate">
+              {companyName}
+            </p>
+            <p className="text-[11px] font-mono text-slate-500 tabular-nums">
+              {companyNit ? `NIT ${companyNit}` : "NIT pendiente de registro"}
+            </p>
           </div>
-          <div className="mt-4">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
-              {activeVacanciesCount}
-            </div>
-            <span className="text-[11px] text-slate-500 mt-0.5 block">
-              {activeVacanciesCount > 0
-                ? `${activeVacanciesCount} ofertas activas en portal`
-                : "Sin vacantes publicadas"}
+          {isVerifiedCompany === true && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md whitespace-nowrap">
+              <BadgeCheck
+                className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Empresa Verificada</span>
             </span>
-          </div>
+          )}
         </div>
+      </aside>
 
-        {/* KPI 2: Candidatos Postulados */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Aspirantes en ATS
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
-              <Users className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
-              {totalApplicantsCount}
-            </div>
-            <span className="text-[11px] text-slate-500 mt-0.5 block">
-              Postulaciones recibidas en total
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 3: Estudios & Polígrafos */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Estudios & Polígrafo
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-              <Shield className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
-              {totalStudiesCount}
-            </div>
-            <span className="text-[11px] text-slate-500 mt-0.5 block tabular-nums">
-              {totalStudiesCount > 0
-                ? `${totalStudiesCount} órdenes (${credits} créditos disp.)`
-                : `0 órdenes (${credits} créditos disp.)`}
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 4: Guardas Disponibles Relevo */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between hover:border-[#005DA4] transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Disponibles para Relevo
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-              <Zap className="w-4 h-4 fill-amber-500 text-amber-600" strokeWidth={1.75} />
-            </div>
-          </div>
-          <div className="mt-4">
-            <div className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
-              {reliefCount}
-            </div>
-            <span className="text-[11px] text-slate-500 mt-0.5 block">
-              Personal activo en radar hoy
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 1.5 MI PLAN Y UNIDADES B2B */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-          <div className="space-y-1">
+      {/* Contenido Principal del Dashboard */}
+      <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
+        {/* 1. Encabezado del Dashboard */}
+        <header className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
-              </div>
-              <h2 className="text-sm font-bold text-slate-900 tracking-tight">
-                Mi Plan y Unidades B2B
-              </h2>
-              <span className="text-[11px] font-semibold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-md">
-                {formatCompanyPlanLabel(planName)}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 pl-0 sm:pl-10">
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
-                <span>{formattedPlanExpiry}</span>
-              </span>
-              <button
-                type="button"
-                onClick={handleOpenTransactions}
-                className="inline-flex items-center gap-1 text-[#005DA4] hover:text-[#0B3B70] font-semibold transition-colors cursor-pointer"
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                {companyName}
+              </h1>
+              <span
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+                  isPlanExpired
+                    ? "bg-rose-50 text-rose-800 border border-rose-200/70"
+                    : "bg-emerald-50 text-emerald-800 border border-emerald-200/70"
+                }`}
               >
-                <History className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Ver últimos movimientos</span>
-              </button>
+                {formattedPlanLabel} · {isPlanExpired ? "Vencido" : "Activo"}
+              </span>
+              {isVerifiedCompany === true && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/70 whitespace-nowrap">
+                  <ShieldCheck
+                    className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <span>Empresa Verificada</span>
+                </span>
+              )}
             </div>
+            <p className="text-sm text-slate-600">
+              Control de vacantes operativas y administrativas, estudios de
+              confiabilidad en curso y cobertura de relevos.
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              href="/empresa/vacantes/nueva"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
+              <span>Nueva Vacante</span>
+            </Link>
+            <Link
+              href="/empresa/estudios"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#005DA4] bg-[#EFF6FF] text-[#005DA4] hover:bg-white text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+              <span>Solicitar Estudio</span>
+            </Link>
+            <Link
+              href="/empresa/relevos"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              <Radar className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
+              <span>Radar de Relevos</span>
+            </Link>
+          </div>
+        </header>
+
+        {/* Banner informativo si la empresa aún no está verificada */}
+        {isVerifiedCompany === false && (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200/70 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-amber-100 border border-amber-200/70 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                <Shield
+                  className="w-4 h-4 text-amber-700"
+                  strokeWidth={1.75}
+                />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-amber-900">
+                    Cuenta en proceso de verificación por FuerzaVerificada
+                  </span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200/70 font-mono">
+                    VALIDACIÓN NIT
+                  </span>
+                </div>
+                <p className="text-xs text-amber-800 leading-relaxed">
+                  Puedes configurar tus vacantes y solicitar estudios de
+                  poligrafía o visita domiciliaria. Tus ofertas serán visibles
+                  al público en cuanto validemos tu personería jurídica ante la
+                  SuperVigilancia.
+                </p>
+              </div>
+            </div>
+
             <Link
               href="/precios-empresas"
-              className="rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+              className="rounded-lg text-xs h-8 px-3 shrink-0 font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-100/60 transition-colors inline-flex items-center whitespace-nowrap"
             >
-              <span>Ver Planes</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+              Planes Corporativos
             </Link>
-            <a
-              href={whatsappRechargeLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-3.5 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
-            >
-              <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Recargar Unidades</span>
-            </a>
           </div>
-        </div>
+        )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          {quotaItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.label}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600 truncate">
-                    {item.label}
-                  </span>
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${item.accent}`} strokeWidth={1.75} />
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-lg font-bold font-mono tabular-nums text-slate-900">
-                    {item.value}
-                  </span>
-                  <span className="text-[10px] text-slate-500 font-medium">disp.</span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 2. RECENT VACANCIES TABLE */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold tracking-tight text-slate-900">
-              Vacantes Publicadas & Filtro de Postulados
-            </h3>
-            <p className="text-xs text-slate-500">
-              Accede a la bandeja de postulados con compatibilidad calculada (% Match).
-            </p>
-          </div>
-          <Link
-            href="/empresa/vacantes"
-            className="text-xs text-[#005DA4] hover:text-[#0B3B70] font-semibold flex items-center gap-1 shrink-0 self-start sm:self-auto"
-          >
-            Ver todas las vacantes
-            <ChevronRight className="w-4 h-4" />
-          </Link>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500 uppercase text-[10px] tracking-wider font-bold">
-                <th className="pb-3.5 font-bold">Puesto / Vacante</th>
-                <th className="pb-3.5 font-bold">Turno</th>
-                <th className="pb-3.5 font-bold">Salario Base</th>
-                <th className="pb-3.5 font-bold">Postulados</th>
-                <th className="pb-3.5 font-bold">Promedio Match</th>
-                <th className="pb-3.5 text-right font-bold">Gestión ATS</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {vacancies.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400">
-                    <Briefcase className="w-8 h-8 mx-auto mb-2 text-slate-300" strokeWidth={1.5} />
-                    <p className="text-sm font-bold text-slate-800">Aún no tienes vacantes publicadas</p>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Crea tu primera oferta laboral para recibir aspirantes verificados.
-                    </p>
-                    <div className="mt-3.5">
-                      <Link href="/empresa/vacantes/nueva" className="rounded-full bg-[#0B3B70] text-white text-xs font-semibold h-8 px-4 inline-flex items-center gap-1.5 shadow-sm">
-                        <PlusCircle className="w-4 h-4" strokeWidth={1.75} />
-                        <span>Publicar Vacante</span>
-                      </Link>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                vacancies.map((vac) => (
-                  <tr key={vac.id} className="hover:bg-[#EAF3FA]/30 transition-colors">
-                    <td className="py-3.5 pr-4">
-                      <div className="font-bold text-slate-900">{vac.title}</div>
-                      <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 tabular-nums">
-                        <MapPin className="w-3 h-3 text-slate-400" />
-                        {vac.zone} • {vac.created_at}
-                      </div>
-                    </td>
-                    <td className="py-3.5 text-slate-700 font-mono text-xs tabular-nums font-medium">
-                      {vac.shift}
-                    </td>
-                    <td className="py-3.5 text-slate-900 font-mono font-bold tabular-nums">
-                      ${vac.salary ? vac.salary.toLocaleString("es-CO") : "0"} COP
-                    </td>
-                    <td className="py-3.5">
-                      <span className="text-xs font-semibold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-1 rounded-full tabular-nums">
-                        {vac.applicants_count} aspirantes
-                      </span>
-                    </td>
-                    <td className="py-3.5">
-                      {typeof vac.avg_match === "number" ? (
-                        <span className="text-[11px] font-bold font-mono tabular-nums text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                          {vac.avg_match}% Match
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-medium text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-full">
-                          Sin cálculo
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 text-right">
-                      <Link
-                        href={`/empresa/vacantes/${vac.id}`}
-                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-8 px-3.5 inline-flex items-center gap-1.5 tabular-nums shadow-sm transition-colors"
-                      >
-                        <span>Ver ATS ({vac.applicants_count})</span>
-                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* 3. RECENT SECURITY STUDY ORDERS WIDGET */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold tracking-tight text-slate-900">
-              Evaluaciones Recientes de Confiabilidad & Poligrafía
-            </h3>
-            <p className="text-xs text-slate-500">
-              Dictámenes de antecedentes, visitas domiciliarias y pruebas de polígrafo autorizadas.
-            </p>
-          </div>
-          <Link
-            href="/empresa/estudios"
-            className="text-xs text-[#005DA4] hover:text-[#0B3B70] font-semibold flex items-center gap-1 shrink-0 self-start sm:self-auto"
-          >
-            Ver historial completo
-            <ChevronRight className="w-4 h-4" />
-          </Link>
-        </div>
-
-        <div className="space-y-3">
-          {recentStudies.length === 0 ? (
-            <div className="p-8 text-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
-              <Shield className="w-8 h-8 mx-auto mb-2 text-slate-300" strokeWidth={1.5} />
-              <p className="text-sm font-bold text-slate-800">No has solicitado estudios de confiabilidad todavía</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Solicita validaciones de antecedentes, visitas domiciliarias o dictámenes de poligrafía para tus aspirantes.
-              </p>
-              <div className="mt-3.5">
-                <Link href="/empresa/estudios" className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold h-8 px-4 inline-flex items-center gap-1.5 transition-colors">
-                  Solicitar mi primer estudio
-                </Link>
-              </div>
+        {/* 2. Fila de 4 KPIs */}
+        <section
+          aria-label="Indicadores principales"
+          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+        >
+          {/* KPI 1: Vacantes Activas */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Vacantes Activas
+              </span>
+              <Briefcase
+                className="w-4 h-4 text-[#005DA4] shrink-0"
+                strokeWidth={1.75}
+              />
             </div>
-          ) : (
-            recentStudies.map((study) => (
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {activeVacanciesCount}
+              </span>
+              <span className="text-xs text-slate-500 tabular-nums text-right">
+                {activeVacanciesCount > 0
+                  ? `${activeOperativeCount} Oper. · ${activeAdminCount} Admin.`
+                  : "Sin activas"}
+              </span>
+            </div>
+          </div>
+
+          {/* KPI 2: Postulados por Revisar */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Postulados por Revisar
+              </span>
+              <Users
+                className="w-4 h-4 text-slate-500 shrink-0"
+                strokeWidth={1.75}
+              />
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {pendingApplicantsCount}
+              </span>
+              <span className="text-xs text-slate-500 tabular-nums text-right">
+                {totalApplicantsCount} en total
+              </span>
+            </div>
+          </div>
+
+          {/* KPI 3: Créditos de Estudios */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Créditos de Estudios
+              </span>
+              <ShieldCheck
+                className="w-4 h-4 text-emerald-600 shrink-0"
+                strokeWidth={1.75}
+              />
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {credits}
+              </span>
+              <span className="text-xs text-slate-500 tabular-nums text-right">
+                Poligrafía y Visitas
+              </span>
+            </div>
+          </div>
+
+          {/* KPI 4: Saldos de Publicación */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Saldos de Publicación
+              </span>
+              <Layers
+                className="w-4 h-4 text-[#005DA4] shrink-0"
+                strokeWidth={1.75}
+              />
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                {creditsJobPosts}
+              </span>
+              <span className="text-xs text-slate-500 tabular-nums text-right">
+                {totalBoosters > 0
+                  ? `${totalBoosters} potenciadores`
+                  : "Cupos vacantes"}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Cuerpo Principal en 2 Columnas Asimétricas */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Columna Izquierda (8/12): Estudios de Confiabilidad Recientes */}
+          <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 tracking-tight">
+                  Estudios de Confiabilidad Recientes
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Dictámenes de poligrafía, visitas domiciliarias y verificación
+                  de antecedentes.
+                </p>
+              </div>
+
               <div
-                key={study.id}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                role="tablist"
+                aria-label="Filtrar estudios por estado"
+                className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 overflow-x-auto max-w-full shrink-0"
               >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong className="text-slate-900 font-bold text-sm">
-                      {study.candidate_name}
-                    </strong>
-                    <span className="text-slate-500 font-mono text-xs tabular-nums">C.C. {study.national_id}</span>
-                    {study.is_external && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                        Externo
-                      </span>
-                    )}
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        study.status === "aprobado"
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                          : study.status === "rechazado_riesgo"
-                          ? "bg-rose-50 text-rose-800 border-rose-200"
-                          : "bg-amber-50 text-amber-800 border-amber-200"
+                {studyFilters.map((tab) => {
+                  const isActive = studyFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setStudyFilter(tab.key)}
+                      className={`px-2.5 py-1 rounded-md text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                        isActive
+                          ? "bg-white text-slate-900 font-semibold shadow-sm"
+                          : "text-slate-600 hover:text-slate-900 font-medium"
                       }`}
                     >
-                      {study.status === "aprobado"
-                        ? "Aprobado Sin Riesgo"
-                        : study.status === "rechazado_riesgo"
-                        ? "Riesgo Detectado"
-                        : study.status === "agendado"
-                        ? "Agendado"
-                        : "En Proceso"}
-                    </span>
-                  </div>
-                  <p className="text-slate-600 text-xs font-medium">{study.concept}</p>
-                  <div className="text-[11px] text-slate-500 tabular-nums">
-                    Servicio: {study.job_title} · Radicado el {study.date}
-                  </div>
-                </div>
-
-                <div>
-                  {study.report_url ? (
-                    <button
-                      type="button"
-                      onClick={() => openSecureDocument(study.report_url)}
-                      className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-8 px-3.5 font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all"
-                    >
-                      <FileCheck className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
-                      <span>Descargar Dictamen (PDF)</span>
+                      {tab.label}
                     </button>
-                  ) : (
-                    <span className="text-xs text-slate-500 italic">
-                      Informe en elaboración
-                    </span>
-                  )}
+                  );
+                })}
+              </div>
+            </div>
+
+            {isLoadingDashboard ? (
+              <div className="px-5 py-12 text-center space-y-2">
+                <div className="w-6 h-6 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-slate-500">
+                  Cargando estudios de confiabilidad...
+                </p>
+              </div>
+            ) : recentStudies.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto">
+                  <ShieldCheck
+                    className="w-5 h-5 text-slate-400"
+                    strokeWidth={1.75}
+                  />
+                </div>
+                <p className="text-sm font-semibold text-slate-900">
+                  Aún no has solicitado estudios de confiabilidad
+                </p>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Solicita validaciones de antecedentes, visitas domiciliarias o
+                  pruebas de poligrafía para tus candidatos o evaluados
+                  externos.
+                </p>
+                <div className="pt-1.5">
+                  <Link
+                    href="/empresa/estudios"
+                    className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold transition-colors"
+                  >
+                    <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                    <span>Solicitar primer estudio</span>
+                  </Link>
                 </div>
               </div>
-            ))
-          )}
+            ) : filteredStudies.length === 0 ? (
+              <div className="px-6 py-10 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-900">
+                  No hay estudios en esta categoría
+                </p>
+                <p className="text-xs text-slate-500">
+                  Prueba cambiando el filtro para ver las demás evaluaciones
+                  recientes.
+                </p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setStudyFilter("todos")}
+                    className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                  >
+                    Mostrar todos
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[600px] text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <th className="px-5 py-3">Evaluado</th>
+                      <th className="px-4 py-3">Modalidad</th>
+                      <th className="px-4 py-3">Fecha de Cita</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-5 py-3 text-right">Informe</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredStudies.map((study) => {
+                      const statusMeta = getStudyStatusMeta(study.status);
+                      return (
+                        <tr
+                          key={study.id}
+                          className="hover:bg-slate-50/70 transition-colors"
+                        >
+                          <td className="px-5 py-3.5 align-middle">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-slate-900">
+                                {study.candidate_name}
+                              </span>
+                              {study.is_external && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                  Externo
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-mono text-slate-500 tabular-nums mt-0.5">
+                              C.C. {study.national_id}
+                            </div>
+                          </td>
+                          <td
+                            className="px-4 py-3.5 align-middle text-slate-700 font-medium"
+                            title={study.modality_full}
+                          >
+                            {study.modality_short}
+                          </td>
+                          <td className="px-4 py-3.5 align-middle tabular-nums whitespace-nowrap">
+                            {study.scheduled_date ? (
+                              <div className="text-slate-800 font-medium">
+                                {study.scheduled_date}
+                              </div>
+                            ) : (
+                              <div className="text-slate-500">Por agendar</div>
+                            )}
+                            <div className="text-[11px] text-slate-400">
+                              Rad. {study.created_date}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 align-middle">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${statusMeta.badgeClass}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 align-middle text-right">
+                            {study.report_url ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSecureDocument(study.report_url!)
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                              >
+                                <FileText
+                                  className="w-3.5 h-3.5 text-[#005DA4]"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Ver Informe PDF</span>
+                              </button>
+                            ) : (
+                              <Link
+                                href="/empresa/estudios"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#005DA4] transition-colors whitespace-nowrap"
+                              >
+                                <span>Ver Avance</span>
+                                <ChevronRight
+                                  className="w-3.5 h-3.5"
+                                  strokeWidth={1.75}
+                                />
+                              </Link>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-500 tabular-nums">
+                Mostrando {filteredStudies.length} de {totalStudiesCount}{" "}
+                {totalStudiesCount === 1 ? "estudio" : "estudios"}
+              </span>
+              <Link
+                href="/empresa/estudios"
+                className="inline-flex items-center gap-1 font-semibold text-[#005DA4] hover:text-[#004882] transition-colors whitespace-nowrap"
+              >
+                <span>Ver historial completo</span>
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Link>
+            </div>
+          </section>
+
+          {/* Columna Derecha (4/12): Vacantes Recientes + Saldo del Plan */}
+          <div className="lg:col-span-4 flex flex-col gap-6">
+            {/* Tarjeta 1: Vacantes Recientes */}
+            <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-slate-900 tracking-tight">
+                  Vacantes Recientes
+                </h2>
+                <Link
+                  href="/empresa/vacantes"
+                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#005DA4] hover:text-[#004882] transition-colors whitespace-nowrap"
+                >
+                  <span>Ver todas</span>
+                  <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                </Link>
+              </div>
+
+              {isLoadingDashboard ? (
+                <div className="px-5 py-8 text-center space-y-2">
+                  <div className="w-5 h-5 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
+                  <p className="text-xs text-slate-500">Cargando vacantes...</p>
+                </div>
+              ) : vacancies.length === 0 ? (
+                <div className="px-5 py-8 text-center space-y-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto">
+                    <Briefcase
+                      className="w-4 h-4 text-slate-400"
+                      strokeWidth={1.75}
+                    />
+                  </div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Sin vacantes publicadas
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Publica tu primera oferta para recibir aspirantes
+                    verificados.
+                  </p>
+                  <div className="pt-1">
+                    <Link
+                      href="/empresa/vacantes/nueva"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#005DA4] hover:bg-blue-100/70 text-xs font-semibold transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <span>Publicar primera vacante</span>
+                    </Link>
+                  </div>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-200">
+                  {vacancies.map((vac) => {
+                    const isAdmin = vac.profile_segment === "administrativo";
+                    return (
+                      <div
+                        key={vac.id}
+                        className="px-5 py-3.5 hover:bg-slate-50/70 transition-colors space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-1">
+                            {vac.title}
+                          </p>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                              isAdmin
+                                ? "bg-slate-100 text-slate-700 border border-slate-200/80"
+                                : "bg-[#EFF6FF] text-[#005DA4] border border-blue-200/70"
+                            }`}
+                          >
+                            {isAdmin ? "Administrativo" : "Operativo"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 text-slate-500 min-w-0 tabular-nums">
+                            <MapPin
+                              className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                              strokeWidth={1.75}
+                            />
+                            <span className="truncate">{vac.city}</span>
+                            <span className="text-slate-300" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-medium text-slate-700 shrink-0">
+                              {vac.applicants_count}{" "}
+                              {vac.applicants_count === 1
+                                ? "postulado"
+                                : "postulados"}
+                            </span>
+                          </div>
+                          <Link
+                            href={`/empresa/vacantes/${vac.id}`}
+                            className="inline-flex items-center gap-1 font-semibold text-[#005DA4] hover:text-[#004882] transition-colors shrink-0 whitespace-nowrap"
+                          >
+                            <span>Abrir ATS</span>
+                            <ArrowRight
+                              className="w-3.5 h-3.5"
+                              strokeWidth={1.75}
+                            />
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Tarjeta 2: Saldo del Plan */}
+            <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4">
+              <div className="flex items-start justify-between gap-2 pb-3.5 border-b border-slate-200">
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-slate-900 tracking-tight">
+                    Saldo del Plan
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                    {formattedPlanExpiry}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                    isPlanExpired
+                      ? "bg-rose-50 text-rose-800 border border-rose-200/70"
+                      : "bg-emerald-50 text-emerald-800 border border-emerald-200/70"
+                  }`}
+                >
+                  {isPlanExpired ? "Vencido" : "Vigente"}
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {balanceRows.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <span className="flex items-center gap-2 text-slate-600 font-medium min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${item.accent}`}
+                          strokeWidth={1.75}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <span className="flex items-baseline gap-1 shrink-0 tabular-nums">
+                        <strong className="text-sm font-bold text-slate-900">
+                          {item.value}
+                        </strong>
+                        <span className="text-[11px] text-slate-500">disp.</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 space-y-2.5">
+                <a
+                  href={whatsappRechargeLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold transition-colors"
+                >
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Recargar por WhatsApp Corporativo</span>
+                </a>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenTransactions}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-[#005DA4] transition-colors cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>Últimos movimientos</span>
+                  </button>
+                  <Link
+                    href="/precios-empresas"
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#005DA4] hover:text-[#004882] transition-colors whitespace-nowrap"
+                  >
+                    <span>Ver planes</span>
+                    <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </Link>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
 
@@ -930,23 +1465,24 @@ export default function EmpresaDashboardPage() {
           onClick={() => setIsTransactionsOpen(false)}
         >
           <div
-            className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-sm p-5 sm:p-6 space-y-4"
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-lg p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
-                  <History className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+                <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                  <History className="w-4 h-4" strokeWidth={1.75} />
                 </div>
                 <div>
                   <h3
                     id="b2b-transactions-modal-title"
-                    className="text-sm font-bold text-slate-900 tracking-tight"
+                    className="text-sm font-semibold text-slate-900 tracking-tight"
                   >
                     Últimos movimientos de unidades B2B
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Historial reciente de consumos, recargas y asignaciones de plan (últimos 10).
+                    Historial reciente de consumos, recargas y asignaciones de
+                    plan (últimos 10).
                   </p>
                 </div>
               </div>
@@ -962,19 +1498,23 @@ export default function EmpresaDashboardPage() {
 
             {loadingTransactions ? (
               <div className="py-10 text-center space-y-2">
-                <div className="w-6 h-6 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
+                <div className="w-6 h-6 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
                 <p className="text-xs text-slate-500 font-medium">
                   Consultando movimientos recientes...
                 </p>
               </div>
             ) : transactions.length === 0 ? (
               <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 space-y-1.5 px-4">
-                <History className="w-7 h-7 text-slate-300 mx-auto" strokeWidth={1.75} />
+                <History
+                  className="w-7 h-7 text-slate-300 mx-auto"
+                  strokeWidth={1.75}
+                />
                 <p className="text-xs font-semibold text-slate-700">
                   Aún no hay movimientos registrados
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Cuando publiques vacantes o recargues unidades B2B, los movimientos aparecerán aquí.
+                  Cuando publiques vacantes o recargues unidades B2B, los
+                  movimientos aparecerán aquí.
                 </p>
               </div>
             ) : (
@@ -982,11 +1522,20 @@ export default function EmpresaDashboardPage() {
                 {transactions.map((tx) => {
                   const deltaBadges = [
                     { label: "Vacantes", delta: Number(tx.delta_job_posts || 0) },
-                    { label: "Estudios", delta: Number(tx.delta_security_studies || 0) },
-                    { label: "Destacada", delta: Number(tx.delta_featured || 0) },
+                    {
+                      label: "Estudios",
+                      delta: Number(tx.delta_security_studies || 0),
+                    },
+                    {
+                      label: "Destacada",
+                      delta: Number(tx.delta_featured || 0),
+                    },
                     { label: "Urgente", delta: Number(tx.delta_urgent || 0) },
                     { label: "Flash", delta: Number(tx.delta_flash || 0) },
-                    { label: "Confidencial", delta: Number(tx.delta_confidential || 0) },
+                    {
+                      label: "Confidencial",
+                      delta: Number(tx.delta_confidential || 0),
+                    },
                   ].filter((d) => d.delta !== 0);
 
                   return (
@@ -1022,12 +1571,14 @@ export default function EmpresaDashboardPage() {
                               key={item.label}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold font-mono tabular-nums border ${
                                 item.delta > 0
-                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                  ? "bg-emerald-50 text-emerald-800 border-emerald-200/70"
                                   : "bg-white text-slate-700 border-slate-200"
                               }`}
                             >
                               <span>{item.label}:</span>
-                              <span>{item.delta > 0 ? `+${item.delta}` : item.delta}</span>
+                              <span>
+                                {item.delta > 0 ? `+${item.delta}` : item.delta}
+                              </span>
                             </span>
                           ))}
                         </div>
@@ -1038,7 +1589,7 @@ export default function EmpresaDashboardPage() {
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-100 flex justify-end">
+            <div className="pt-2 border-t border-slate-200 flex justify-end">
               <button
                 type="button"
                 onClick={() => setIsTransactionsOpen(false)}
