@@ -5,9 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
 import {
   LayoutDashboard,
+  PlusCircle,
   Briefcase,
+  UserCheck,
   ShieldCheck,
-  Radar,
   CreditCard,
   BadgeCheck,
   MessageCircle,
@@ -61,6 +62,7 @@ export default function EmpresaLayout({
   const [planExpiresAt, setPlanExpiresAt] = useState<string | null>(null);
   const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
   const [isVerifiedCompany, setIsVerifiedCompany] = useState(false);
+  const [activeVacanciesCount, setActiveVacanciesCount] = useState<number | null>(null);
 
   const syncCompanyBalances = useCallback(async (isMountedCheck: () => boolean) => {
     try {
@@ -73,7 +75,7 @@ export default function EmpresaLayout({
       const { data: comp } = await supabase
         .from("companies")
         .select(
-          "company_name, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
+          "id, company_name, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
         )
         .eq("owner_id", user.id)
         .maybeSingle();
@@ -92,6 +94,30 @@ export default function EmpresaLayout({
             "fv_company_credits",
             String(comp.credits_security_studies ?? 0)
           );
+        }
+
+        if (comp.id) {
+          const { count: activeCount, error: countErr } = await supabase
+            .from("job_posts")
+            .select("id", { count: "exact", head: true })
+            .eq("company_id", comp.id)
+            .eq("is_active", true)
+            .is("closed_at", null);
+
+          if (!isMountedCheck()) return;
+
+          if (!countErr && typeof activeCount === "number") {
+            setActiveVacanciesCount(activeCount);
+          } else {
+            const { count: fallbackCount } = await supabase
+              .from("job_posts")
+              .select("id", { count: "exact", head: true })
+              .eq("company_id", comp.id)
+              .eq("is_active", true);
+            if (isMountedCheck() && typeof fallbackCount === "number") {
+              setActiveVacanciesCount(fallbackCount);
+            }
+          }
         }
       }
     } catch {}
@@ -185,7 +211,7 @@ export default function EmpresaLayout({
         let { data: comp } = await supabase
           .from("companies")
           .select(
-            "company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
+            "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
           )
           .eq("owner_id", user.id)
           .maybeSingle();
@@ -216,7 +242,7 @@ export default function EmpresaLayout({
               credits_security_studies: 0,
             })
             .select(
-              "company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
+              "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
             )
             .maybeSingle();
 
@@ -256,6 +282,30 @@ export default function EmpresaLayout({
               "fv_company_verified",
               String(Boolean(comp.is_verified_company))
             );
+          }
+
+          if (comp.id) {
+            const { count: activeCount, error: countErr } = await supabase
+              .from("job_posts")
+              .select("id", { count: "exact", head: true })
+              .eq("company_id", comp.id)
+              .eq("is_active", true)
+              .is("closed_at", null);
+
+            if (isMounted) {
+              if (!countErr && typeof activeCount === "number") {
+                setActiveVacanciesCount(activeCount);
+              } else {
+                const { count: fallbackCount } = await supabase
+                  .from("job_posts")
+                  .select("id", { count: "exact", head: true })
+                  .eq("company_id", comp.id)
+                  .eq("is_active", true);
+                if (isMounted && typeof fallbackCount === "number") {
+                  setActiveVacanciesCount(fallbackCount);
+                }
+              }
+            }
           }
           return;
         }
@@ -309,12 +359,28 @@ export default function EmpresaLayout({
     packageType: "Recarga de Paquete B2B (Vacantes, Potenciadores y Estudios)",
   });
 
-  const navItems = [
+  const navItems: Array<{
+    label: string;
+    href: string;
+    icon: typeof LayoutDashboard;
+    isActive: boolean;
+    isQuickAction?: boolean;
+    badgeCount?: number | null;
+  }> = [
     {
-      label: "Resumen",
+      label: "Panel ATS",
       href: "/empresa/dashboard",
       icon: LayoutDashboard,
       isActive: pathname === "/empresa/dashboard",
+    },
+    {
+      label: "Publicar Vacante",
+      href: "/empresa/vacantes/nueva",
+      icon: PlusCircle,
+      isActive:
+        pathname === "/empresa/vacantes/nueva" ||
+        Boolean(pathname?.startsWith("/empresa/vacantes/nueva/")),
+      isQuickAction: true,
     },
     {
       label: "Mis Vacantes",
@@ -322,10 +388,20 @@ export default function EmpresaLayout({
       icon: Briefcase,
       isActive:
         pathname === "/empresa/vacantes" ||
-        Boolean(pathname?.startsWith("/empresa/vacantes/")),
+        (Boolean(pathname?.startsWith("/empresa/vacantes/")) &&
+          !pathname?.startsWith("/empresa/vacantes/nueva")),
+      badgeCount: activeVacanciesCount,
     },
     {
-      label: "Estudios y Poligrafía",
+      label: "Personal Verificado",
+      href: "/empresa/relevos",
+      icon: UserCheck,
+      isActive:
+        pathname === "/empresa/relevos" ||
+        Boolean(pathname?.startsWith("/empresa/relevos/")),
+    },
+    {
+      label: "Poligrafía & Visitas",
       href: "/empresa/estudios",
       icon: ShieldCheck,
       isActive:
@@ -333,18 +409,12 @@ export default function EmpresaLayout({
         Boolean(pathname?.startsWith("/empresa/estudios/")),
     },
     {
-      label: "Radar de Relevos",
-      href: "/empresa/relevos",
-      icon: Radar,
-      isActive:
-        pathname === "/empresa/relevos" ||
-        Boolean(pathname?.startsWith("/empresa/relevos/")),
-    },
-    {
-      label: "Planes y Créditos",
+      label: "Tarifas B2B",
       href: "/precios-empresas",
       icon: CreditCard,
-      isActive: pathname === "/precios-empresas",
+      isActive:
+        pathname === "/precios-empresas" ||
+        Boolean(pathname?.startsWith("/precios-empresas/")),
     },
   ];
 
@@ -440,34 +510,54 @@ export default function EmpresaLayout({
           aria-label="Navegación empresarial"
           className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-white border-r border-slate-200 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto"
         >
-          <div className="p-3 flex flex-col gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 pt-2 pb-1.5">
+          <div className="p-3 flex flex-col gap-1 shrink-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 pt-1.5 pb-1.5">
               Gestión Empresarial
             </p>
 
             <nav className="flex flex-col gap-1" aria-label="Gestión Empresarial">
               {navItems.map((item) => {
                 const Icon = item.icon;
+                const linkClass = item.isQuickAction
+                  ? item.isActive
+                    ? "bg-[#005DA4] text-white font-semibold border border-[#005DA4] shadow-sm"
+                    : "bg-[#EFF6FF]/70 text-[#005DA4] hover:bg-[#EFF6FF] font-semibold border border-[#005DA4]/20"
+                  : item.isActive
+                  ? "bg-[#EFF6FF] text-[#005DA4] font-semibold"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium";
+
+                const iconClass = item.isQuickAction
+                  ? item.isActive
+                    ? "text-white"
+                    : "text-[#005DA4]"
+                  : item.isActive
+                  ? "text-[#005DA4]"
+                  : "text-slate-400 group-hover:text-slate-600";
+
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     aria-current={item.isActive ? "page" : undefined}
-                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors ${
-                      item.isActive
-                        ? "bg-[#EFF6FF] text-[#005DA4] font-semibold"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
-                    }`}
+                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors ${linkClass}`}
                   >
                     <Icon
-                      className={`w-4 h-4 shrink-0 transition-colors ${
-                        item.isActive
-                          ? "text-[#005DA4]"
-                          : "text-slate-400 group-hover:text-slate-600"
-                      }`}
+                      className={`w-4 h-4 shrink-0 transition-colors ${iconClass}`}
                       strokeWidth={1.75}
                     />
                     <span className="truncate">{item.label}</span>
+                    {typeof item.badgeCount === "number" && (
+                      <span
+                        className={`ml-auto inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums shrink-0 ${
+                          item.isActive
+                            ? "bg-[#005DA4] text-white"
+                            : "bg-slate-100 text-slate-600 group-hover:bg-slate-200/80"
+                        }`}
+                        title={`${item.badgeCount} vacantes activas`}
+                      >
+                        {item.badgeCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -475,7 +565,7 @@ export default function EmpresaLayout({
           </div>
 
           {/* Pie Fijo del Sidebar: Identidad, Saldos y Recarga */}
-          <div className="border-t border-slate-200 p-4 flex flex-col gap-3">
+          <div className="border-t border-slate-200 p-4 flex flex-col gap-3 shrink-0">
             <div className="space-y-1">
               <p
                 className="text-xs font-semibold text-slate-900 truncate"
@@ -537,10 +627,10 @@ export default function EmpresaLayout({
               href={whatsappRechargeLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-[#005DA4] hover:text-[#005DA4] text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white w-full rounded-lg px-3 py-2 text-sm font-semibold transition-colors whitespace-nowrap"
             >
               <MessageCircle
-                className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
+                className="w-4 h-4 text-white shrink-0"
                 strokeWidth={1.75}
               />
               <span>Recargar Paquete</span>

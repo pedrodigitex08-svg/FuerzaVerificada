@@ -114,7 +114,7 @@ export function PwaInstaller() {
     <div
       className={`${
         cookieBannerOpen ? "hidden md:flex" : "flex"
-      } fixed bottom-20 md:bottom-5 left-4 md:left-5 z-40 items-center bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full pl-4 pr-2.5 py-2 shadow-lg border border-white/15 text-xs font-semibold gap-2 transition-all`}
+      } fixed bottom-20 md:bottom-5 left-4 md:left-5 lg:left-auto lg:right-5 z-40 items-center bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full pl-4 pr-2.5 py-2 shadow-lg border border-white/15 text-xs font-semibold gap-2 transition-all`}
     >
       <button
         type="button"
