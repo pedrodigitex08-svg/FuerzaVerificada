@@ -8,6 +8,8 @@ export type Json =
 
 export type UserRole = "candidate" | "company" | "admin";
 
+export type ProfileSegment = "operativo" | "administrativo";
+
 export type ApplicationStatus =
   | "postulado"
   | "preseleccionado"
@@ -105,6 +107,7 @@ export interface Profile {
   full_name: string;
   phone_whatsapp: string;
   email: string;
+  habeas_data_accepted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -117,6 +120,7 @@ export interface CandidateProfile {
   address: string | null;
   birth_date: string | null;
   primary_role: SecurityRoleType;
+  profile_segment?: ProfileSegment | null;
   years_experience: number;
   has_military_booklet: boolean;
   has_own_motorcycle: boolean;
@@ -198,6 +202,7 @@ export interface JobPost {
   title: string;
   title_complement?: string | null;
   role_required: SecurityRoleType;
+  profile_segment?: ProfileSegment | null;
   department?: string | null;
   city: string;
   zone_neighborhood: string | null;
@@ -243,7 +248,8 @@ export interface Application {
   id: string;
   job_id: string;
   candidate_id: string;
-  match_score: number;
+  match_score: number | null;
+  is_read?: boolean | null;
   status: ApplicationStatus;
   recruiter_notes: string | null;
   created_at: string;

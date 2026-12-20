@@ -43,10 +43,12 @@ import {
   ArrowRight,
 } from "lucide-react";
 import {
+  ProfileSegment,
   SecurityRoleType,
   RequiredLanguageItem,
   ScreeningQuestionItem,
 } from "@/types/database";
+import { inferProfileSegment } from "@/lib/utils/roleNormalizer";
 import {
   OFFICIAL_SECURITY_PROFILES,
   normalizeSecurityRole,
@@ -262,8 +264,10 @@ export default function NuevaVacantePage() {
   const [leakWarningAcknowledged, setLeakWarningAcknowledged] = useState(false);
 
   // =========================================================================
-  // BLOQUE 1: VISIBILIDAD Y PRIVACIDAD DE LA OFERTA
+  // BLOQUE 1: SEGMENTO, VISIBILIDAD Y PRIVACIDAD DE LA OFERTA
   // =========================================================================
+  const [profileSegment, setProfileSegment] =
+    useState<ProfileSegment>("operativo");
   const [isFeatured, setIsFeatured] = useState(false);
   const [isUrgent, setIsUrgent] = useState(false);
   const [isFlash, setIsFlash] = useState(false);
@@ -447,9 +451,49 @@ export default function NuevaVacantePage() {
     setCity(nextCities[0] || "");
   };
 
+  // Cambio de segmento Operativo vs Administrativo con ajuste automático de requisitos
+  const handleSelectProfileSegment = (nextSegment: ProfileSegment) => {
+    setProfileSegment(nextSegment);
+    if (nextSegment === "administrativo") {
+      setRequiresCourse(false);
+      setRequiresMilitaryBooklet(false);
+      if (inferProfileSegment(roleRequired) === "operativo") {
+        setRoleRequired("Personal administrativo");
+      }
+      setRequiredSkills((prev) =>
+        prev.filter((skill) => skill !== "Curso SIMETRIC vigente")
+      );
+    } else {
+      setRequiresCourse(true);
+      setRequiresMilitaryBooklet(true);
+      if (inferProfileSegment(roleRequired) === "administrativo") {
+        setRoleRequired("Guarda de seguridad");
+      }
+    }
+  };
+
+  // Selección de cargo/perfil oficial con detección automática de segmento administrativo
+  const handleSelectRole = (nextRole: SecurityRoleType) => {
+    setRoleRequired(nextRole);
+    const inferredSegment = inferProfileSegment(nextRole);
+    if (inferredSegment === "administrativo") {
+      setProfileSegment("administrativo");
+      setRequiresCourse(false);
+      setRequiresMilitaryBooklet(false);
+      setRequiredSkills((prev) =>
+        prev.filter((skill) => skill !== "Curso SIMETRIC vigente")
+      );
+    } else if (profileSegment === "administrativo") {
+      setProfileSegment("operativo");
+      setRequiresCourse(true);
+      setRequiresMilitaryBooklet(true);
+    }
+  };
+
   // Aplicar plantilla rápida en 1 clic
   const handleApplyTemplate = (tmpl: (typeof QUICK_TEMPLATES)[0]) => {
     setActiveTemplateName(tmpl.name);
+    setProfileSegment("operativo");
     setRoleRequired(tmpl.role);
     setTitle(tmpl.title);
     setTitleComplement(tmpl.titleComplement);
@@ -727,6 +771,7 @@ export default function NuevaVacantePage() {
         company_id: resolvedCompanyId,
         title: resolvedTitle,
         role_required: normalizedRoleRequired,
+        profile_segment: profileSegment,
         city,
         zone_neighborhood: postalCodeZone.trim() || "Zona Principal",
         shift: normalizedShift,
@@ -1110,6 +1155,104 @@ export default function NuevaVacantePage() {
                   </strong>
                 </span>
               </div>
+            </div>
+
+            {/* Selector segmentado de Tipo de Vacante (Operativo vs Administrativo) */}
+            <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <span className="text-xs font-bold text-slate-900">
+                  Tipo de Vacante *
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Adapta los requisitos operativos y el algoritmo de compatibilidad
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectProfileSegment("operativo")}
+                  aria-pressed={profileSegment === "operativo"}
+                  className={`p-3.5 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
+                    profileSegment === "operativo"
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                      : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                      profileSegment === "operativo"
+                        ? "bg-white/15 text-white"
+                        : "bg-[#EAF3FA] text-[#005DA4] border border-[#D5E6F5]"
+                    }`}
+                  >
+                    <Shield className="w-4 h-4" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold block">
+                      Personal Operativo
+                    </span>
+                    <span
+                      className={`text-[11px] leading-snug block mt-0.5 ${
+                        profileSegment === "operativo"
+                          ? "text-slate-200"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      Guardas, escoltas, supervisores, operadores de medios, caninos
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectProfileSegment("administrativo")}
+                  aria-pressed={profileSegment === "administrativo"}
+                  className={`p-3.5 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
+                    profileSegment === "administrativo"
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
+                      : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/30"
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                      profileSegment === "administrativo"
+                        ? "bg-white/15 text-white"
+                        : "bg-[#EAF3FA] text-[#005DA4] border border-[#D5E6F5]"
+                    }`}
+                  >
+                    <Briefcase className="w-4 h-4" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold block">
+                      Personal Administrativo
+                    </span>
+                    <span
+                      className={`text-[11px] leading-snug block mt-0.5 ${
+                        profileSegment === "administrativo"
+                          ? "text-slate-200"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      Talento humano, facturación, comercial, coordinación, gerencia, analistas
+                    </span>
+                  </div>
+                </button>
+              </div>
+
+              {profileSegment === "administrativo" && (
+                <div className="p-3 rounded-lg bg-[#EAF3FA] border border-[#D5E6F5] text-[11px] text-[#0B3B70] flex items-start gap-2">
+                  <CheckCircle2
+                    className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5"
+                    strokeWidth={1.75}
+                  />
+                  <span>
+                    Modo administrativo activo: desmarcamos automáticamente el requisito de{" "}
+                    <strong>Curso Vigente SuperVigilancia</strong> y{" "}
+                    <strong>Libreta Militar</strong> para no filtrar injustamente perfiles de oficina (puedes activarlos manualmente en el Bloque 3 si excepcionalmente aplican).
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Tarjetas interactivas de visibilidad con candados reales */}
@@ -1593,7 +1736,7 @@ export default function NuevaVacantePage() {
                   <button
                     key={prof.id}
                     type="button"
-                    onClick={() => setRoleRequired(prof.label)}
+                    onClick={() => handleSelectRole(prof.label)}
                     className={`p-2.5 rounded-xl text-xs font-semibold border text-left transition-all cursor-pointer ${
                       normalizeSecurityRole(roleRequired) === prof.label
                         ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
@@ -2662,6 +2805,11 @@ export default function NuevaVacantePage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] font-semibold border border-[#D5E6F5]">
+                  {profileSegment === "administrativo"
+                    ? "Personal Administrativo"
+                    : "Personal Operativo"}
+                </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
                   {workModality}
                 </span>

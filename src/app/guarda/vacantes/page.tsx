@@ -11,6 +11,7 @@ import {
   DollarSign,
   CheckCircle2,
   AlertTriangle,
+  AlertCircle,
   Zap,
   Bike,
   Search,
@@ -41,6 +42,7 @@ import { calculateMatchScore } from "@/lib/utils/matchCalculator";
 import {
   normalizeSecurityRole,
   formatSecurityRoleLabel,
+  inferProfileSegment,
 } from "@/lib/utils/roleNormalizer";
 import {
   formatShiftLabel,
@@ -51,6 +53,7 @@ import {
 import {
   JobPost,
   CourseSemaphore,
+  ProfileSegment,
   ScreeningQuestionItem,
 } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
@@ -59,7 +62,28 @@ import { useAuth } from "@/lib/supabase/useAuth";
 export type JobPostWithCompany = JobPost & {
   company_name: string;
   is_verified_company: boolean;
+  companies?: {
+    company_name?: string | null;
+    is_verified_company?: boolean | null;
+  } | null;
 };
+
+function resolveJobSegment(job: JobPostWithCompany): ProfileSegment {
+  if (
+    job.profile_segment === "operativo" ||
+    job.profile_segment === "administrativo"
+  ) {
+    return job.profile_segment;
+  }
+  return inferProfileSegment(job.role_required);
+}
+
+function jobRequiresSecurityCourse(job: JobPostWithCompany): boolean {
+  if (resolveJobSegment(job) === "administrativo") {
+    return false;
+  }
+  return job.requires_active_course === true;
+}
 
 const INITIAL_JOBS: JobPostWithCompany[] = [];
 
@@ -134,6 +158,7 @@ function VacantesContent() {
   const [locationFilter, setLocationFilter] = useState("");
 
   // Dropdown filter states (Computrabajo style)
+  const [segmentFilter, setSegmentFilter] = useState<"todos" | ProfileSegment>("todos");
   const [sortBy, setSortBy] = useState<"recientes" | "salario">("recientes");
   const [dateFilter, setDateFilter] = useState<string>("todas");
   const [categoryFilter, setCategoryFilter] = useState<string>("todas");
@@ -190,6 +215,11 @@ function VacantesContent() {
       "";
     if (catParam.trim()) {
       setCategoryFilter(normalizeSecurityRole(catParam));
+    }
+
+    const segParam = (searchParams.get("segmento") || "").toLowerCase().trim();
+    if (segParam === "operativo" || segParam === "administrativo") {
+      setSegmentFilter(segParam);
     }
 
     const applyParam = searchParams.get("apply");
@@ -268,24 +298,39 @@ function VacantesContent() {
                 compData.forEach((c: any) => {
                   companyMap[c.id] = {
                     company_name: c.company_name,
-                    is_verified_company: c.is_verified_company ?? true,
+                    is_verified_company: c.is_verified_company === true,
                   };
                 });
               }
             } catch {}
           }
 
-          const mapped: JobPostWithCompany[] = data.map((j: any) => ({
-            ...j,
-            company_name:
+          const mapped: JobPostWithCompany[] = data.map((j: any) => {
+            const resolvedVerified =
+              j.companies?.is_verified_company === true ||
+              companyMap[j.company_id]?.is_verified_company === true;
+            const resolvedCompanyName =
               j.companies?.company_name ||
               companyMap[j.company_id]?.company_name ||
-              "Empresa de Seguridad",
-            is_verified_company:
-              j.companies?.is_verified_company ??
-              companyMap[j.company_id]?.is_verified_company ??
-              true,
-          }));
+              "Empresa de Seguridad";
+
+            return {
+              ...j,
+              profile_segment:
+                j.profile_segment === "operativo" ||
+                j.profile_segment === "administrativo"
+                  ? j.profile_segment
+                  : inferProfileSegment(j.role_required),
+              is_flash: j.is_flash === true,
+              requires_active_course: j.requires_active_course === true,
+              company_name: resolvedCompanyName,
+              is_verified_company: resolvedVerified,
+              companies: {
+                company_name: resolvedCompanyName,
+                is_verified_company: resolvedVerified,
+              },
+            };
+          });
 
           setJobs(mapped);
           if (mapped.length > 0) {
@@ -304,13 +349,47 @@ function VacantesContent() {
   }, [supabase]);
 
   // Candidate Profile State - Populated from Supabase
-  const [candidateProfile, setCandidateProfile] = useState({
+  const [candidateProfile, setCandidateProfile] = useState<{
+    city: string;
+    department: string;
+    primary_role: string;
+    profile_segment: ProfileSegment | null;
+    selected_roles: string[];
+    years_experience: number;
+    work_experiences: Array<Record<string, any>>;
+    education_level: string;
+    has_simetric_course: boolean;
+    security_courses: unknown[];
+    has_military_booklet: boolean;
+    has_own_motorcycle: boolean;
+    has_own_vehicle: boolean;
+    vehicle_type: string;
+    motorcycle_cc: number;
+    has_driving_license: boolean;
+    driver_license_class: string;
+    license_category: string;
+    available_immediately: boolean;
+    course_semaphore: CourseSemaphore;
+    daysRemaining: number;
+  }>({
     city: "",
+    department: "",
     primary_role: "",
+    profile_segment: null,
+    selected_roles: [],
     years_experience: 0,
+    work_experiences: [],
+    education_level: "",
+    has_simetric_course: false,
+    security_courses: [],
     has_military_booklet: false,
     has_own_motorcycle: false,
+    has_own_vehicle: false,
+    vehicle_type: "",
     motorcycle_cc: 0,
+    has_driving_license: false,
+    driver_license_class: "",
+    license_category: "",
     available_immediately: false,
     course_semaphore: "SIN_CURSO" as CourseSemaphore,
     daysRemaining: 0,
@@ -406,16 +485,56 @@ function VacantesContent() {
           setCandidateProfile((prev) => ({
             ...prev,
             city: candProf?.city || prev.city,
+            department: cpAny?.department || prev.department,
             primary_role: candProf?.primary_role || prev.primary_role,
+            profile_segment:
+              cpAny?.profile_segment === "operativo" ||
+              cpAny?.profile_segment === "administrativo"
+                ? cpAny.profile_segment
+                : prev.profile_segment,
+            selected_roles: Array.isArray(cpAny?.selected_roles)
+              ? cpAny.selected_roles
+              : prev.selected_roles,
             years_experience:
               candProf?.years_experience !== undefined
                 ? candProf.years_experience
                 : prev.years_experience,
+            work_experiences: Array.isArray(cpAny?.work_experiences)
+              ? cpAny.work_experiences
+              : Array.isArray(candProf?.work_experience_json)
+              ? (candProf.work_experience_json as Array<Record<string, any>>)
+              : prev.work_experiences,
+            education_level: cpAny?.education_level || prev.education_level,
+            has_simetric_course: Boolean(
+              cpAny?.has_simetric_course ||
+                (Array.isArray(cpAny?.security_courses) &&
+                  cpAny.security_courses.length > 0) ||
+                semaphore === "VIGENTE" ||
+                semaphore === "PROXIMO_A_VENCER"
+            ),
+            security_courses: Array.isArray(cpAny?.security_courses)
+              ? cpAny.security_courses
+              : prev.security_courses,
             has_military_booklet:
               candProf?.has_military_booklet ?? prev.has_military_booklet,
             has_own_motorcycle:
               candProf?.has_own_motorcycle ?? prev.has_own_motorcycle,
+            has_own_vehicle: Boolean(
+              cpAny?.has_own_vehicle || candProf?.has_own_motorcycle
+            ),
+            vehicle_type: cpAny?.vehicle_type || prev.vehicle_type,
             motorcycle_cc: candProf?.motorcycle_cc || prev.motorcycle_cc,
+            has_driving_license: Boolean(
+              candProf?.has_driving_license ||
+                cpAny?.driver_license_class ||
+                candProf?.license_category
+            ),
+            driver_license_class:
+              cpAny?.driver_license_class ||
+              candProf?.license_category ||
+              prev.driver_license_class,
+            license_category:
+              candProf?.license_category || prev.license_category,
             available_immediately:
               candProf?.available_immediately ?? prev.available_immediately,
             course_semaphore: course ? semaphore : prev.course_semaphore,
@@ -652,6 +771,7 @@ function VacantesContent() {
   };
 
   const handleApply = async (job: JobPostWithCompany) => {
+    if (isSubmittingApplication) return;
     if (!isAuthenticated) {
       router.push(`/login?redirect=${encodeURIComponent("/vacantes")}`);
       return;
@@ -865,7 +985,13 @@ function VacantesContent() {
         }
       }
 
+      let matchesSegment = true;
+      if (segmentFilter !== "todos") {
+        matchesSegment = resolveJobSegment(j) === segmentFilter;
+      }
+
       return (
+        matchesSegment &&
         matchesSearch &&
         matchesLocation &&
         matchesCategory &&
@@ -880,8 +1006,17 @@ function VacantesContent() {
       if (sortBy === "salario") {
         return (b.salary_monthly || 0) - (a.salary_monthly || 0);
       }
-      // Priorizar ofertas destacadas arriba en el ordenamiento por defecto
-      const featuredDiff = (b.is_featured ? 1 : 0) - (a.is_featured ? 1 : 0);
+      // Ranking real de potenciadores pagos activos: Flash > Urgente > Destacada > Fecha
+      const flashDiff = (b.is_flash === true ? 1 : 0) - (a.is_flash === true ? 1 : 0);
+      if (flashDiff !== 0) return flashDiff;
+
+      const urgentDiff =
+        (b.is_urgent === true || b.is_urgent_relief === true ? 1 : 0) -
+        (a.is_urgent === true || a.is_urgent_relief === true ? 1 : 0);
+      if (urgentDiff !== 0) return urgentDiff;
+
+      const featuredDiff =
+        (b.is_featured === true ? 1 : 0) - (a.is_featured === true ? 1 : 0);
       if (featuredDiff !== 0) return featuredDiff;
 
       const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
@@ -898,6 +1033,7 @@ function VacantesContent() {
   const isSelectedSaved = selectedJob ? !!savedJobIds[selectedJob.id] : false;
 
   const hasActiveFilters = Boolean(
+    segmentFilter !== "todos" ||
     searchTerm ||
     locationFilter ||
     categoryFilter !== "todas" ||
@@ -910,6 +1046,7 @@ function VacantesContent() {
   );
 
   const activeSecondaryFiltersCount = [
+    segmentFilter !== "todos",
     sortBy !== "recientes",
     dateFilter !== "todas",
     categoryFilter !== "todas",
@@ -921,6 +1058,7 @@ function VacantesContent() {
   ].filter(Boolean).length;
 
   const resetAllFilters = () => {
+    setSegmentFilter("todos");
     setSearchTerm("");
     setLocationFilter("");
     setCategoryFilter("todas");
@@ -1044,6 +1182,34 @@ function VacantesContent() {
           </div>
 
           <div className="hidden md:flex items-center gap-2 flex-wrap pb-0.5">
+            {/* 0. Filtro rápido de Segmento (Todos / Operativo / Administrativo) */}
+            <div
+              className="inline-flex items-center bg-white border border-slate-200/90 rounded-full p-0.5 shadow-sm shrink-0"
+              role="group"
+              aria-label="Filtrar por segmento de perfil"
+            >
+              {(
+                [
+                  { id: "todos", label: "Todos" },
+                  { id: "operativo", label: "Operativo" },
+                  { id: "administrativo", label: "Administrativo" },
+                ] as const
+              ).map((seg) => (
+                <button
+                  key={seg.id}
+                  type="button"
+                  onClick={() => setSegmentFilter(seg.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                    segmentFilter === seg.id
+                      ? "bg-[#0B3B70] text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {seg.label}
+                </button>
+              ))}
+            </div>
+
             {/* 1. Filtro Ordenar */}
             <div className="relative filter-dropdown-container shrink-0">
               <button
@@ -1568,6 +1734,11 @@ function VacantesContent() {
                 const relativeDate = formatRelativeDate(job.created_at);
                 const displayCompany = getDisplayCompanyName(job);
                 const isUrgentJob = job.is_urgent === true || job.is_urgent_relief === true;
+                const isFlashJob = job.is_flash === true;
+                const isVerifiedJob =
+                  job.companies?.is_verified_company === true ||
+                  job.is_verified_company === true;
+                const isAdminJob = resolveJobSegment(job) === "administrativo";
 
                 return (
                   <div
@@ -1579,6 +1750,8 @@ function VacantesContent() {
                     className={`bg-white rounded-2xl p-5 relative cursor-pointer transition-all ${
                       isSelected
                         ? "border-[1.5px] border-[#005DA4] shadow-sm ring-1 ring-[#005DA4]/20"
+                        : isFlashJob
+                        ? "border border-[#005DA4]/50 hover:border-[#005DA4] shadow-sm"
                         : job.is_featured
                         ? "border border-amber-300/90 hover:border-amber-400 shadow-sm"
                         : "border border-slate-200 hover:border-slate-300 shadow-sm"
@@ -1597,19 +1770,31 @@ function VacantesContent() {
                       <MoreVertical className="w-4 h-4" />
                     </button>
 
-                    {/* Insignias de visibilidad: Destacada / Urgente */}
-                    {(job.is_featured || isUrgentJob) && (
+                    {/* Insignias de visibilidad: Flash / Urgente / Destacada / Perfil Administrativo */}
+                    {(isFlashJob || job.is_featured || isUrgentJob || isAdminJob) && (
                       <div className="flex flex-wrap items-center gap-1.5 mb-2 pr-6">
+                        {isFlashJob && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#EAF3FA] text-[#005DA4] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
+                            <Zap className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                            <span>Publicación Flash</span>
+                          </span>
+                        )}
+                        {isUrgentJob && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
+                            <AlertCircle className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                            <span>Urgente</span>
+                          </span>
+                        )}
                         {job.is_featured && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                             <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
                             <span>Destacada</span>
                           </span>
                         )}
-                        {isUrgentJob && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                            <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
-                            <span>Urgente</span>
+                        {isAdminJob && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                            <Briefcase className="w-3 h-3 text-slate-500 shrink-0" strokeWidth={1.75} />
+                            <span>Perfil Administrativo</span>
                           </span>
                         )}
                       </div>
@@ -1625,12 +1810,17 @@ function VacantesContent() {
                       </p>
                     )}
 
-                    {/* Fila Empresa + Check azul de verificación */}
+                    {/* Fila Empresa + Sello real de verificación */}
                     <div className="flex items-center gap-1.5 text-xs text-slate-600 font-medium mt-1.5 flex-wrap">
-                      {!job.hide_company_name && (
+                      {isVerifiedJob && !job.hide_company_name && (
                         <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
                       )}
                       <span className="text-[#005DA4] font-semibold">{displayCompany}</span>
+                      {isVerifiedJob && !job.hide_company_name && (
+                        <span className="text-[10px] font-semibold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2 py-0.5 rounded-full">
+                          Empresa verificada
+                        </span>
+                      )}
                     </div>
 
                     {/* Ciudad / Departamento */}
@@ -1687,18 +1877,34 @@ function VacantesContent() {
                 {/* CABECERA DEL DETALLE ESTILO COMPUTRABAJO */}
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
-                    {(selectedJob.is_featured || selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
+                    {(selectedJob.is_flash ||
+                      selectedJob.is_featured ||
+                      selectedJob.is_urgent ||
+                      selectedJob.is_urgent_relief ||
+                      resolveJobSegment(selectedJob) === "administrativo") && (
                       <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                        {selectedJob.is_flash && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-[#EAF3FA] text-[#005DA4] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
+                            <Zap className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                            <span>Publicación Flash</span>
+                          </span>
+                        )}
+                        {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
+                            <AlertCircle className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                            <span>Urgente</span>
+                          </span>
+                        )}
                         {selectedJob.is_featured && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                             <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
                             <span>Destacada</span>
                           </span>
                         )}
-                        {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                            <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
-                            <span>Urgente</span>
+                        {resolveJobSegment(selectedJob) === "administrativo" && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                            <Briefcase className="w-3.5 h-3.5 text-slate-500 shrink-0" strokeWidth={1.75} />
+                            <span>Perfil Administrativo</span>
                           </span>
                         )}
                       </div>
@@ -1729,19 +1935,25 @@ function VacantesContent() {
                       </span>
                     </div>
 
-                    {/* Sello azul de verificación */}
+                    {/* Sello real de verificación + vacantes */}
                     <div className="pt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#005DA4] bg-[#EAF3FA] px-3 py-1 rounded-full border border-[#D5E6F5]">
-                        <BadgeCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={2.5} />
-                        <span>
-                          {selectedJob.hide_company_name
-                            ? "Empresa confidencial verificada"
-                            : "Empresa verificada"}
+                      {(selectedJob.companies?.is_verified_company === true ||
+                        selectedJob.is_verified_company === true) &&
+                        !selectedJob.hide_company_name && (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#005DA4] bg-[#EAF3FA] px-3 py-1 rounded-full border border-[#D5E6F5]">
+                            <BadgeCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+                            <span>Empresa verificada</span>
+                          </span>
+                        )}
+                      {selectedJob.hide_company_name && (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
+                          <EyeOff className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                          <span>Oferta confidencial</span>
                         </span>
-                      </span>
+                      )}
                       {selectedJob.vacancies_count && selectedJob.vacancies_count > 0 && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
-                          <Users className="w-3.5 h-3.5 text-slate-500" />
+                          <Users className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
                           <span>
                             {selectedJob.vacancies_count}{" "}
                             {selectedJob.vacancies_count === 1 ? "vacante" : "vacantes"}
@@ -1764,10 +1976,14 @@ function VacantesContent() {
                   {/* Botón Aplicar */}
                   <button
                     type="button"
-                    disabled={isSelectedApplied}
-                    aria-disabled={isSelectedApplied || isApplyLockedByVerification}
+                    disabled={isSelectedApplied || isSubmittingApplication}
+                    aria-disabled={
+                      isSelectedApplied ||
+                      isSubmittingApplication ||
+                      isApplyLockedByVerification
+                    }
                     onClick={() => handleApply(selectedJob)}
-                    className={`font-semibold rounded-full px-9 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-all shadow-sm ${
+                    className={`font-semibold rounded-full px-9 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-60 ${
                       isSelectedApplied
                         ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] cursor-default font-bold"
                         : isApplyLockedByVerification
@@ -1779,6 +1995,8 @@ function VacantesContent() {
                   >
                     {isSelectedApplied ? (
                       "Ya estás postulado"
+                    ) : isSubmittingApplication ? (
+                      "Enviando..."
                     ) : isApplyLockedByVerification ? (
                       <>
                         <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -1950,10 +2168,25 @@ function VacantesContent() {
                     Requerimientos del puesto
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="p-3 rounded-xl bg-[#F2F5F8] border border-slate-200/80 flex items-center justify-between">
-                      <span className="text-slate-600">Curso de Seguridad:</span>
-                      <strong className="text-slate-900 font-bold">Vigente SuperVigilancia</strong>
-                    </div>
+                    {jobRequiresSecurityCourse(selectedJob) ? (
+                      <div className="p-3 rounded-xl bg-[#F2F5F8] border border-slate-200/80 flex items-center justify-between gap-2">
+                        <span className="text-slate-600">Curso de Seguridad:</span>
+                        <strong className="text-slate-900 font-bold text-right">
+                          Vigente SuperVigilancia
+                        </strong>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-[#F2F5F8] border border-slate-200/80 flex items-center justify-between gap-2">
+                        <span className="text-slate-600">
+                          {resolveJobSegment(selectedJob) === "administrativo"
+                            ? "Perfil Administrativo:"
+                            : "Curso de Seguridad:"}
+                        </span>
+                        <strong className="text-[#0B3B70] font-bold text-right">
+                          No requiere curso SuperVigilancia
+                        </strong>
+                      </div>
+                    )}
 
                     <div className="p-3 rounded-xl bg-[#F2F5F8] border border-slate-200/80 flex items-center justify-between">
                       <span className="text-slate-600">Experiencia Mínima:</span>
@@ -2036,10 +2269,14 @@ function VacantesContent() {
                 <div className="pt-2">
                   <button
                     type="button"
-                    disabled={isSelectedApplied}
-                    aria-disabled={isSelectedApplied || isApplyLockedByVerification}
+                    disabled={isSelectedApplied || isSubmittingApplication}
+                    aria-disabled={
+                      isSelectedApplied ||
+                      isSubmittingApplication ||
+                      isApplyLockedByVerification
+                    }
                     onClick={() => handleApply(selectedJob)}
-                    className={`w-full rounded-full py-3 text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md ${
+                    className={`w-full rounded-full py-3 text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md disabled:opacity-60 ${
                       isSelectedApplied
                         ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] cursor-default"
                         : isApplyLockedByVerification
@@ -2051,6 +2288,8 @@ function VacantesContent() {
                   >
                     {isSelectedApplied ? (
                       "Ya estás postulado a esta vacante"
+                    ) : isSubmittingApplication ? (
+                      "Enviando postulación..."
                     ) : isApplyLockedByVerification ? (
                       <>
                         <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -2079,9 +2318,19 @@ function VacantesContent() {
         <div className="fixed inset-0 z-50 lg:hidden bg-slate-950/70 backdrop-blur-sm flex flex-col justify-end">
           <div className="bg-white rounded-t-3xl p-5 max-h-[85vh] overflow-y-auto space-y-4 pb-24">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <span className="text-xs font-bold text-[#005DA4]">
-                {getDisplayCompanyName(selectedJob)}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-bold text-[#005DA4] truncate">
+                  {getDisplayCompanyName(selectedJob)}
+                </span>
+                {(selectedJob.companies?.is_verified_company === true ||
+                  selectedJob.is_verified_company === true) &&
+                  !selectedJob.hide_company_name && (
+                    <BadgeCheck
+                      className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
+                      strokeWidth={1.75}
+                    />
+                  )}
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileDetailOpen(false)}
@@ -2092,18 +2341,34 @@ function VacantesContent() {
               </button>
             </div>
 
-            {(selectedJob.is_featured || selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
+            {(selectedJob.is_flash ||
+              selectedJob.is_featured ||
+              selectedJob.is_urgent ||
+              selectedJob.is_urgent_relief ||
+              resolveJobSegment(selectedJob) === "administrativo") && (
               <div className="flex flex-wrap gap-1.5">
+                {selectedJob.is_flash && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#EAF3FA] text-[#005DA4] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
+                    <Zap className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                    <span>Publicación Flash</span>
+                  </span>
+                )}
+                {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
+                    <AlertCircle className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
+                    <span>Urgente</span>
+                  </span>
+                )}
                 {selectedJob.is_featured && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
                     <Star className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
                     <span>Destacada</span>
                   </span>
                 )}
-                {(selectedJob.is_urgent || selectedJob.is_urgent_relief) && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 px-2.5 py-0.5 rounded-full">
-                    <Zap className="w-3.5 h-3.5 text-orange-600 shrink-0" strokeWidth={1.75} />
-                    <span>Urgente</span>
+                {resolveJobSegment(selectedJob) === "administrativo" && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                    <Briefcase className="w-3 h-3 text-slate-500 shrink-0" strokeWidth={1.75} />
+                    <span>Perfil Administrativo</span>
                   </span>
                 )}
               </div>
@@ -2159,10 +2424,18 @@ function VacantesContent() {
               )}
               {selectedJob.min_education_level && (
                 <div className="flex items-center gap-2">
-                  <GraduationCap className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <GraduationCap className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                   <span>{selectedJob.min_education_level}</span>
                 </div>
               )}
+              <div className="flex items-center gap-2">
+                <Shield className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                <span>
+                  {jobRequiresSecurityCourse(selectedJob)
+                    ? "Curso de Seguridad: Vigente SuperVigilancia"
+                    : "No requiere curso SuperVigilancia"}
+                </span>
+              </div>
             </div>
 
             {Array.isArray(selectedJob.required_skills) &&
@@ -2209,8 +2482,12 @@ function VacantesContent() {
 
             <button
               type="button"
-              disabled={isSelectedApplied}
-              aria-disabled={isSelectedApplied || isApplyLockedByVerification}
+              disabled={isSelectedApplied || isSubmittingApplication}
+              aria-disabled={
+                isSelectedApplied ||
+                isSubmittingApplication ||
+                isApplyLockedByVerification
+              }
               onClick={() => {
                 handleApply(selectedJob);
                 if (
@@ -2220,7 +2497,7 @@ function VacantesContent() {
                   setMobileDetailOpen(false);
                 }
               }}
-              className={`rounded-full px-6 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all shadow-md ${
+              className={`rounded-full px-6 py-2.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all shadow-md disabled:opacity-60 ${
                 isSelectedApplied
                   ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5]"
                   : isApplyLockedByVerification
@@ -2232,6 +2509,8 @@ function VacantesContent() {
             >
               {isSelectedApplied ? (
                 "Ya postulado"
+              ) : isSubmittingApplication ? (
+                "Enviando..."
               ) : isApplyLockedByVerification ? (
                 <>
                   <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
@@ -2281,6 +2560,35 @@ function VacantesContent() {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4">
+              {/* 0. Segmento de perfil */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Tipo de perfil
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "todos", label: "Todos" },
+                      { id: "operativo", label: "Operativo" },
+                      { id: "administrativo", label: "Administrativo" },
+                    ] as const
+                  ).map((seg) => (
+                    <button
+                      key={seg.id}
+                      type="button"
+                      onClick={() => setSegmentFilter(seg.id)}
+                      className={`h-10 rounded-xl text-xs font-semibold border transition-colors ${
+                        segmentFilter === seg.id
+                          ? "bg-[#0B3B70] text-white border-[#0B3B70]"
+                          : "bg-white text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {seg.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* 1. Ordenar */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">

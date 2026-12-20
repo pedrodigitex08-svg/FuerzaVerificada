@@ -37,6 +37,8 @@ import {
   Headset,
   FileSearch,
   UserCog,
+  Zap,
+  Star,
 } from "lucide-react";
 import Image from "next/image";
 import { Navbar } from "@/components/public/Navbar";
@@ -151,13 +153,13 @@ export default function HomePage() {
         }
         setProfileCounts(computedCounts);
 
-        // 2. Carga de vacantes destacadas recientes
+        // 2. Carga de vacantes destacadas recientes priorizando potenciadores activos
         let { data, error } = await supabase
           .from("job_posts")
           .select("*, companies(company_name, is_verified_company)")
           .eq("is_active", true)
           .order("created_at", { ascending: false })
-          .limit(3);
+          .limit(50);
 
         if (error || !data) {
           const direct = await supabase
@@ -165,7 +167,7 @@ export default function HomePage() {
             .select("*")
             .eq("is_active", true)
             .order("created_at", { ascending: false })
-            .limit(3);
+            .limit(50);
           if (!direct.error && direct.data) {
             data = direct.data;
             error = null;
@@ -178,7 +180,7 @@ export default function HomePage() {
             .select("*, companies(company_name, is_verified_company)")
             .eq("is_active", true)
             .order("created_at", { ascending: false })
-            .limit(3);
+            .limit(50);
           if (!fallback.error && fallback.data && fallback.data.length > 0) {
             data = fallback.data;
             error = null;
@@ -188,7 +190,7 @@ export default function HomePage() {
               .select("*")
               .eq("is_active", true)
               .order("created_at", { ascending: false })
-              .limit(3);
+              .limit(50);
             if (!fallbackDirect.error && fallbackDirect.data) {
               data = fallbackDirect.data;
               error = null;
@@ -197,17 +199,47 @@ export default function HomePage() {
         }
 
         if (!error && data && data.length > 0) {
-          const mapped = data.map((j: any) => ({
-            id: j.id,
-            company: j.companies?.company_name || "Empresa de Seguridad",
-            companyInitials: (j.companies?.company_name || "ES").slice(0, 2).toUpperCase(),
-            title: j.title,
-            role: j.role_required,
-            location: `${j.city}${j.zone_neighborhood ? ` • ${j.zone_neighborhood}` : ""}`,
-            salary: `$${Number(j.salary_monthly).toLocaleString("es-CO")} COP`,
-            shift: j.shift || "Turno rotativo",
-            description: j.description,
-          }));
+          const sortedData = [...data].sort((a: any, b: any) => {
+            const flashDiff = (b.is_flash === true ? 1 : 0) - (a.is_flash === true ? 1 : 0);
+            if (flashDiff !== 0) return flashDiff;
+
+            const urgentDiff =
+              (b.is_urgent === true || b.is_urgent_relief === true ? 1 : 0) -
+              (a.is_urgent === true || a.is_urgent_relief === true ? 1 : 0);
+            if (urgentDiff !== 0) return urgentDiff;
+
+            const featuredDiff =
+              (b.is_featured === true ? 1 : 0) - (a.is_featured === true ? 1 : 0);
+            if (featuredDiff !== 0) return featuredDiff;
+
+            const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+            const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+            return timeB - timeA;
+          });
+
+          const mapped = sortedData.slice(0, 3).map((j: any) => {
+            const isConfidential = j.hide_company_name === true;
+            const resolvedCompany = isConfidential
+              ? j.custom_company_alias?.trim() || "Empresa confidencial"
+              : j.companies?.company_name || "Empresa de Seguridad";
+
+            return {
+              id: j.id,
+              company: resolvedCompany,
+              companyInitials: resolvedCompany.slice(0, 2).toUpperCase(),
+              isVerifiedCompany: j.companies?.is_verified_company === true,
+              hideCompanyName: isConfidential,
+              isFlash: j.is_flash === true,
+              isUrgent: j.is_urgent === true || j.is_urgent_relief === true,
+              isFeatured: j.is_featured === true,
+              title: j.title,
+              role: j.role_required,
+              location: `${j.city}${j.zone_neighborhood ? ` - ${j.zone_neighborhood}` : ""}`,
+              salary: `$${Number(j.salary_monthly).toLocaleString("es-CO")} COP`,
+              shift: j.shift || "Turno rotativo",
+              description: j.description,
+            };
+          });
           setFeaturedJobs(mapped);
           return;
         }
@@ -373,19 +405,23 @@ export default function HomePage() {
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-200">
               <span className="font-semibold text-slate-300">Búsquedas populares:</span>
               {[
-                "Vigilante Fijo 2x2x2",
-                "Escolta Motorizado",
-                "Operador CCTV",
-                "Supervisor de Puesto",
-                "Bogotá D.C.",
-                "Barranquilla",
-              ].map((term) => (
+                { label: "Vigilante Fijo 2x2x2", type: "role" as const },
+                { label: "Escolta Motorizado", type: "role" as const },
+                { label: "Operador CCTV", type: "role" as const },
+                { label: "Supervisor de Puesto", type: "role" as const },
+                { label: "Bogotá D.C.", type: "city" as const },
+                { label: "Barranquilla", type: "city" as const },
+              ].map((item) => (
                 <Link
-                  key={term}
-                  href={`/vacantes?q=${encodeURIComponent(term)}&search=${encodeURIComponent(term)}`}
+                  key={item.label}
+                  href={
+                    item.type === "city"
+                      ? `/vacantes?ciudad=${encodeURIComponent(item.label)}`
+                      : `/vacantes?q=${encodeURIComponent(item.label)}&search=${encodeURIComponent(item.label)}`
+                  }
                   className="rounded-full bg-white/10 backdrop-blur-sm border border-white/20 px-3 py-1 text-[11px] font-medium text-white shadow-sm hover:bg-white/20 transition-colors"
                 >
-                  {term}
+                  {item.label}
                 </Link>
               ))}
             </div>
@@ -435,7 +471,7 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {OFFICIAL_SECURITY_PROFILES.slice(0, 12).map((perfil) => {
+          {OFFICIAL_SECURITY_PROFILES.map((perfil) => {
             const IconComponent = PROFILE_ICON_COMPONENTS[perfil.icon] || Shield;
             const count = profileCounts[perfil.id] ?? 0;
 
@@ -478,7 +514,8 @@ export default function HomePage() {
             href="/guarda/vacantes"
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B3B70] hover:text-[#005DA4] transition-colors"
           >
-            Ver todas las vacantes y especialidades →
+            <span>Ver todas las vacantes y especialidades</span>
+            <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
           </Link>
         </div>
       </section>
@@ -512,13 +549,35 @@ export default function HomePage() {
                 className="bg-white border border-[#E1E4E9] hover:border-[#0B3B70] rounded-2xl p-5 transition-all shadow-sm hover:shadow-md flex flex-col justify-between space-y-3 group"
               >
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-                      <CheckCircle className="w-3 h-3 text-emerald-600" />
-                      Verificada
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md border border-slate-200/80">
-                      <Clock className="w-3 h-3 text-slate-500" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {job.isVerifiedCompany === true && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                          <BadgeCheck className="w-3 h-3 text-emerald-600" strokeWidth={1.75} />
+                          Empresa verificada
+                        </span>
+                      )}
+                      {job.isFlash && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2 py-0.5 rounded-md">
+                          <Zap className="w-3 h-3 text-[#005DA4]" strokeWidth={1.75} />
+                          Flash
+                        </span>
+                      )}
+                      {job.isUrgent && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-md">
+                          <AlertCircle className="w-3 h-3 text-orange-600" strokeWidth={1.75} />
+                          Urgente
+                        </span>
+                      )}
+                      {job.isFeatured && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                          <Star className="w-3 h-3 text-amber-600" strokeWidth={1.75} />
+                          Destacada
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md border border-slate-200/80 ml-auto">
+                      <Clock className="w-3 h-3 text-slate-500" strokeWidth={1.75} />
                       {job.shift}
                     </span>
                   </div>
@@ -528,7 +587,7 @@ export default function HomePage() {
                   </h3>
 
                   <p className="text-xs font-semibold text-slate-600">
-                    {job.company} • <span className="font-normal text-slate-500">{job.location}</span>
+                    {job.company} | <span className="font-normal text-slate-500">{job.location}</span>
                   </p>
 
                   <p className="text-xs text-[#627384] line-clamp-2 leading-relaxed">

@@ -1,8 +1,12 @@
-import { normalizeSecurityRole } from "@/lib/utils/roleNormalizer";
+import {
+  inferProfileSegment,
+  normalizeSecurityRole,
+} from "@/lib/utils/roleNormalizer";
 import {
   EDUCATION_LEVELS,
   findDepartmentByCity,
 } from "@/lib/constants/colombiaSecurityCatalog";
+import type { ProfileSegment } from "@/types/database";
 
 export interface MatchScoreBreakdown {
   roleMatch: number; // 0 - 30
@@ -19,18 +23,22 @@ export interface CandidateMatchResult {
 
 export interface MatchJobInput {
   role_required?: string | null;
+  profile_segment?: ProfileSegment | null;
   city?: string | null;
   department?: string | null;
   min_experience_years?: number | null;
   min_education_level?: string | null;
   requires_active_course?: boolean | null;
   requires_motorcycle?: boolean | null;
+  min_motorcycle_cc?: number | null;
+  requires_military_booklet?: boolean | null;
   requires_license?: boolean | null;
   license_class_required?: string | null;
 }
 
 export interface MatchCandidateInput {
   primary_role?: string | null;
+  profile_segment?: ProfileSegment | null;
   selected_roles?: string[] | null;
   city?: string | null;
   department?: string | null;
@@ -49,10 +57,13 @@ export interface MatchCandidateInput {
   education_level?: string | null;
   has_own_vehicle?: boolean | null;
   has_own_motorcycle?: boolean | null;
+  motorcycle_cc?: number | null;
   vehicle_type?: string | null;
   driver_license_class?: string | null;
   has_driving_license?: boolean | null;
   license_category?: string | null;
+  has_military_booklet?: boolean | null;
+  available_immediately?: boolean | null;
 }
 
 function normalizeText(value?: string | null): string {
@@ -148,6 +159,12 @@ export function calculateCandidateMatchScore(
   const safeJob = job || {};
   const safeCand = candidate || {};
 
+  const resolvedJobSegment: ProfileSegment =
+    safeJob.profile_segment === "administrativo" ||
+    safeJob.profile_segment === "operativo"
+      ? safeJob.profile_segment
+      : inferProfileSegment(safeJob.role_required);
+
   // -------------------------------------------------------------------------
   // 1. PERFIL / ESPECIALIDAD (30 pts)
   // -------------------------------------------------------------------------
@@ -158,20 +175,36 @@ export function calculateCandidateMatchScore(
   } else {
     const normalizedJobRole = normalizeText(normalizeSecurityRole(jobRoleRaw));
     const candRoles = new Set<string>();
+    let candHasAdminRole = safeCand.profile_segment === "administrativo";
 
     if (safeCand.primary_role) {
-      candRoles.add(normalizeText(normalizeSecurityRole(safeCand.primary_role)));
+      const normPrimary = normalizeText(
+        normalizeSecurityRole(safeCand.primary_role)
+      );
+      candRoles.add(normPrimary);
+      if (inferProfileSegment(safeCand.primary_role) === "administrativo") {
+        candHasAdminRole = true;
+      }
     }
     if (Array.isArray(safeCand.selected_roles)) {
       for (const r of safeCand.selected_roles) {
         if (typeof r === "string" && r.trim()) {
           candRoles.add(normalizeText(normalizeSecurityRole(r)));
+          if (inferProfileSegment(r) === "administrativo") {
+            candHasAdminRole = true;
+          }
         }
       }
     }
 
     if (candRoles.has(normalizedJobRole)) {
       roleMatch = 30;
+    } else if (resolvedJobSegment === "administrativo" && candHasAdminRole) {
+      // Compatibilidad entre la categoría general "Personal administrativo" y especialidades administrativas
+      const isGeneralAdmin =
+        normalizedJobRole === "personal administrativo" ||
+        candRoles.has("personal administrativo");
+      roleMatch = isGeneralAdmin ? 30 : 22;
     }
   }
 
@@ -216,9 +249,13 @@ export function calculateCandidateMatchScore(
   const normalizedRoleForCourse = normalizeText(
     normalizeSecurityRole(safeJob.role_required || "")
   );
-  const isNonOperational = NON_OPERATIONAL_ROLES.has(normalizedRoleForCourse);
+  const courseNotRequired =
+    safeJob.requires_active_course === false ||
+    resolvedJobSegment === "administrativo" ||
+    NON_OPERATIONAL_ROLES.has(normalizedRoleForCourse);
 
-  if (isNonOperational) {
+  if (courseNotRequired) {
+    // Sin penalización por curso de vigilancia / SIMETRIC para vacantes administrativas o sin requisito de curso
     simetricMatch = 20;
   } else {
     const hasSecurityCoursesArray =
@@ -271,11 +308,16 @@ export function calculateCandidateMatchScore(
   );
   const needsLogistics = needsVehicle || needsLicense;
 
-  const hasVehicle = Boolean(
+  const hasBaseVehicle = Boolean(
     safeCand.has_own_vehicle ||
       safeCand.has_own_motorcycle ||
       (safeCand.vehicle_type && normalizeText(safeCand.vehicle_type) !== "ninguno")
   );
+  const meetsMinCc =
+    !safeJob.min_motorcycle_cc ||
+    !safeCand.motorcycle_cc ||
+    safeCand.motorcycle_cc >= safeJob.min_motorcycle_cc;
+  const hasVehicle = hasBaseVehicle && meetsMinCc;
 
   const candLicenseClass = normalizeText(
     safeCand.driver_license_class || safeCand.license_category

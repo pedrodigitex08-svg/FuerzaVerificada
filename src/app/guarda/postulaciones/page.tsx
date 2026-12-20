@@ -16,12 +16,14 @@ import {
   Check,
   Building2,
   Eye,
+  EyeOff,
   CheckCircle,
   BadgeCheck,
   Stethoscope,
 } from "lucide-react";
-import { ApplicationStatus } from "@/types/database";
+import { ApplicationStatus, ProfileSegment } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import { inferProfileSegment } from "@/lib/utils/roleNormalizer";
 
 interface SavedApp {
   id: string;
@@ -32,7 +34,13 @@ interface SavedApp {
   shift: string;
   salary_monthly: number;
   interview_address?: string;
-  match_score: number;
+  match_score: number | null;
+  is_read: boolean;
+  hide_company_name: boolean;
+  custom_company_alias?: string | null;
+  requires_active_course: boolean;
+  profile_segment: ProfileSegment;
+  is_verified_company: boolean;
   status: ApplicationStatus | string;
   created_at: string;
   updated_at?: string;
@@ -72,11 +80,16 @@ const STAGES = [
   },
 ];
 
-function getStageInfo(status: string) {
+function isInitialApplicationStatus(status: string): boolean {
+  const st = (status || "").toLowerCase().trim();
+  return !st || ["postulado", "aplicado", "pendiente"].includes(st);
+}
+
+function getStageInfo(status: string, isRead = false) {
   const st = (status || "").toLowerCase().trim();
   const isRejected = ["descartado", "rechazado", "rejected", "finalizado"].includes(st);
 
-  let currentStageIndex = 0; // 0 = Postulado, 1 = Revisión, 2 = Poligrafía / Estudio, 3 = Exámenes Médicos, 4 = Resultado Final
+  let currentStageIndex = 0; // 0 = Postulado, 1 = Revisión / CV Visto, 2 = Poligrafía / Estudio, 3 = Exámenes Médicos, 4 = Resultado Final
 
   if (isRejected) {
     currentStageIndex = 4;
@@ -99,7 +112,8 @@ function getStageInfo(status: string) {
   ) {
     currentStageIndex = 2;
   } else if (
-    ["en_revision", "revisado", "preseleccionado", "viewed", "reviewing", "leido"].includes(st)
+    ["en_revision", "revisado", "preseleccionado", "viewed", "reviewing", "leido"].includes(st) ||
+    (isInitialApplicationStatus(st) && isRead === true)
   ) {
     currentStageIndex = 1;
   } else {
@@ -112,7 +126,10 @@ function getStageInfo(status: string) {
   };
 }
 
-function getStatusPillMeta(status: string): {
+function getStatusPillMeta(
+  status: string,
+  isRead = false
+): {
   label: string;
   className: string;
   dotColor: string;
@@ -160,6 +177,13 @@ function getStatusPillMeta(status: string): {
       dotColor: "bg-amber-500",
     };
   }
+  if (isInitialApplicationStatus(st) && isRead === true) {
+    return {
+      label: "CV visto por la empresa",
+      className: "bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]",
+      dotColor: "bg-[#005DA4]",
+    };
+  }
   if (["en_revision", "revisado", "preseleccionado", "viewed", "reviewing", "leido"].includes(st)) {
     return {
       label: "CV en Revisión",
@@ -186,8 +210,9 @@ function formatRelativeDate(isoDate?: string): string {
   return `Postulado el ${date.toLocaleDateString("es-CO", { day: "numeric", month: "short" })}`;
 }
 
-function formatStatusToastLabel(status: string): string {
+function formatStatusToastLabel(status: string, isRead = false): string {
   const st = (status || "").toLowerCase().trim();
+  if (isInitialApplicationStatus(st) && isRead) return "CV visto por la empresa";
   if (st === "preseleccionado") return "En Revisión / CV Visto por la empresa";
   if (st === "citado_entrevista") return "Citado a Entrevista Presencial";
   if (st === "en_estudio_seguridad") return "En Estudio de Seguridad & Poligrafía";
@@ -207,11 +232,13 @@ export default function PostulacionesPage() {
   const applyResolvedApplications = useCallback((nextApps: SavedApp[]) => {
     if (hasLoadedOnceRef.current) {
       for (const app of nextApps) {
-        const prevStatus = prevStatusMapRef.current.get(app.id);
-        if (prevStatus && prevStatus !== app.status) {
+        const nextKey = `${String(app.status)}|${app.is_read ? "1" : "0"}`;
+        const prevKey = prevStatusMapRef.current.get(app.id);
+        if (prevKey && prevKey !== nextKey) {
           setRealtimeToast(
             `Actualización en tiempo real: "${app.job_title}" (${app.company_name}) cambió a ${formatStatusToastLabel(
-              String(app.status)
+              String(app.status),
+              app.is_read
             )}.`
           );
           setTimeout(() => setRealtimeToast(null), 6000);
@@ -221,7 +248,9 @@ export default function PostulacionesPage() {
     }
 
     const nextMap = new Map<string, string>();
-    nextApps.forEach((a) => nextMap.set(a.id, String(a.status)));
+    nextApps.forEach((a) =>
+      nextMap.set(a.id, `${String(a.status)}|${a.is_read ? "1" : "0"}`)
+    );
     prevStatusMapRef.current = nextMap;
     hasLoadedOnceRef.current = true;
     setApplications(nextApps);
@@ -334,19 +363,38 @@ export default function PostulacionesPage() {
                 const jId = app.job_id || app.job_post_id;
                 const job = jId ? jobMap.get(jId) : null;
                 const comp = job?.company_id ? compMap.get(job.company_id) : null;
-                const rawPhone =
-                  comp?.contact_phone ||
-                  comp?.phone ||
-                  "3133778276";
+                const isConfidential = job?.hide_company_name === true;
+                const customAlias = job?.custom_company_alias?.trim() || null;
+                const resolvedCompanyName = isConfidential
+                  ? customAlias || "Empresa confidencial"
+                  : comp?.company_name ||
+                    comp?.commercial_name ||
+                    "Empresa de Seguridad";
+                const rawPhone = isConfidential
+                  ? null
+                  : comp?.contact_phone || comp?.phone || null;
+                const cleanedPhone = rawPhone
+                  ? String(rawPhone).replace(/\D/g, "")
+                  : "";
+                const rawMatchScore = app.match_score ?? app.compatibility_score;
+                const resolvedMatchScore =
+                  rawMatchScore !== null &&
+                  rawMatchScore !== undefined &&
+                  Number.isFinite(Number(rawMatchScore))
+                    ? Math.max(0, Math.min(100, Math.round(Number(rawMatchScore))))
+                    : null;
+                const resolvedSegment: ProfileSegment =
+                  job?.profile_segment === "operativo" ||
+                  job?.profile_segment === "administrativo"
+                    ? job.profile_segment
+                    : inferProfileSegment(job?.role_required);
+
                 return {
                   id: app.id,
                   job_id: jId || "",
                   job_title: job?.title || "Vacante de Seguridad",
-                  company_name:
-                    comp?.company_name ||
-                    comp?.commercial_name ||
-                    "Empresa de Seguridad",
-                  company_phone: String(rawPhone).replace(/\D/g, "") || "3133778276",
+                  company_name: resolvedCompanyName,
+                  company_phone: cleanedPhone || undefined,
                   shift: job?.shift || "Turno rotativo",
                   salary_monthly: Number(job?.salary_monthly) || 0,
                   interview_address:
@@ -354,7 +402,13 @@ export default function PostulacionesPage() {
                     job?.zone_neighborhood ||
                     job?.city ||
                     "Oficina principal",
-                  match_score: app.match_score ?? app.compatibility_score ?? 90,
+                  match_score: resolvedMatchScore,
+                  is_read: app.is_read === true,
+                  hide_company_name: isConfidential,
+                  custom_company_alias: customAlias,
+                  requires_active_course: job?.requires_active_course === true,
+                  profile_segment: resolvedSegment,
+                  is_verified_company: comp?.is_verified_company === true,
                   status: (app.status as ApplicationStatus) || "postulado",
                   created_at: app.created_at,
                   updated_at: app.updated_at,
@@ -422,7 +476,11 @@ export default function PostulacionesPage() {
                   app.id === updated.id
                     ? {
                         ...app,
-                        status: updated.status as ApplicationStatus,
+                        status: (updated.status as ApplicationStatus) || app.status,
+                        is_read:
+                          typeof updated.is_read === "boolean"
+                            ? updated.is_read
+                            : app.is_read,
                         updated_at: updated.updated_at,
                       }
                     : app
@@ -466,19 +524,19 @@ export default function PostulacionesPage() {
   // Contadores Superiores Sincronizados en Tiempo Real
   const totalCount = applications.length;
   const revisionCount = applications.filter((a) => {
-    const { currentStageIndex, isRejected } = getStageInfo(a.status);
+    const { currentStageIndex, isRejected } = getStageInfo(a.status, a.is_read);
     return !isRejected && currentStageIndex === 1;
   }).length;
   const evaluacionCount = applications.filter((a) => {
-    const { currentStageIndex, isRejected } = getStageInfo(a.status);
+    const { currentStageIndex, isRejected } = getStageInfo(a.status, a.is_read);
     return !isRejected && currentStageIndex === 2;
   }).length;
   const examenesCount = applications.filter((a) => {
-    const { currentStageIndex, isRejected } = getStageInfo(a.status);
+    const { currentStageIndex, isRejected } = getStageInfo(a.status, a.is_read);
     return !isRejected && currentStageIndex === 3;
   }).length;
   const contratadoCount = applications.filter((a) => {
-    const { currentStageIndex, isRejected } = getStageInfo(a.status);
+    const { currentStageIndex, isRejected } = getStageInfo(a.status, a.is_read);
     return !isRejected && currentStageIndex === 4;
   }).length;
 
@@ -624,8 +682,17 @@ export default function PostulacionesPage() {
       ) : (
         <div className="space-y-4">
           {applications.map((app) => {
-            const { currentStageIndex, isRejected } = getStageInfo(app.status);
-            const statusPill = getStatusPillMeta(app.status);
+            const { currentStageIndex, isRejected } = getStageInfo(
+              app.status,
+              app.is_read
+            );
+            const statusPill = getStatusPillMeta(app.status, app.is_read);
+            const isViewedByCompany =
+              isInitialApplicationStatus(String(app.status)) &&
+              app.is_read === true;
+            const requiresSecurityCourse =
+              app.requires_active_course === true &&
+              app.profile_segment !== "administrativo";
 
             return (
               <div
@@ -641,13 +708,26 @@ export default function PostulacionesPage() {
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                        <Building2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                        {app.hide_company_name ? (
+                          <EyeOff className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                        ) : (
+                          <Building2 className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                        )}
                         {app.company_name}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-                        <BadgeCheck className="w-3.5 h-3.5 text-[#005DA4]" />
-                        Empresa Verificada
-                      </span>
+                      {app.is_verified_company === true &&
+                        !app.hide_company_name && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
+                            <BadgeCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                            Empresa verificada
+                          </span>
+                        )}
+                      {app.hide_company_name && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
+                          <EyeOff className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                          Vacante confidencial
+                        </span>
+                      )}
                       <span
                         className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${statusPill.className}`}
                       >
@@ -655,7 +735,7 @@ export default function PostulacionesPage() {
                         {statusPill.label}
                       </span>
                       <span className="text-[11px] text-slate-500 font-medium">
-                        • {formatRelativeDate(app.created_at)}
+                        {formatRelativeDate(app.created_at)}
                       </span>
                     </div>
 
@@ -676,9 +756,11 @@ export default function PostulacionesPage() {
                         COP
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-full">
-                      <span className="font-mono tabular-nums">{app.match_score}%</span> Match
-                    </span>
+                    {app.match_score !== null && (
+                      <span className="text-xs font-bold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-full">
+                        <span className="font-mono tabular-nums">{app.match_score}%</span> Match
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -701,26 +783,34 @@ export default function PostulacionesPage() {
                     </div>
 
                     <p className="text-[11px] text-slate-600">
-                      Documentos obligatorios para la entrevista: Cédula original, Hoja de vida minerva o impresa y Certificado del Curso de Vigilancia vigente.
+                      {requiresSecurityCourse
+                        ? "Documentos obligatorios para la entrevista: Cédula original, Hoja de vida actualizada y Certificado del Curso de Vigilancia vigente."
+                        : "Documentos recomendados para la entrevista: Documento de identidad original y hoja de vida actualizada."}
                     </p>
 
-                    <div className="pt-1">
-                      <a
-                        href={`https://wa.me/${
-                          (app.company_phone || "3133778276").startsWith("57")
-                            ? app.company_phone || "573133778276"
-                            : `57${app.company_phone || "3133778276"}`
-                        }?text=Hola,%20confirmo%20mi%20asistencia%20a%20la%20entrevista%20para%20la%20vacante%20de%20${encodeURIComponent(
-                          app.job_title
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-4 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                        Confirmar Asistencia vía WhatsApp
-                      </a>
-                    </div>
+                    {!app.hide_company_name && app.company_phone ? (
+                      <div className="pt-1">
+                        <a
+                          href={`https://wa.me/${
+                            app.company_phone.startsWith("57")
+                              ? app.company_phone
+                              : `57${app.company_phone}`
+                          }?text=Hola,%20confirmo%20mi%20asistencia%20a%20la%20entrevista%20para%20la%20vacante%20de%20${encodeURIComponent(
+                            app.job_title
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-9 px-4 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          Confirmar Asistencia vía WhatsApp
+                        </a>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-amber-900/90 font-medium pt-0.5">
+                        Vacante confidencial: el equipo de selección se pondrá en contacto directo contigo para confirmar la asistencia.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -791,7 +881,9 @@ export default function PostulacionesPage() {
                     ) : (
                       <span className="text-xs font-semibold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-[#005DA4] animate-pulse" />
-                        {STAGES[currentStageIndex].title}
+                        {isViewedByCompany
+                          ? "2. CV visto por la empresa"
+                          : STAGES[currentStageIndex].title}
                       </span>
                     )}
                   </div>
@@ -835,8 +927,18 @@ export default function PostulacionesPage() {
                           cardStyle = "bg-emerald-50/70 border-emerald-200 text-emerald-950";
                         }
 
-                        const stageTitle = idx === 4 && isRejected ? "Proceso Finalizado" : st.title;
-                        const stageSub = idx === 4 && isRejected ? "Perfil en base de datos" : st.subtitle;
+                        const stageTitle =
+                          idx === 4 && isRejected
+                            ? "Proceso Finalizado"
+                            : idx === 1 && isViewedByCompany
+                            ? "2. CV visto"
+                            : st.title;
+                        const stageSub =
+                          idx === 4 && isRejected
+                            ? "Perfil en base de datos"
+                            : idx === 1 && isViewedByCompany
+                            ? "Visto por la empresa"
+                            : st.subtitle;
 
                         return (
                           <div
@@ -889,11 +991,17 @@ export default function PostulacionesPage() {
                     <span className="font-bold block mb-0.5">
                       {isRejected
                         ? "Nota sobre este proceso:"
+                        : isViewedByCompany
+                        ? "Estado actual: CV visto por la empresa"
                         : `Estado actual: ${STAGES[currentStageIndex].title}`}
                     </span>
                     <p className="leading-relaxed">
                       {isRejected
-                        ? "La vacante ha sido cubierta o el proceso se encuentra cerrado. Tu perfil operativo y soportes siguen activos en FuerzaVerificada para postularte a nuevas ofertas."
+                        ? "La vacante ha sido cubierta o el proceso se encuentra cerrado. Tu perfil y soportes siguen activos en FuerzaVerificada para postularte a nuevas ofertas."
+                        : isViewedByCompany
+                        ? "El equipo de selección de la empresa ya abrió y consultó tu hoja de vida. Mantente atento a próximas actualizaciones del proceso."
+                        : currentStageIndex === 1 && !requiresSecurityCourse
+                        ? "El reclutador ha abierto y evaluado tu perfil profesional y experiencia para esta vacante."
                         : STAGES[currentStageIndex].desc}
                     </p>
                   </div>
@@ -921,11 +1029,11 @@ export default function PostulacionesPage() {
         </div>
 
         <Link
-          href="/guarda/documentos"
+          href="/guarda/academias"
           className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 shrink-0 transition-colors shadow-sm"
         >
           <span>Ver Academias con Descuento</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
         </Link>
       </div>
     </div>
