@@ -26,10 +26,17 @@ import {
   Calendar,
   Download,
   Shield,
+  Lock,
+  Save,
+  Clock,
+  AlertCircle,
 } from "lucide-react";
-import { ApplicationStatus } from "@/types/database";
+import { ApplicationStatus, ProfileSegment } from "@/types/database";
 import { MatchScoreBreakdown } from "@/lib/utils/matchScore";
-import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
+import {
+  formatSecurityRoleLabel,
+  inferProfileSegment,
+} from "@/lib/utils/roleNormalizer";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 
 export interface CandidateSecurityCourseItem {
@@ -79,6 +86,7 @@ export interface CandidateCv360Data {
   phone_whatsapp: string;
   avatar_url?: string | null;
   is_verified?: boolean;
+  profile_segment?: ProfileSegment | null;
   department?: string;
   city: string;
   locality?: string;
@@ -136,6 +144,8 @@ interface CandidateCvModalProps {
   vacancyTitle: string;
   onStatusChange: (appId: string, nextStatus: ApplicationStatus) => void;
   onOpenStudyModal?: () => void;
+  recruiterNotes?: string | null;
+  onSaveRecruiterNotes?: (notes: string) => Promise<boolean | void>;
 }
 
 const MONTHS_SHORT_ES = [
@@ -163,13 +173,34 @@ function escapeHtml(raw?: string | null): string {
     .replace(/'/g, "&#39;");
 }
 
-function cleanColombianPhone(rawPhone?: string | null): string {
+function normalizeColombianWhatsApp(rawPhone?: string | null): string {
   const digits = String(rawPhone || "").replace(/\D/g, "");
   if (!digits) return "";
-  if (digits.startsWith("57") && digits.length > 10) {
+  if (digits.startsWith("5757") && digits.length === 14) {
     return digits.slice(2);
   }
+  if (digits.startsWith("57") && digits.length === 12) {
+    return digits;
+  }
+  if (digits.length === 10 && digits.startsWith("3")) {
+    return `57${digits}`;
+  }
+  if (digits.startsWith("57") && digits.length > 10) {
+    return digits;
+  }
+  if (digits.length === 10) {
+    return `57${digits}`;
+  }
   return digits;
+}
+
+function formatColombianDisplayPhone(rawPhone?: string | null): string {
+  const normalized = normalizeColombianWhatsApp(rawPhone);
+  if (!normalized) return "";
+  if (normalized.startsWith("57") && normalized.length === 12) {
+    return `+57 ${normalized.slice(2)}`;
+  }
+  return `+${normalized}`;
 }
 
 function parseFlexibleDate(dateStr?: string | null): Date | null {
@@ -294,8 +325,21 @@ export function CandidateCvModal({
   vacancyTitle,
   onStatusChange,
   onOpenStudyModal,
+  recruiterNotes,
+  onSaveRecruiterNotes,
 }: CandidateCvModalProps) {
   const [copiedId, setCopiedId] = useState(false);
+  const [notesDraft, setNotesDraft] = useState(recruiterNotes || "");
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesFeedback, setNotesFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setNotesDraft(recruiterNotes || "");
+    setNotesFeedback(null);
+  }, [candidate?.id, recruiterNotes]);
 
   // Cerrar con tecla Escape
   useEffect(() => {
@@ -395,16 +439,59 @@ export function CandidateCvModal({
   if (!isOpen || !candidate) return null;
 
   const cvUrl = candidate.document_cv_url || candidate.resume_pdf_url || null;
-  const cleanPhone = cleanColombianPhone(candidate.phone_whatsapp);
-  const whatsappHref = cleanPhone
-    ? `https://wa.me/57${cleanPhone}?text=${encodeURIComponent(
-        `Hola ${candidate.full_name}, te escribimos de ${
-          companyName || "nuestra empresa de seguridad"
-        } respecto a tu postulación a la vacante ${
-          vacancyTitle || "de seguridad privada"
-        } en FuerzaVerificada. Nos gustaría conversar contigo sobre el proceso de selección.`
-      )}`
-    : null;
+  const normalizedWaPhone = normalizeColombianWhatsApp(
+    candidate.phone_whatsapp
+  );
+  const displayPhone = formatColombianDisplayPhone(candidate.phone_whatsapp);
+  const telHref =
+    normalizedWaPhone.length >= 7 ? `tel:+${normalizedWaPhone}` : null;
+  const validEmail =
+    candidate.email && candidate.email.trim().includes("@")
+      ? candidate.email.trim()
+      : null;
+  const mailtoHref = validEmail ? `mailto:${validEmail}` : null;
+  const whatsappHref =
+    normalizedWaPhone.length >= 10
+      ? `https://wa.me/${normalizedWaPhone}?text=${encodeURIComponent(
+          `Hola ${candidate.full_name}, te escribimos de ${
+            companyName || "nuestra empresa de seguridad"
+          } respecto a tu postulación a la vacante ${
+            vacancyTitle || "de seguridad privada"
+          } en FuerzaVerificada. Nos gustaría conversar contigo sobre el proceso de selección.`
+        )}`
+      : null;
+
+  const resolvedSegment =
+    candidate.profile_segment || inferProfileSegment(candidate.primary_role);
+  const isAdministrative = resolvedSegment === "administrativo";
+  const isVerifiedCandidate = candidate.is_verified === true;
+
+  const handleSaveNotesClick = async () => {
+    if (!onSaveRecruiterNotes || savingNotes) return;
+    setSavingNotes(true);
+    setNotesFeedback(null);
+    try {
+      const result = await onSaveRecruiterNotes(notesDraft);
+      if (result === false) {
+        setNotesFeedback({
+          type: "error",
+          text: "No se pudo guardar la nota. Intenta nuevamente.",
+        });
+      } else {
+        setNotesFeedback({
+          type: "success",
+          text: "Nota guardada",
+        });
+      }
+    } catch {
+      setNotesFeedback({
+        type: "error",
+        text: "Error al guardar la nota.",
+      });
+    } finally {
+      setSavingNotes(false);
+    }
+  };
 
   const handleCopyNationalId = async () => {
     if (!candidate.national_id) return;
@@ -785,7 +872,7 @@ export function CandidateCvModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 lg:p-6"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 lg:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={`Hoja de Vida 360 de ${candidate.full_name}`}
@@ -794,11 +881,11 @@ export function CandidateCvModal({
       <div className="fixed inset-0" onClick={onClose} />
 
       {/* Amplio Modal 360° de 2 Columnas */}
-      <div className="relative z-10 w-full max-w-6xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+      <div className="relative z-10 w-full max-w-6xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col">
         {/* Top Bar Fija del Modal */}
-        <div className="px-5 py-3.5 bg-[#0B3B70] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3.5 bg-[#0B3B70] text-white flex items-center justify-between gap-3 shrink-0 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Shield className="w-4 h-4 text-[#FFE066] shrink-0" />
+            <Shield className="w-4 h-4 text-[#FFE066] shrink-0" strokeWidth={1.75} />
             <span className="text-xs font-bold uppercase tracking-wider text-slate-200 truncate">
               Visor 360° de Hoja de Vida — {vacancyTitle}
             </span>
@@ -806,15 +893,16 @@ export function CandidateCvModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Cerrar visor de hoja de vida"
             className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
             title="Cerrar visor"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
         {/* Contenido Principal en 2 Columnas */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12">
           {/* =============================================================== */}
           {/* COLUMNA IZQUIERDA: CONTACTO, LOGÍSTICA Y BÓVEDA DOCUMENTAL      */}
           {/* =============================================================== */}
@@ -828,7 +916,7 @@ export function CandidateCvModal({
                   className="w-14 h-14 rounded-2xl object-cover border border-slate-200 shrink-0"
                 />
               ) : (
-                <div className="w-14 h-14 rounded-2xl bg-[#0B3B70] text-white flex items-center justify-center font-extrabold text-xl shrink-0 shadow-xs">
+                <div className="w-14 h-14 rounded-2xl bg-[#0B3B70] text-white flex items-center justify-center font-extrabold text-xl shrink-0 shadow-sm">
                   {candidate.full_name.charAt(0).toUpperCase()}
                 </div>
               )}
@@ -842,10 +930,18 @@ export function CandidateCvModal({
                 </p>
 
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  {candidate.is_verified !== false && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2 py-0.5 rounded-full">
-                      <BadgeCheck className="w-3 h-3" />
-                      Perfil Verificado
+                  {isVerifiedCandidate ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                      <BadgeCheck className="w-3 h-3 text-emerald-600" strokeWidth={1.75} />
+                      <span>
+                        Expediente Verificado
+                        {!isAdministrative ? " · SuperVigilancia" : ""}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                      <Clock className="w-3 h-3 text-slate-500" strokeWidth={1.75} />
+                      <span>Verificación pendiente</span>
                     </span>
                   )}
                   <span
@@ -937,17 +1033,17 @@ export function CandidateCvModal({
 
                 {/* Teléfono */}
                 <div className="flex items-center gap-2 px-1 text-slate-700">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                   <span className="font-mono font-semibold">
-                    {candidate.phone_whatsapp || "No registrado"}
+                    {displayPhone || "No registrado"}
                   </span>
                 </div>
 
                 {/* Correo electrónico */}
                 <div className="flex items-center gap-2 px-1 text-slate-700">
-                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
                   <span className="truncate font-medium">
-                    {candidate.email || "Correo gestionado por plataforma"}
+                    {validEmail || "Correo gestionado por plataforma"}
                   </span>
                 </div>
               </div>
@@ -958,12 +1054,36 @@ export function CandidateCvModal({
                   href={whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs transition-colors"
+                  className="w-full h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
                 >
-                  <MessageCircle className="w-4 h-4" strokeWidth={2.2} />
+                  <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                   <span>Enviar WhatsApp</span>
-                  <ExternalLink className="w-3 h-3 opacity-80" />
+                  <ExternalLink className="w-3 h-3 opacity-80" strokeWidth={1.75} />
                 </a>
+              )}
+
+              {/* Accesos directos sobrios: Llamar (tel:) y Correo (mailto:) */}
+              {(telHref || mailtoHref) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {telHref && (
+                    <a
+                      href={telHref}
+                      className="h-9 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                      <span>Llamar</span>
+                    </a>
+                  )}
+                  {mailtoHref && (
+                    <a
+                      href={mailtoHref}
+                      className="h-9 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                      <span>Correo</span>
+                    </a>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1167,7 +1287,7 @@ export function CandidateCvModal({
                       e.target.value as ApplicationStatus
                     )
                   }
-                  className="h-9 rounded-full px-4 text-xs font-bold border border-slate-300 bg-white text-slate-900 shadow-2xs focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 cursor-pointer"
+                  className="h-9 rounded-full px-4 text-xs font-bold border border-slate-300 bg-white text-slate-900 shadow-sm focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 cursor-pointer"
                 >
                   <option value="postulado">Postulado</option>
                   <option value="preseleccionado">En Revisión</option>
@@ -1196,13 +1316,62 @@ export function CandidateCvModal({
                 <button
                   type="button"
                   onClick={handlePrintPdf}
-                  className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#FFE066]" />
+                  <Printer className="w-3.5 h-3.5 text-[#FFE066]" strokeWidth={1.75} />
                   <span>Descargar / Imprimir HV en PDF</span>
                 </button>
               </div>
             </div>
+
+            {/* Notas internas del reclutador (opcional, solo empresa) */}
+            {onSaveRecruiterNotes && (
+              <section className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <Lock className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                    <span>Notas internas (solo visibles para tu empresa)</span>
+                  </div>
+                  {notesFeedback && (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                        notesFeedback.type === "success"
+                          ? "text-emerald-700"
+                          : "text-rose-700"
+                      }`}
+                    >
+                      {notesFeedback.type === "success" ? (
+                        <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      )}
+                      <span>{notesFeedback.text}</span>
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  value={notesDraft}
+                  onChange={(e) => {
+                    setNotesDraft(e.target.value);
+                    if (notesFeedback) setNotesFeedback(null);
+                  }}
+                  placeholder="Registra observaciones de entrevista, referencias o disponibilidad..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleSaveNotesClick}
+                    disabled={savingNotes}
+                    className="h-8 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <span>{savingNotes ? "Guardando..." : "Guardar nota"}</span>
+                  </button>
+                </div>
+              </section>
+            )}
 
             {/* 1. Respuestas a Preguntas de Filtrado */}
             {screeningAnswers.length > 0 && (

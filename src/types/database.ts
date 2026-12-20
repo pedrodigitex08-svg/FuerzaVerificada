@@ -241,7 +241,9 @@ export interface JobPost {
   description: string;
   interview_address: string | null;
   is_active: boolean;
+  closed_at?: string | null;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface Application {
@@ -251,7 +253,7 @@ export interface Application {
   match_score: number | null;
   is_read?: boolean | null;
   status: ApplicationStatus;
-  recruiter_notes: string | null;
+  recruiter_notes?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -41,6 +41,9 @@ import {
   Lock,
   MessageCircle,
   ArrowRight,
+  Copy,
+  Pencil,
+  Info,
 } from "lucide-react";
 import {
   ProfileSegment,
@@ -264,6 +267,17 @@ export default function NuevaVacantePage() {
   const [leakWarningAcknowledged, setLeakWarningAcknowledged] = useState(false);
 
   // =========================================================================
+  // MODO DEL PUBLICADOR: CREAR, EDITAR (?edit=<id>) O DUPLICAR (?duplicate=<id>)
+  // =========================================================================
+  const [formMode, setFormMode] = useState<"create" | "edit" | "duplicate">(
+    "create"
+  );
+  const [editJobId, setEditJobId] = useState<string | null>(null);
+  const [loadingSourceJob, setLoadingSourceJob] = useState(false);
+  const [sourceJobError, setSourceJobError] = useState<string | null>(null);
+  const [sourceJobTitle, setSourceJobTitle] = useState<string | null>(null);
+
+  // =========================================================================
   // BLOQUE 1: SEGMENTO, VISIBILIDAD Y PRIVACIDAD DE LA OFERTA
   // =========================================================================
   const [profileSegment, setProfileSegment] =
@@ -339,8 +353,12 @@ export default function NuevaVacantePage() {
   >([]);
 
   const availableCities = useMemo(() => {
-    return COLOMBIA_DEPARTMENTS_CITIES[department] || ["Bogotá D.C."];
-  }, [department]);
+    const base = COLOMBIA_DEPARTMENTS_CITIES[department] || ["Bogotá D.C."];
+    if (city && !base.includes(city)) {
+      return [city, ...base];
+    }
+    return base;
+  }, [department, city]);
 
   const salaryMonthly = useMemo(() => {
     const clean = salaryInput.replace(/\D/g, "");
@@ -360,7 +378,29 @@ export default function NuevaVacantePage() {
   useEffect(() => {
     let isMounted = true;
 
-    async function loadCompanyInfo() {
+    async function loadCompanyAndSourceJob() {
+      const searchParams =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search)
+          : null;
+      const editParam = searchParams?.get("edit")?.trim() || null;
+      const duplicateParam = searchParams?.get("duplicate")?.trim() || null;
+      const detectedMode: "create" | "edit" | "duplicate" = editParam
+        ? "edit"
+        : duplicateParam
+        ? "duplicate"
+        : "create";
+      const targetJobId = editParam || duplicateParam || null;
+
+      if (isMounted) {
+        setFormMode(detectedMode);
+        setEditJobId(editParam);
+        setSourceJobError(null);
+        if (detectedMode !== "create") {
+          setLoadingSourceJob(true);
+        }
+      }
+
       try {
         fetchOfficialWhatsAppSalesNumber(supabase)
           .then((officialPhone) => {
@@ -373,7 +413,10 @@ export default function NuevaVacantePage() {
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (!user || !isMounted) return;
+        if (!user || !isMounted) {
+          if (isMounted) setLoadingSourceJob(false);
+          return;
+        }
 
         const { data: comp } = await supabase
           .from("companies")
@@ -383,23 +426,48 @@ export default function NuevaVacantePage() {
           .eq("owner_id", user.id)
           .maybeSingle();
 
-        if (comp && isMounted) {
-          setCompanyId(comp.id);
-          if (comp.company_name) {
-            setCompanyName(comp.company_name);
+        if (!comp) {
+          if (isMounted) {
+            setCreditsLoaded(true);
+            if (detectedMode !== "create") {
+              setSourceJobError(
+                "No pudimos verificar la empresa asociada a tu cuenta para cargar esta vacante."
+              );
+              setLoadingSourceJob(false);
+            }
           }
-          setPlanName(formatPlanDisplayName(comp.plan_name));
 
-          const nextBalances: JobCreditBalances = {
-            credits_job_posts: Number(comp.credits_job_posts ?? 0),
-            credits_featured: Number(comp.credits_featured ?? 0),
-            credits_urgent: Number(comp.credits_urgent ?? 0),
-            credits_flash: Number(comp.credits_flash ?? 0),
-            credits_confidential: Number(comp.credits_confidential ?? 0),
-          };
-          setCreditBalances(nextBalances);
-          setCreditsLoaded(true);
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("id", user.id)
+            .maybeSingle();
 
+          if (prof?.full_name && isMounted) {
+            setCompanyName(prof.full_name);
+          }
+          return;
+        }
+
+        if (!isMounted) return;
+
+        setCompanyId(comp.id);
+        if (comp.company_name) {
+          setCompanyName(comp.company_name);
+        }
+        setPlanName(formatPlanDisplayName(comp.plan_name));
+
+        const nextBalances: JobCreditBalances = {
+          credits_job_posts: Number(comp.credits_job_posts ?? 0),
+          credits_featured: Number(comp.credits_featured ?? 0),
+          credits_urgent: Number(comp.credits_urgent ?? 0),
+          credits_flash: Number(comp.credits_flash ?? 0),
+          credits_confidential: Number(comp.credits_confidential ?? 0),
+        };
+        setCreditBalances(nextBalances);
+        setCreditsLoaded(true);
+
+        if (detectedMode === "create") {
           if (nextBalances.credits_featured <= 0) setIsFeatured(false);
           if (nextBalances.credits_urgent <= 0) setIsUrgent(false);
           if (nextBalances.credits_flash <= 0) setIsFlash(false);
@@ -417,28 +485,196 @@ export default function NuevaVacantePage() {
           return;
         }
 
-        if (isMounted) {
-          setCreditsLoaded(true);
+        // Modo Editar o Duplicar: consultar vacante garantizando propiedad (.eq("company_id", comp.id))
+        if (!targetJobId) {
+          setSourceJobError("Identificador de vacante inválido.");
+          setLoadingSourceJob(false);
+          return;
         }
 
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", user.id)
+        const { data: job, error: jobErr } = await supabase
+          .from("job_posts")
+          .select("*")
+          .eq("id", targetJobId)
+          .eq("company_id", comp.id)
           .maybeSingle();
 
-        if (prof?.full_name && isMounted) {
-          setCompanyName(prof.full_name);
+        if (!isMounted) return;
+
+        if (jobErr || !job) {
+          setSourceJobError(
+            "No encontramos la vacante solicitada o no pertenece a tu empresa."
+          );
+          setLoadingSourceJob(false);
+          return;
         }
+
+        if (detectedMode === "edit" && job.closed_at) {
+          setSourceJobError(
+            "Esta vacante ya se encuentra cerrada y archivada, por lo que no puede editarse. Puedes duplicarla como plantilla desde Mis Vacantes."
+          );
+          setLoadingSourceJob(false);
+          return;
+        }
+
+        setSourceJobTitle(job.title || null);
+
+        // Precarga completa de campos del formulario
+        const rawTitle = String(job.title || "").trim();
+        if (detectedMode === "duplicate") {
+          const alreadyCopy = /\(copia\)$/i.test(rawTitle);
+          setTitle(alreadyCopy ? rawTitle : `${rawTitle} (Copia)`);
+        } else {
+          setTitle(rawTitle);
+        }
+
+        setTitleComplement(job.title_complement || "");
+
+        const resolvedRole = normalizeSecurityRole(
+          job.role_required || "Guarda de seguridad"
+        );
+        const resolvedSegment: ProfileSegment =
+          job.profile_segment === "administrativo" ||
+          job.profile_segment === "operativo"
+            ? job.profile_segment
+            : inferProfileSegment(resolvedRole);
+
+        setProfileSegment(resolvedSegment);
+        setRoleRequired(resolvedRole);
+        setDescription(job.description || "");
+
+        const resolvedDept =
+          job.department && COLOMBIA_DEPARTMENTS_CITIES[job.department]
+            ? job.department
+            : findDepartmentByCity(job.city || comp.city || "Bogotá D.C.");
+        const deptCities = COLOMBIA_DEPARTMENTS_CITIES[resolvedDept] || [];
+        const rawCity = job.city || comp.city || "Bogotá D.C.";
+        const matchedCity = deptCities.find(
+          (c) => c.toLowerCase() === rawCity.toLowerCase()
+        );
+        setDepartment(resolvedDept);
+        setCity(matchedCity || rawCity);
+
+        setPostalCodeZone(
+          job.postal_code_zone ||
+            (job.zone_neighborhood && job.zone_neighborhood !== "Zona Principal"
+              ? job.zone_neighborhood
+              : "")
+        );
+        setInterviewAddress(job.interview_address || "");
+        setShift(normalizeShift(job.shift || "2x2x2"));
+        setWorkModality(job.work_modality || WORK_MODALITIES[0]);
+        setContractType(job.contract_type || CONTRACT_TYPES[0]);
+        setSalaryInput(
+          job.salary_monthly ? String(Math.round(Number(job.salary_monthly))) : "1950000"
+        );
+        setIncludesSurcharges(job.includes_surcharges !== false);
+        setVacanciesCount(Math.max(1, Number(job.vacancies_count ?? 1)));
+        setHireDate(
+          job.hire_date ? String(job.hire_date).split("T")[0] : ""
+        );
+
+        const expYears = Number(job.min_experience_years ?? 1);
+        const clampedExp = Number.isFinite(expYears)
+          ? Math.max(0, Math.min(15, Math.round(expYears)))
+          : 1;
+        setExperienceKey(String(clampedExp));
+
+        setMinEducationLevel(
+          job.min_education_level || "Bachillerato / Educación Media"
+        );
+        setRequiredSkills(
+          Array.isArray(job.required_skills)
+            ? job.required_skills.filter(
+                (s: unknown): s is string => typeof s === "string" && s.trim().length > 0
+              )
+            : []
+        );
+        setRequiredLanguages(
+          Array.isArray(job.required_languages)
+            ? job.required_languages.filter(
+                (l: any) => l && typeof l.language === "string"
+              )
+            : []
+        );
+
+        setRequiresCourse(Boolean(job.requires_active_course));
+        setRequiresMilitaryBooklet(Boolean(job.requires_military_booklet));
+        setRequiresMotorcycle(Boolean(job.requires_motorcycle));
+        setMinMotorcycleCc(Number(job.min_motorcycle_cc || 150));
+        setRequiresLicense(Boolean(job.requires_license));
+        setLicenseClassRequired(job.license_class_required || "A2");
+        setRequiresTravelAvailability(Boolean(job.requires_travel_availability));
+        setRequiresRelocation(Boolean(job.requires_relocation));
+        setInclusiveDisability(Boolean(job.inclusive_disability));
+
+        setShowContactEmail(Boolean(job.show_contact_email));
+        setShowContactPhone(Boolean(job.show_contact_phone));
+        setShowContactAddress(Boolean(job.show_contact_address));
+
+        if (Array.isArray(job.screening_questions)) {
+          const normalizedQuestions: ScreeningQuestionItem[] =
+            job.screening_questions
+              .filter(
+                (q: any) => q && typeof q.question === "string" && q.question.trim()
+              )
+              .slice(0, 5)
+              .map((q: any, idx: number) => {
+                const qType: "cerrada" | "abierta" =
+                  q.type === "abierta" ? "abierta" : "cerrada";
+                return {
+                  id:
+                    detectedMode === "duplicate"
+                      ? `sq_${Date.now()}_${idx}`
+                      : String(q.id || `sq_${idx}`),
+                  question: q.question.trim(),
+                  type: qType,
+                  ideal_answer:
+                    qType === "cerrada"
+                      ? q.ideal_answer === "No"
+                        ? "No"
+                        : "Sí"
+                      : undefined,
+                };
+              });
+          setScreeningQuestions(normalizedQuestions);
+        } else {
+          setScreeningQuestions([]);
+        }
+
+        // Potenciadores pagos según modo
+        if (detectedMode === "duplicate") {
+          // En duplicado, los 4 potenciadores pagos siempre arrancan en false
+          setIsFeatured(false);
+          setIsUrgent(false);
+          setIsFlash(false);
+          setHideCompanyName(false);
+          setCustomCompanyAlias("");
+        } else {
+          // En edición, precargar el estado actual en solo lectura
+          setIsFeatured(Boolean(job.is_featured));
+          setIsUrgent(Boolean(job.is_urgent || job.is_urgent_relief));
+          setIsFlash(Boolean(job.is_flash));
+          setHideCompanyName(Boolean(job.hide_company_name));
+          setCustomCompanyAlias(job.custom_company_alias || "");
+        }
+
+        setLoadingSourceJob(false);
       } catch (err) {
-        console.error("Error loading company info:", err);
+        console.error("Error loading company or source job:", err);
         if (isMounted) {
           setCreditsLoaded(true);
+          if (detectedMode !== "create") {
+            setSourceJobError(
+              "Ocurrió un error al cargar los datos de la vacante."
+            );
+          }
+          setLoadingSourceJob(false);
         }
       }
     }
 
-    loadCompanyInfo();
+    loadCompanyAndSourceJob();
     return () => {
       isMounted = false;
     };
@@ -637,7 +873,9 @@ export default function NuevaVacantePage() {
       return;
     }
 
-    if (creditsLoaded && creditBalances.credits_job_posts <= 0) {
+    const isEditing = formMode === "edit" && Boolean(editJobId);
+
+    if (!isEditing && creditsLoaded && creditBalances.credits_job_posts <= 0) {
       setErrorMessage(
         "No tienes unidades de publicación de vacantes disponibles. Recarga tu paquete o mejora tu plan para publicar."
       );
@@ -660,7 +898,7 @@ export default function NuevaVacantePage() {
           .eq("owner_id", user.id)
           .maybeSingle();
 
-        if (!comp) {
+        if (!comp && !isEditing) {
           const { data: prof } = await supabase
             .from("profiles")
             .select("full_name, phone_whatsapp")
@@ -707,7 +945,9 @@ export default function NuevaVacantePage() {
 
       if (!resolvedCompanyId) {
         setErrorMessage(
-          "No se pudo identificar tu empresa autenticada para descontar las unidades de publicación."
+          isEditing
+            ? "No se pudo identificar tu empresa autenticada para guardar los cambios."
+            : "No se pudo identificar tu empresa autenticada para descontar las unidades de publicación."
         );
         return;
       }
@@ -717,7 +957,101 @@ export default function NuevaVacantePage() {
       const normalizedShift = normalizeShift(shift);
       const resolvedTitle = title.trim() || `${roleLabel} - ${city}`;
 
-      // Consumo atómico de unidades de publicación y potenciadores en Supabase
+      const cleanedScreeningQuestions: ScreeningQuestionItem[] =
+        screeningQuestions
+          .filter((q) => q.question.trim().length > 0)
+          .slice(0, 5)
+          .map((q) =>
+            q.type === "cerrada"
+              ? {
+                  id: q.id,
+                  question: q.question.trim(),
+                  type: "cerrada",
+                  ideal_answer: q.ideal_answer || "Sí",
+                }
+              : {
+                  id: q.id,
+                  question: q.question.trim(),
+                  type: "abierta",
+                }
+          );
+
+      // MODO EDICIÓN: NO descontar créditos ni incluir potenciadores pagos en el UPDATE
+      if (isEditing && editJobId) {
+        const editPayload = {
+          title: resolvedTitle,
+          role_required: normalizedRoleRequired,
+          profile_segment: profileSegment,
+          city,
+          zone_neighborhood: postalCodeZone.trim() || "Zona Principal",
+          shift: normalizedShift,
+          salary_monthly: salaryMonthly,
+          includes_surcharges: includesSurcharges,
+          requires_active_course: requiresCourse,
+          requires_motorcycle: requiresMotorcycle,
+          min_motorcycle_cc: requiresMotorcycle ? minMotorcycleCc : null,
+          requires_military_booklet: requiresMilitaryBooklet,
+          min_experience_years: resolveExperienceYearsInt(experienceKey),
+          is_strict_filter: isStrictFilter,
+          description:
+            description.trim() ||
+            "Control de accesos, rondas preventivas y cumplimiento de protocolos de seguridad.",
+          interview_address: interviewAddress.trim() || null,
+          title_complement: titleComplement.trim() || null,
+          department,
+          postal_code_zone: postalCodeZone.trim() || null,
+          work_modality: workModality,
+          contract_type: contractType,
+          vacancies_count: Math.max(1, Number(vacanciesCount) || 1),
+          hire_date: hireDate || null,
+          min_education_level: minEducationLevel,
+          required_languages: requiredLanguages,
+          required_skills: requiredSkills,
+          requires_license: requiresLicense,
+          license_class_required: requiresLicense
+            ? licenseClassRequired.trim() || null
+            : null,
+          requires_travel_availability: requiresTravelAvailability,
+          requires_relocation: requiresRelocation,
+          inclusive_disability: inclusiveDisability,
+          ...(hideCompanyName
+            ? {
+                custom_company_alias:
+                  customCompanyAlias.trim() ||
+                  "Importante empresa de seguridad privada",
+              }
+            : {}),
+          show_contact_email: showContactEmail,
+          show_contact_phone: showContactPhone,
+          show_contact_address: showContactAddress,
+          screening_questions: cleanedScreeningQuestions,
+          updated_at: new Date().toISOString(),
+        };
+
+        const { error: updateErr } = await supabase
+          .from("job_posts")
+          .update(editPayload)
+          .eq("id", editJobId)
+          .eq("company_id", resolvedCompanyId);
+
+        if (updateErr) {
+          console.error("Error updating job_posts:", updateErr);
+          setErrorMessage(
+            `Error al guardar los cambios de la vacante: ${
+              updateErr.message || "No fue posible actualizar la vacante."
+            }`
+          );
+          return;
+        }
+
+        setSuccessToast(true);
+        setTimeout(() => {
+          router.push("/empresa/vacantes");
+        }, 1000);
+        return;
+      }
+
+      // Consumo atómico de unidades de publicación y potenciadores en Supabase (Crear / Duplicar)
       const { data: rpcRawData, error: rpcError } = await supabase.rpc(
         "consume_job_publication_credits",
         {
@@ -746,25 +1080,6 @@ export default function NuevaVacantePage() {
         );
         return;
       }
-
-      const cleanedScreeningQuestions: ScreeningQuestionItem[] =
-        screeningQuestions
-          .filter((q) => q.question.trim().length > 0)
-          .slice(0, 5)
-          .map((q) =>
-            q.type === "cerrada"
-              ? {
-                  id: q.id,
-                  question: q.question.trim(),
-                  type: "cerrada",
-                  ideal_answer: q.ideal_answer || "Sí",
-                }
-              : {
-                  id: q.id,
-                  question: q.question.trim(),
-                  type: "abierta",
-                }
-          );
 
       const payload = {
         // Columnas originales retrocompatibles
@@ -890,8 +1205,10 @@ export default function NuevaVacantePage() {
     EXPERIENCE_OPTIONS.find((e) => String(e.value) === experienceKey)?.label ||
     "1 año";
 
+  const isEditMode = formMode === "edit";
+  const isDuplicateMode = formMode === "duplicate";
   const hasJobPostCredits = creditBalances.credits_job_posts > 0;
-  const isOutOfJobCredits = creditsLoaded && !hasJobPostCredits;
+  const isOutOfJobCredits = !isEditMode && creditsLoaded && !hasJobPostCredits;
 
   const jobPackUpgradeLink = generateBoostUpgradeLink({
     companyName,
@@ -934,37 +1251,107 @@ export default function NuevaVacantePage() {
   const isConfidentialLocked =
     creditsLoaded && creditBalances.credits_confidential <= 0;
 
+  if (loadingSourceJob) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-12 shadow-sm text-center space-y-3">
+        <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-sm font-bold text-slate-800">
+          {isEditMode
+            ? "Cargando datos de la vacante para editar..."
+            : "Cargando plantilla de vacante para duplicar..."}
+        </p>
+        <p className="text-xs text-slate-500">
+          Verificando propiedad y precargando configuración de la convocatoria.
+        </p>
+      </div>
+    );
+  }
+
+  if (sourceJobError) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm max-w-2xl mx-auto space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" strokeWidth={1.75} />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-base font-bold text-slate-900">
+              {isEditMode
+                ? "No es posible editar esta vacante"
+                : "No es posible duplicar esta vacante"}
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {sourceJobError}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <Link
+            href="/empresa/vacantes"
+            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm"
+          >
+            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <span>Volver a Mis Vacantes</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-12">
-      {/* Page Header Estilo Computrabajo Empresas */}
+      {/* Page Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Publicador Profesional de Vacantes
+              {isEditMode
+                ? "Editar Vacante"
+                : isDuplicateMode
+                ? "Duplicar Vacante como Plantilla"
+                : "Publicador Profesional de Vacantes"}
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-              Seguridad Privada Colombia
+              {isEditMode ? (
+                <>
+                  <Pencil className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                  Edición sin costo adicional
+                </>
+              ) : isDuplicateMode ? (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                  Plantilla duplicada
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                  Seguridad Privada Colombia
+                </>
+              )}
             </span>
-            <span
-              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border tabular-nums ${
-                isOutOfJobCredits
-                  ? "text-amber-800 bg-amber-50 border-amber-200"
-                  : "text-slate-800 bg-slate-50 border-slate-200"
-              }`}
-            >
-              <Briefcase className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-              <span>
-                Vacantes disponibles:{" "}
-                <strong className="font-mono font-bold">
-                  {creditsLoaded ? creditBalances.credits_job_posts : "..."}
-                </strong>
+            {!isEditMode && (
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border tabular-nums ${
+                  isOutOfJobCredits
+                    ? "text-amber-800 bg-amber-50 border-amber-200"
+                    : "text-slate-800 bg-slate-50 border-slate-200"
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                <span>
+                  Vacantes disponibles:{" "}
+                  <strong className="font-mono font-bold">
+                    {creditsLoaded ? creditBalances.credits_job_posts : "..."}
+                  </strong>
+                </span>
               </span>
-            </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Configura visibilidad, condiciones laborales, requerimientos del candidato y preguntas de filtrado en 4 pasos claros.
+            {isEditMode
+              ? "Actualiza las condiciones laborales, requisitos del perfil o preguntas filtro sin consumir créditos adicionales."
+              : "Configura visibilidad, condiciones laborales, requerimientos del candidato y preguntas de filtrado en 4 pasos claros."}
           </p>
         </div>
 
@@ -977,7 +1364,24 @@ export default function NuevaVacantePage() {
         </Link>
       </div>
 
-      {/* AVISO CORPORATIVO SI NO HAY UNIDADES DE PUBLICACIÓN DE VACANTES */}
+      {/* BANNER DISCRETO DE DUPLICACIÓN */}
+      {isDuplicateMode && (
+        <div className="p-4 rounded-xl border border-[#D5E6F5] bg-[#EAF3FA] text-[#0B3B70] text-xs flex items-start gap-2.5 shadow-sm">
+          <Copy className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={1.75} />
+          <div>
+            <span className="font-semibold">
+              Duplicando vacante como plantilla — esta publicación consumirá 1 unidad de vacante.
+            </span>
+            {sourceJobTitle && (
+              <span className="text-slate-600 block mt-0.5">
+                Basada en: {sourceJobTitle}. Los potenciadores pagos se desmarcaron por defecto para que elijas cuáles activar.
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* AVISO CORPORATIVO SI NO HAY UNIDADES DE PUBLICACIÓN DE VACANTES (NUNCA EN EDICIÓN) */}
       {isOutOfJobCredits && (
         <div className="p-5 rounded-xl border border-amber-200 bg-amber-50 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
           <div className="flex items-start gap-3">
@@ -1019,7 +1423,9 @@ export default function NuevaVacantePage() {
         <div className="p-4 rounded-2xl bg-emerald-600 text-white text-xs font-semibold flex items-center gap-2.5 shadow-md">
           <CheckCircle2 className="w-4 h-4 text-white" strokeWidth={1.75} />
           <span>
-            ¡Vacante publicada con éxito! Redirigiendo a tu bandeja ATS...
+            {isEditMode
+              ? "Cambios guardados con éxito. Redirigiendo a Mis Vacantes..."
+              : "Vacante publicada con éxito. Redirigiendo a tu bandeja ATS..."}
           </span>
         </div>
       )}
@@ -1040,7 +1446,8 @@ export default function NuevaVacantePage() {
         </div>
       )}
 
-      {/* PLANTILLAS RÁPIDAS DEL SECTOR SEGURIDAD (1 CLIC) */}
+      {/* PLANTILLAS RÁPIDAS DEL SECTOR SEGURIDAD (SOLO CREACIÓN / DUPLICADO) */}
+      {!isEditMode && (
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
           <div className="flex items-center gap-2">
@@ -1106,6 +1513,7 @@ export default function NuevaVacantePage() {
           })}
         </div>
       </div>
+      )}
 
       {/* 2-COLUMN WORKSPACE: FORM (8 cols) + LIVE CARD PREVIEW (4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1140,21 +1548,28 @@ export default function NuevaVacantePage() {
                   </p>
                 </div>
               </div>
-              <div
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border tabular-nums ${
-                  isOutOfJobCredits
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]"
-                }`}
-              >
-                <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                <span>
-                  Vacantes disponibles:{" "}
-                  <strong className="font-mono font-bold">
-                    {creditsLoaded ? creditBalances.credits_job_posts : "..."}
-                  </strong>
-                </span>
-              </div>
+              {isEditMode ? (
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border bg-emerald-50 text-emerald-800 border-emerald-200">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>Edición sin consumo de créditos</span>
+                </div>
+              ) : (
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border tabular-nums ${
+                    isOutOfJobCredits
+                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                      : "bg-[#EAF3FA] text-[#0B3B70] border-[#D5E6F5]"
+                  }`}
+                >
+                  <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>
+                    Vacantes disponibles:{" "}
+                    <strong className="font-mono font-bold">
+                      {creditsLoaded ? creditBalances.credits_job_posts : "..."}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Selector segmentado de Tipo de Vacante (Operativo vs Administrativo) */}
@@ -1255,7 +1670,95 @@ export default function NuevaVacantePage() {
               )}
             </div>
 
-            {/* Tarjetas interactivas de visibilidad con candados reales */}
+            {/* Potenciadores pagos: solo lectura en modo edición; interactivos en crear/duplicar */}
+            {isEditMode ? (
+              <div className="space-y-3">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2">
+                  <Info
+                    className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5"
+                    strokeWidth={1.75}
+                  />
+                  <span>
+                    Los potenciadores se definen al publicar y no generan cargos adicionales al editar.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    {
+                      key: "featured",
+                      label: "Oferta destacada",
+                      desc: "Resalta tu oferta en el listado",
+                      active: isFeatured,
+                      Icon: Award,
+                    },
+                    {
+                      key: "urgent",
+                      label: "Oferta urgente",
+                      desc: "Prioriza disponibilidad inmediata",
+                      active: isUrgent,
+                      Icon: AlertCircle,
+                    },
+                    {
+                      key: "flash",
+                      label: "Oferta flash",
+                      desc: "Notificación inmediata a candidatos",
+                      active: isFlash,
+                      Icon: Zap,
+                    },
+                    {
+                      key: "confidential",
+                      label: "Ocultar nombre de la empresa",
+                      desc: "Publicación confidencial con alias",
+                      active: hideCompanyName,
+                      Icon: EyeOff,
+                    },
+                  ].map((booster) => {
+                    const BoosterIcon = booster.Icon;
+                    return (
+                      <div
+                        key={booster.key}
+                        aria-readonly="true"
+                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
+                          booster.active
+                            ? "bg-[#EAF3FA]/60 border-[#D5E6F5]"
+                            : "bg-slate-50 border-slate-200 opacity-80"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                              booster.active
+                                ? "bg-[#0B3B70] text-white"
+                                : "bg-white border border-slate-200 text-slate-400"
+                            }`}
+                          >
+                            <BoosterIcon className="w-4 h-4" strokeWidth={1.75} />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-xs font-bold text-slate-900 block truncate">
+                              {booster.label}
+                            </span>
+                            <span className="text-[11px] text-slate-500 block truncate">
+                              {booster.desc}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                            booster.active
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : "bg-white text-slate-500 border-slate-200"
+                          }`}
+                        >
+                          {booster.active ? "Activo" : "Inactivo"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Oferta destacada */}
               <div
@@ -1647,6 +2150,7 @@ export default function NuevaVacantePage() {
                 </span>
               </div>
             </div>
+            )}
 
             {hideCompanyName && (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
@@ -2684,11 +3188,13 @@ export default function NuevaVacantePage() {
             </button>
           </section>
 
-          {/* BOTÓN FINAL DE PUBLICACIÓN */}
+          {/* BOTÓN FINAL DE PUBLICACIÓN / GUARDADO */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="text-xs text-slate-500 space-y-0.5">
               <div>
-                Al publicar, la vacante queda activa inmediatamente en el buscador nacional y en tu bandeja ATS.
+                {isEditMode
+                  ? "Los cambios se reflejarán de inmediato en tu vacante sin consumir unidades adicionales."
+                  : "Al publicar, la vacante queda activa inmediatamente en el buscador nacional y en tu bandeja ATS."}
               </div>
               {isOutOfJobCredits && (
                 <div className="text-amber-800 font-semibold">
@@ -2704,12 +3210,21 @@ export default function NuevaVacantePage() {
               {loading ? (
                 <span className="flex items-center gap-2">
                   <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Publicando Vacante...
+                  {isEditMode ? "Guardando Cambios..." : "Publicando Vacante..."}
                 </span>
               ) : isOutOfJobCredits ? (
                 <>
                   <Lock className="w-4 h-4" strokeWidth={1.75} />
                   <span>Publicar Vacante</span>
+                </>
+              ) : isEditMode ? (
+                <>
+                  <Check className="w-4 h-4" strokeWidth={1.75} />
+                  <span>
+                    {dataLeakFindings.length > 0 && leakWarningAcknowledged
+                      ? "Guardar Cambios de Todas Formas"
+                      : "Guardar Cambios"}
+                  </span>
                 </>
               ) : (
                 <>

@@ -35,6 +35,9 @@ import {
   Eye,
   EyeOff,
   SlidersHorizontal,
+  Lock,
+  Save,
+  AlertCircle,
 } from "lucide-react";
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
@@ -46,6 +49,7 @@ import {
 } from "@/components/empresa/CandidateCvModal";
 import {
   ApplicationStatus,
+  ProfileSegment,
   SecurityRoleType,
   SecurityStudyOrderSelection,
   SecurityStudyType,
@@ -53,7 +57,10 @@ import {
 } from "@/types/database";
 import { generateInterviewCitationLink } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
-import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
+import {
+  formatSecurityRoleLabel,
+  inferProfileSegment,
+} from "@/lib/utils/roleNormalizer";
 import { formatShiftLabel } from "@/lib/utils/shiftNormalizer";
 import {
   calculateCandidateMatchScore,
@@ -73,6 +80,7 @@ interface ATSCandidate {
   phone_whatsapp: string;
   avatar_url?: string | null;
   is_verified?: boolean;
+  profile_segment?: ProfileSegment | null;
   department: string;
   city: string;
   locality?: string;
@@ -113,6 +121,7 @@ interface ATSCandidate {
   match_breakdown: MatchScoreBreakdown;
   status: ApplicationStatus | string;
   is_read: boolean;
+  recruiter_notes?: string | null;
   applied_at?: string;
   screening_answers?: unknown;
   bio_summary?: string | null;
@@ -236,6 +245,19 @@ export default function ATSVacantePage() {
   const [sortMode, setSortMode] = useState<SortModeKey>("match_desc");
   const [showMobileFilters, setShowMobileFilters] = useState(false);
 
+  // Notas internas privadas del reclutador en panel inline
+  const [inlineNotesDraft, setInlineNotesDraft] = useState("");
+  const [savingInlineNotes, setSavingInlineNotes] = useState(false);
+  const [inlineNotesFeedback, setInlineNotesFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setInlineNotesDraft(selectedCandidate?.recruiter_notes || "");
+    setInlineNotesFeedback(null);
+  }, [selectedCandidate?.id, selectedCandidate?.recruiter_notes]);
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       const savedCredits = localStorage.getItem("fv_company_credits");
@@ -323,7 +345,7 @@ export default function ATSVacantePage() {
         let rawApps: any[] = [];
         const { data: apps, error: appsErr } = await supabase
           .from("applications")
-          .select("*, profiles(*)")
+          .select("*, recruiter_notes, profiles(*)")
           .eq("job_id", vacancyId)
           .order("created_at", { ascending: false });
 
@@ -333,7 +355,7 @@ export default function ATSVacantePage() {
           // Respaldo anti-join: consulta directa sin JOIN a profiles
           const { data: directApps } = await supabase
             .from("applications")
-            .select("*")
+            .select("*, recruiter_notes")
             .eq("job_id", vacancyId)
             .order("created_at", { ascending: false });
           if (Array.isArray(directApps)) {
@@ -501,6 +523,11 @@ export default function ATSVacantePage() {
                 candProf?.is_verified === true &&
                   candProf?.verification_status === "aprobado"
               ),
+              profile_segment:
+                candProf?.profile_segment === "administrativo" ||
+                candProf?.profile_segment === "operativo"
+                  ? candProf.profile_segment
+                  : inferProfileSegment(candProf?.primary_role),
               department: candDepartment,
               city: candCity,
               locality: candProf.locality_neighborhood || candProf.locality,
@@ -569,6 +596,8 @@ export default function ATSVacantePage() {
               match_breakdown: matchResult.breakdown,
               status: (a.status as ApplicationStatus) || "postulado",
               is_read: isReadResolved,
+              recruiter_notes:
+                typeof a.recruiter_notes === "string" ? a.recruiter_notes : null,
               applied_at: a.created_at,
               screening_answers: a.screening_answers ?? null,
               bio_summary: candProf.bio_summary || null,
@@ -626,6 +655,10 @@ export default function ATSVacantePage() {
                         typeof updated.is_read === "boolean"
                           ? updated.is_read
                           : c.is_read,
+                      recruiter_notes:
+                        "recruiter_notes" in updated
+                          ? updated.recruiter_notes ?? null
+                          : c.recruiter_notes,
                     }
                   : c
               )
@@ -639,6 +672,10 @@ export default function ATSVacantePage() {
                       typeof updated.is_read === "boolean"
                         ? updated.is_read
                         : prev.is_read,
+                    recruiter_notes:
+                      "recruiter_notes" in updated
+                        ? updated.recruiter_notes ?? null
+                        : prev.recruiter_notes,
                   }
                 : prev
             );
@@ -725,6 +762,73 @@ export default function ATSVacantePage() {
         "No fue posible cargar las postulaciones en este momento. Intenta recargar o contacta soporte."
       );
       setTimeout(() => setNotificationToast(null), 5000);
+    }
+  };
+
+  // Guardar notas internas persistentes del reclutador (`recruiter_notes`, solo visibles para la empresa)
+  const handleSaveRecruiterNotes = async (
+    applicationId: string,
+    notes: string
+  ): Promise<boolean> => {
+    const cleanNotes = notes.trim() || null;
+    const supabase = createClient();
+
+    try {
+      const { error } = await supabase
+        .from("applications")
+        .update({
+          recruiter_notes: cleanNotes,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", applicationId);
+
+      if (error) {
+        console.error("Error saving recruiter notes:", error);
+        return false;
+      }
+
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.id === applicationId ? { ...c, recruiter_notes: cleanNotes } : c
+        )
+      );
+      setSelectedCandidate((prev) =>
+        prev && prev.id === applicationId
+          ? { ...prev, recruiter_notes: cleanNotes }
+          : prev
+      );
+      setSelectedCandidateForDrawer((prev) =>
+        prev && prev.id === applicationId
+          ? { ...prev, recruiter_notes: cleanNotes }
+          : prev
+      );
+
+      return true;
+    } catch (err) {
+      console.error("Exception saving recruiter notes:", err);
+      return false;
+    }
+  };
+
+  const handleSaveInlineNotes = async () => {
+    if (!selectedCandidate || savingInlineNotes) return;
+    setSavingInlineNotes(true);
+    setInlineNotesFeedback(null);
+    const ok = await handleSaveRecruiterNotes(
+      selectedCandidate.id,
+      inlineNotesDraft
+    );
+    setSavingInlineNotes(false);
+    if (ok) {
+      setInlineNotesFeedback({
+        type: "success",
+        text: "Nota guardada",
+      });
+    } else {
+      setInlineNotesFeedback({
+        type: "error",
+        text: "No se pudo guardar la nota. Verifica tu conexión o permisos.",
+      });
     }
   };
 
@@ -1888,15 +1992,31 @@ export default function ATSVacantePage() {
                         </div>
 
                         <div className="pt-2 flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-                            <BadgeCheck
-                              className="w-3.5 h-3.5 text-[#005DA4]"
-                              strokeWidth={2.5}
-                            />
-                            <span>Expediente Verificado • SuperVigilancia</span>
-                          </span>
+                          {selectedCandidate.is_verified === true ? (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                              <BadgeCheck
+                                className="w-3.5 h-3.5 text-emerald-600"
+                                strokeWidth={1.75}
+                              />
+                              <span>
+                                Expediente Verificado
+                                {selectedCandidate.profile_segment !==
+                                "administrativo"
+                                  ? " · SuperVigilancia"
+                                  : ""}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
+                              <Clock
+                                className="w-3.5 h-3.5 text-slate-500"
+                                strokeWidth={1.75}
+                              />
+                              <span>Verificación pendiente</span>
+                            </span>
+                          )}
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
-                            <Eye className="w-3 h-3" />
+                            <Eye className="w-3 h-3" strokeWidth={1.75} />
                             {selectedCandidate.is_read ? "Leído" : "Sin leer"}
                           </span>
                         </div>
@@ -2260,6 +2380,68 @@ export default function ATSVacantePage() {
                       </button>
                     </div>
                   </div>
+
+                  {/* NOTAS INTERNAS PRIVADAS DEL RECLUTADOR (SOLO EMPRESA) */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <Lock
+                          className="w-3.5 h-3.5 text-[#005DA4]"
+                          strokeWidth={1.75}
+                        />
+                        <span className="text-xs font-bold text-slate-900">
+                          Notas internas del reclutador
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-500">
+                          (Solo visibles para tu empresa)
+                        </span>
+                      </div>
+                      {inlineNotesFeedback && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                            inlineNotesFeedback.type === "success"
+                              ? "text-emerald-700"
+                              : "text-rose-700"
+                          }`}
+                        >
+                          {inlineNotesFeedback.type === "success" ? (
+                            <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          ) : (
+                            <AlertCircle
+                              className="w-3.5 h-3.5"
+                              strokeWidth={1.75}
+                            />
+                          )}
+                          <span>{inlineNotesFeedback.text}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <textarea
+                      rows={3}
+                      value={inlineNotesDraft}
+                      onChange={(e) => {
+                        setInlineNotesDraft(e.target.value);
+                        if (inlineNotesFeedback) setInlineNotesFeedback(null);
+                      }}
+                      placeholder="Registra comentarios privados sobre entrevista, disponibilidad, referencias o validaciones..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                    />
+
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={handleSaveInlineNotes}
+                        disabled={savingInlineNotes}
+                        className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-8 px-4 font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>
+                          {savingInlineNotes ? "Guardando..." : "Guardar nota"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="p-12 text-center bg-white border border-slate-200 rounded-2xl space-y-2 shadow-sm">
@@ -2295,6 +2477,12 @@ export default function ATSVacantePage() {
           }
           setCvModalCandidateId(null);
         }}
+        recruiterNotes={cvModalCandidate?.recruiter_notes ?? null}
+        onSaveRecruiterNotes={
+          cvModalCandidate
+            ? (notes) => handleSaveRecruiterNotes(cvModalCandidate.id, notes)
+            : undefined
+        }
       />
 
       {/* DRAWER MODAL FOR CANDIDATE RESUME */}
@@ -2306,6 +2494,13 @@ export default function ATSVacantePage() {
           setSelectedCandidateForStudy(selectedCandidateForDrawer);
           setSelectedCandidateForDrawer(null);
         }}
+        recruiterNotes={selectedCandidateForDrawer?.recruiter_notes ?? null}
+        onSaveRecruiterNotes={
+          selectedCandidateForDrawer
+            ? (notes) =>
+                handleSaveRecruiterNotes(selectedCandidateForDrawer.id, notes)
+            : undefined
+        }
       />
 
       {/* B2B MONETIZATION MODAL: ORDER SECURITY STUDY & POLYGRAPH */}
