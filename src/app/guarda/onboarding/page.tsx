@@ -1,36 +1,66 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Shield,
-  User,
-  Phone,
-  MapPin,
-  Calendar,
+  Briefcase,
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
   Upload,
   FileText,
   FileCheck,
-  CreditCard,
   Plus,
   Trash2,
-  Bike,
   Check,
   BadgeCheck,
   AlertCircle,
   ExternalLink,
 } from "lucide-react";
 import { CourseSemaphoreBanner } from "@/components/guarda/CourseSemaphoreBanner";
-import { SecurityRoleType, WorkExperienceItem } from "@/types/database";
+import {
+  ProfileSegment,
+  SecurityRoleType,
+  WorkExperienceItem,
+} from "@/types/database";
 import {
   SECURITY_ROLE_OPTIONS,
   normalizeSecurityRole,
   formatSecurityRoleLabel,
+  inferProfileSegment,
 } from "@/lib/utils/roleNormalizer";
+import {
+  parseWorkExperienceJson,
+  mergeWorkExperienceJson,
+} from "@/lib/utils/workExperienceJson";
+import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import { createClient } from "@/lib/supabase/client";
+
+const OPERATIONAL_ONBOARDING_ROLES = SECURITY_ROLE_OPTIONS.filter(
+  (opt) => opt.value !== "Personal administrativo"
+);
+
+const ADMINISTRATIVE_ONBOARDING_ROLES = [
+  { value: "Personal administrativo", label: "Personal administrativo" },
+  { value: "Talento Humano / Selección", label: "Talento Humano / Selección" },
+  { value: "Facturación y Cartera", label: "Facturación y Cartera" },
+  { value: "Contabilidad y Nómina", label: "Contabilidad y Nómina" },
+  { value: "Asesor Comercial", label: "Asesor Comercial" },
+  { value: "Coordinador Administrativo", label: "Coordinador Administrativo" },
+  {
+    value: "Analista / Auxiliar Administrativo",
+    label: "Analista / Auxiliar Administrativo",
+  },
+  {
+    value: "Recepcionista / Servicio al Cliente",
+    label: "Recepcionista / Servicio al Cliente",
+  },
+  {
+    value: "Gerente / Director de Operaciones",
+    label: "Gerente / Director de Operaciones",
+  },
+];
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -40,16 +70,20 @@ export default function OnboardingPage() {
   const [loading, setLoading] = useState(false);
 
   // STEP 1 STATE
+  const [profileSegment, setProfileSegment] = useState<ProfileSegment>("operativo");
   const [fullName, setFullName] = useState("");
   const [nationalId, setNationalId] = useState("");
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("Bogotá D.C.");
   const [locality, setLocality] = useState("");
-  const [primaryRole, setPrimaryRole] = useState<SecurityRoleType>("vigilante_fijo");
+  const [primaryRole, setPrimaryRole] = useState<SecurityRoleType>("Guarda de seguridad");
   const [yearsExperience, setYearsExperience] = useState(0);
   const [hasMilitaryBooklet, setHasMilitaryBooklet] = useState(false);
   const [hasMotorcycle, setHasMotorcycle] = useState(false);
   const [motorcycleCc, setMotorcycleCc] = useState<number | null>(null);
+  const existingWorkExpJsonRef = useRef<unknown>(null);
+
+  const isAdministrative = profileSegment === "administrativo";
 
   // STEP 2 STATE
   const [courseCompletionDate, setCourseCompletionDate] = useState("");
@@ -82,7 +116,24 @@ export default function OnboardingPage() {
           else if (user.user_metadata?.phone_whatsapp) setPhone(user.user_metadata.phone_whatsapp);
 
           if (user.user_metadata?.primary_role) {
-            setPrimaryRole(normalizeSecurityRole(user.user_metadata.primary_role));
+            const normMetaRole = normalizeSecurityRole(user.user_metadata.primary_role);
+            setPrimaryRole(normMetaRole);
+            if (
+              user.user_metadata?.profile_segment === "administrativo" ||
+              user.user_metadata?.profile_segment === "operativo"
+            ) {
+              setProfileSegment(user.user_metadata.profile_segment);
+            } else {
+              setProfileSegment(inferProfileSegment(normMetaRole));
+            }
+          } else if (
+            user.user_metadata?.profile_segment === "administrativo" ||
+            user.user_metadata?.profile_segment === "operativo"
+          ) {
+            setProfileSegment(user.user_metadata.profile_segment);
+            if (user.user_metadata.profile_segment === "administrativo") {
+              setPrimaryRole("Personal administrativo");
+            }
           }
 
           if (user.user_metadata?.city) {
@@ -104,6 +155,14 @@ export default function OnboardingPage() {
             if (candProfile.primary_role) {
               setPrimaryRole(normalizeSecurityRole(candProfile.primary_role));
             }
+            if (
+              candProfile.profile_segment === "administrativo" ||
+              candProfile.profile_segment === "operativo"
+            ) {
+              setProfileSegment(candProfile.profile_segment);
+            } else if (candProfile.primary_role) {
+              setProfileSegment(inferProfileSegment(candProfile.primary_role));
+            }
             if (candProfile.years_experience !== undefined) {
               setYearsExperience(candProfile.years_experience);
             }
@@ -118,6 +177,19 @@ export default function OnboardingPage() {
             }
             if (candProfile.resume_pdf_url) {
               setExistingResumeUrl(candProfile.resume_pdf_url);
+            }
+            if (candProfile.work_experience_json) {
+              existingWorkExpJsonRef.current = candProfile.work_experience_json;
+              const parsedJson = parseWorkExperienceJson(candProfile.work_experience_json);
+              if (parsedJson.experiences.length > 0) {
+                setExperiences(
+                  parsedJson.experiences.map((exp) => ({
+                    company: exp.company,
+                    role: exp.role || exp.functions || "",
+                    startDate: exp.startDate || "Reciente",
+                  }))
+                );
+              }
             }
           }
         }
@@ -174,7 +246,9 @@ export default function OnboardingPage() {
         {
           id: userId,
           role: "candidate",
-          full_name: fullName.trim() || "Personal Operativo",
+          full_name:
+            fullName.trim() ||
+            (isAdministrative ? "Personal Administrativo" : "Personal Operativo"),
           phone_whatsapp: phone.trim(),
           email: authData.user.email || "",
           updated_at: new Date().toISOString(),
@@ -191,7 +265,7 @@ export default function OnboardingPage() {
         const cleanFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const filePath = `${folder}/${userId}/${Date.now()}_${cleanFileName}`;
 
-        const { data: uploadData, error: uploadError } = await supabase.storage
+        const { error: uploadError } = await supabase.storage
           .from("documents")
           .upload(filePath, file, { upsert: true });
 
@@ -210,7 +284,7 @@ export default function OnboardingPage() {
       if (resumeFile) {
         uploadedResumeUrl = await uploadDoc(resumeFile, "cvs");
       }
-      if (courseFile) {
+      if (courseFile && !isAdministrative) {
         uploadedCourseUrl = await uploadDoc(courseFile, "courses");
       }
       if (cedulaFile) {
@@ -219,42 +293,50 @@ export default function OnboardingPage() {
 
       const validPrimaryRole = normalizeSecurityRole(primaryRole);
       const roleLabel = formatSecurityRoleLabel(primaryRole);
-
+      const finalSegment: ProfileSegment = profileSegment;
       const finalResumeUrl = uploadedResumeUrl || existingResumeUrl || null;
 
-      // 3. Verificar si la fila en public.candidate_profiles ya existe:
+      // 3. Verificar si la fila en public.candidate_profiles ya existe y preservar work_experience_json
       const { data: existingCandProfile } = await supabase
         .from("candidate_profiles")
-        .select("user_id")
+        .select("user_id, work_experience_json")
         .eq("user_id", userId)
         .maybeSingle();
+
+      const mergedWorkExpJson = mergeWorkExperienceJson(
+        existingCandProfile?.work_experience_json ?? existingWorkExpJsonRef.current,
+        { experiences }
+      );
+
+      const candidatePayload = {
+        national_id: nationalId.trim() || `CC-${userId.slice(0, 8)}`,
+        city,
+        locality_neighborhood: locality,
+        primary_role: validPrimaryRole,
+        profile_segment: finalSegment,
+        years_experience: yearsExperience,
+        has_military_booklet: isAdministrative ? false : hasMilitaryBooklet,
+        has_own_motorcycle: hasMotorcycle,
+        motorcycle_cc: hasMotorcycle ? motorcycleCc : null,
+        available_immediately: true,
+        resume_pdf_url: finalResumeUrl,
+        work_experience_json: mergedWorkExpJson,
+        updated_at: new Date().toISOString(),
+      };
 
       if (existingCandProfile) {
         const { error: updateErr } = await supabase
           .from("candidate_profiles")
-          .update({
-            national_id: nationalId.trim() || `CC-${userId.slice(0, 8)}`,
-            city,
-            locality_neighborhood: locality,
-            primary_role: validPrimaryRole,
-            years_experience: yearsExperience,
-            has_military_booklet: hasMilitaryBooklet,
-            has_own_motorcycle: hasMotorcycle,
-            motorcycle_cc: hasMotorcycle ? motorcycleCc : null,
-            available_immediately: true,
-            resume_pdf_url: finalResumeUrl,
-            work_experience_json: experiences as any,
-            updated_at: new Date().toISOString(),
-          })
+          .update(candidatePayload)
           .eq("user_id", userId);
 
         if (updateErr) {
-          // Respaldo desacoplado exclusivo para guardar resume_pdf_url sin forzar primary_role si hubiese restricción
           if (finalResumeUrl) {
             const { error: fallbackErr } = await supabase
               .from("candidate_profiles")
               .update({
                 resume_pdf_url: finalResumeUrl,
+                profile_segment: finalSegment,
                 updated_at: new Date().toISOString(),
               })
               .eq("user_id", userId);
@@ -268,18 +350,7 @@ export default function OnboardingPage() {
       } else {
         const { error: insertErr } = await supabase.from("candidate_profiles").insert({
           user_id: userId,
-          national_id: nationalId.trim() || `CC-${userId.slice(0, 8)}`,
-          city,
-          locality_neighborhood: locality,
-          primary_role: validPrimaryRole,
-          years_experience: yearsExperience,
-          has_military_booklet: hasMilitaryBooklet,
-          has_own_motorcycle: hasMotorcycle,
-          motorcycle_cc: hasMotorcycle ? motorcycleCc : null,
-          available_immediately: true,
-          resume_pdf_url: finalResumeUrl,
-          work_experience_json: experiences as any,
-          updated_at: new Date().toISOString(),
+          ...candidatePayload,
         });
 
         if (insertErr) {
@@ -287,25 +358,49 @@ export default function OnboardingPage() {
         }
       }
 
-      // 4. Insert/update candidate_courses si se proporcionó fecha de curso
-      if (courseCompletionDate) {
+      // 4. Solo para perfiles operativos: actualizar o insertar curso en candidate_courses sin duplicar filas
+      if (!isAdministrative && courseCompletionDate) {
         const compDateObj = new Date(courseCompletionDate);
         compDateObj.setFullYear(compDateObj.getFullYear() + 1);
         const computedExpirationDate = compDateObj.toISOString().split("T")[0];
 
-        const { error: courseError } = await supabase.from("candidate_courses").insert({
-          candidate_id: userId,
+        const { data: existingCourse } = await supabase
+          .from("candidate_courses")
+          .select("id")
+          .eq("candidate_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        const coursePayload = {
           course_name: `Reentrenamiento - ${roleLabel}`,
           academy_name: courseAcademy.trim() || "Academia Autorizada SuperVigilancia",
           completion_date: courseCompletionDate,
           expiration_date: computedExpirationDate,
           nro_credencial_supervigilancia: credencialSupervigilancia.trim() || null,
-          certificate_file_url: uploadedCourseUrl,
-          is_verified_by_admin: false,
-        });
+          ...(uploadedCourseUrl ? { certificate_file_url: uploadedCourseUrl } : {}),
+        };
 
-        if (courseError) {
-          console.warn("Aviso al registrar curso:", courseError);
+        if (existingCourse?.id) {
+          const { error: courseUpdateErr } = await supabase
+            .from("candidate_courses")
+            .update(coursePayload)
+            .eq("id", existingCourse.id);
+          if (courseUpdateErr) {
+            console.warn("Aviso al actualizar curso:", courseUpdateErr);
+          }
+        } else {
+          const { error: courseInsertErr } = await supabase
+            .from("candidate_courses")
+            .insert({
+              candidate_id: userId,
+              ...coursePayload,
+              certificate_file_url: uploadedCourseUrl,
+              is_verified_by_admin: false,
+            });
+          if (courseInsertErr) {
+            console.warn("Aviso al registrar curso:", courseInsertErr);
+          }
         }
       }
 
@@ -365,31 +460,41 @@ export default function OnboardingPage() {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1 font-normal">
-            Complete sus datos operativos para activar la compatibilidad automática con empresas de seguridad en Colombia.
+            {isAdministrative
+              ? "Complete su perfil administrativo para conectar con vacantes corporativas en empresas de seguridad en Colombia."
+              : "Complete sus datos operativos para activar la compatibilidad automática con empresas de seguridad en Colombia."}
           </p>
         </div>
 
         {/* Progress Stepper Tabs */}
         <div className="flex items-center gap-2 shrink-0">
-          {[1, 2, 3].map((s) => (
+          {(isAdministrative
+            ? [
+                { id: 1 as const, num: 1, label: "Datos" },
+                { id: 3 as const, num: 2, label: "Documentos" },
+              ]
+            : [
+                { id: 1 as const, num: 1, label: "Datos" },
+                { id: 2 as const, num: 2, label: "Curso" },
+                { id: 3 as const, num: 3, label: "Documentos" },
+              ]
+          ).map((item) => (
             <div
-              key={s}
+              key={item.id}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border tabular-nums transition-all ${
-                step === s
+                step === item.id
                   ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
-                  : step > s
+                  : step > item.id
                   ? "bg-[#EAF3FA] text-[#005DA4] border-[#D5E6F5]"
                   : "bg-white text-slate-400 border-slate-200"
               }`}
             >
-              {step > s ? (
-                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
+              {step > item.id ? (
+                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
               ) : (
-                <span>{s}</span>
+                <span>{item.num}</span>
               )}
-              <span className="hidden sm:inline">
-                {s === 1 ? "Datos" : s === 2 ? "Curso" : "Documentos"}
-              </span>
+              <span className="hidden sm:inline">{item.label}</span>
             </div>
           ))}
         </div>
@@ -406,14 +511,62 @@ export default function OnboardingPage() {
             <div className="space-y-5">
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                  Paso 1: Identificación y Perfil Operativo
+                  {isAdministrative
+                    ? "Paso 1: Identificación y Perfil Administrativo"
+                    : "Paso 1: Identificación y Perfil Operativo"}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Datos de contacto e información clave para postulaciones armadas o motorizadas.
+                  {isAdministrative
+                    ? "Selecciona tu tipo de perfil y especialidad administrativa dentro del sector seguridad."
+                    : "Datos de contacto e información clave para postulaciones operativas, fijas o motorizadas."}
                 </p>
               </div>
 
               <div className="space-y-4">
+                {/* Selector Segmentado: Tipo de Perfil */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Tipo de Perfil
+                  </label>
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSegment("operativo");
+                        if (inferProfileSegment(primaryRole) === "administrativo") {
+                          setPrimaryRole("Guarda de seguridad");
+                        }
+                      }}
+                      className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all ${
+                        !isAdministrative
+                          ? "bg-[#0B3B70] text-white shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">Personal Operativo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSegment("administrativo");
+                        setHasMilitaryBooklet(false);
+                        if (inferProfileSegment(primaryRole) !== "administrativo") {
+                          setPrimaryRole("Personal administrativo");
+                        }
+                      }}
+                      className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all ${
+                        isAdministrative
+                          ? "bg-[#0B3B70] text-white shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">Personal Administrativo</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Nombre Completo (como en Cédula)
@@ -422,7 +575,7 @@ export default function OnboardingPage() {
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                    className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                   />
                 </div>
 
@@ -435,7 +588,7 @@ export default function OnboardingPage() {
                       type="text"
                       value={nationalId}
                       onChange={(e) => setNationalId(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     />
                   </div>
                   <div>
@@ -446,7 +599,7 @@ export default function OnboardingPage() {
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     />
                   </div>
                 </div>
@@ -459,7 +612,7 @@ export default function OnboardingPage() {
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     >
                       <option value="Bogotá D.C.">Bogotá D.C.</option>
                       <option value="Medellín">Medellín</option>
@@ -477,7 +630,7 @@ export default function OnboardingPage() {
                       value={locality}
                       onChange={(e) => setLocality(e.target.value)}
                       placeholder="Ej: Suba, Fontibón"
-                      className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     />
                   </div>
                 </div>
@@ -485,16 +638,27 @@ export default function OnboardingPage() {
                 {/* ROLE CHIPS SELECTION */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-2">
-                    Especialidad Principal en Seguridad Privada:
+                    {isAdministrative
+                      ? "Especialidad o Cargo Administrativo:"
+                      : "Especialidad Principal en Seguridad Privada:"}
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                    {SECURITY_ROLE_OPTIONS.map((opt) => {
+                    {(isAdministrative
+                      ? ADMINISTRATIVE_ONBOARDING_ROLES
+                      : OPERATIONAL_ONBOARDING_ROLES
+                    ).map((opt) => {
                       const isSel = normalizeSecurityRole(primaryRole) === opt.value;
                       return (
                         <button
                           key={opt.value}
                           type="button"
-                          onClick={() => setPrimaryRole(opt.value)}
+                          onClick={() => {
+                            setPrimaryRole(opt.value);
+                            if (inferProfileSegment(opt.value) === "administrativo") {
+                              setProfileSegment("administrativo");
+                              setHasMilitaryBooklet(false);
+                            }
+                          }}
                           className={`p-2.5 rounded-xl text-xs font-semibold border text-left transition-all ${
                             isSel
                               ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
@@ -532,38 +696,77 @@ export default function OnboardingPage() {
                   </div>
                 </div>
 
-                {/* Military booklet & motorcycle switches */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 block">Libreta Militar</span>
-                      <span className="text-[10px] text-slate-500">1ra o 2da clase</span>
+                {/* Military booklet (operativo only) & motorcycle switches */}
+                <div className={`grid grid-cols-1 ${!isAdministrative ? "sm:grid-cols-2" : ""} gap-3 pt-2`}>
+                  {!isAdministrative && (
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold text-slate-800 block">Libreta Militar</span>
+                        <span className="text-[10px] text-slate-500">1ra o 2da clase</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setHasMilitaryBooklet(!hasMilitaryBooklet)}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
+                          hasMilitaryBooklet ? "bg-[#005DA4] justify-end" : "bg-slate-300 justify-start"
+                        }`}
+                      >
+                        <div className="w-5 h-5 rounded-full bg-white shadow-sm" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setHasMilitaryBooklet(!hasMilitaryBooklet)}
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
-                        hasMilitaryBooklet ? "bg-[#005DA4] justify-end" : "bg-slate-300 justify-start"
-                      }`}
-                    >
-                      <div className="w-5 h-5 rounded-full bg-white shadow-sm" />
-                    </button>
-                  </div>
+                  )}
 
-                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 block">Moto Propia</span>
-                      <span className="text-[10px] text-slate-500 tabular-nums">{hasMotorcycle ? `${motorcycleCc} cc` : "No"}</span>
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold text-slate-800 block">Moto Propia</span>
+                        <span className="text-[10px] text-slate-500 tabular-nums">
+                          {hasMotorcycle
+                            ? motorcycleCc
+                              ? `${motorcycleCc} cc`
+                              : "Moto propia"
+                            : "No"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVal = !hasMotorcycle;
+                          setHasMotorcycle(nextVal);
+                          if (!nextVal) setMotorcycleCc(null);
+                        }}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
+                          hasMotorcycle ? "bg-amber-500 justify-end" : "bg-slate-300 justify-start"
+                        }`}
+                      >
+                        <div className="w-5 h-5 rounded-full bg-white shadow-sm" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setHasMotorcycle(!hasMotorcycle)}
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
-                        hasMotorcycle ? "bg-amber-500 justify-end" : "bg-slate-300 justify-start"
-                      }`}
-                    >
-                      <div className="w-5 h-5 rounded-full bg-white shadow-sm" />
-                    </button>
+
+                    {hasMotorcycle && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                          Cilindraje en cc (Opcional)
+                        </label>
+                        <input
+                          type="number"
+                          min={50}
+                          max={2000}
+                          value={motorcycleCc ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              setMotorcycleCc(null);
+                            } else {
+                              const parsed = parseInt(raw, 10);
+                              setMotorcycleCc(Number.isNaN(parsed) ? null : parsed);
+                            }
+                          }}
+                          placeholder="Ej: 150"
+                          className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -571,18 +774,22 @@ export default function OnboardingPage() {
               <div className="pt-3">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
+                  onClick={() => setStep(isAdministrative ? 3 : 2)}
                   className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-11 px-6 w-full flex items-center justify-center gap-2 shadow-sm transition-colors"
                 >
-                  <span>Continuar al Paso 2: Curso SuperVigilancia</span>
-                  <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                  <span>
+                    {isAdministrative
+                      ? "Continuar al Paso 2: Hoja de Vida y Experiencia"
+                      : "Continuar al Paso 2: Curso SuperVigilancia"}
+                  </span>
+                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 </button>
               </div>
             </div>
           )}
 
-          {/* STEP 2: SEMÁFORO DE CURSO */}
-          {step === 2 && (
+          {/* STEP 2: SEMÁFORO DE CURSO (Solo para Personal Operativo) */}
+          {step === 2 && !isAdministrative && (
             <div className="space-y-5">
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-900 tracking-tight">
@@ -602,7 +809,7 @@ export default function OnboardingPage() {
                     type="date"
                     value={courseCompletionDate}
                     onChange={(e) => setCourseCompletionDate(e.target.value)}
-                    className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                    className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                   />
                 </div>
 
@@ -628,7 +835,7 @@ export default function OnboardingPage() {
                     value={courseAcademy}
                     onChange={(e) => setCourseAcademy(e.target.value)}
                     placeholder="Ej: Academia Nacional de Seguridad / Escovigil"
-                    className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                    className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                   />
                 </div>
 
@@ -641,7 +848,7 @@ export default function OnboardingPage() {
                     value={credencialSupervigilancia}
                     onChange={(e) => setCredencialSupervigilancia(e.target.value)}
                     placeholder="SV-89421"
-                    className="w-full h-11 bg-white border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
+                    className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                   />
                 </div>
               </div>
@@ -672,7 +879,9 @@ export default function OnboardingPage() {
             <div className="space-y-5">
               <div className="border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                  Paso 3: Soportes y Hoja de Vida Digital
+                  {isAdministrative
+                    ? "Paso 2: Soportes y Hoja de Vida Digital"
+                    : "Paso 3: Soportes y Hoja de Vida Digital"}
                 </h3>
                 <p className="text-xs text-slate-500">
                   Adjunte su archivo PDF tradicional para que las empresas puedan descargarlo directamente.
@@ -711,19 +920,19 @@ export default function OnboardingPage() {
                   </div>
                 )}
                 {existingResumeUrl && !resumeFile && (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      Hoja de Vida actual cargada en el sistema
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                      <span>Hoja de Vida actual cargada en el sistema</span>
                     </span>
-                    <a
-                      href={existingResumeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-bold underline hover:text-emerald-950 inline-flex items-center gap-1 text-[11px]"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(existingResumeUrl)}
+                      className="font-bold underline hover:text-emerald-950 inline-flex items-center gap-1 text-[11px] self-end sm:self-auto"
                     >
-                      Ver / Descargar archivo <ExternalLink className="w-3 h-3" />
-                    </a>
+                      <span>Ver / Descargar archivo</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                    </button>
                   </div>
                 )}
               </div>
@@ -759,17 +968,17 @@ export default function OnboardingPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <input
                       type="text"
-                      placeholder="Empresa de Seguridad"
+                      placeholder={isAdministrative ? "Empresa u Organización" : "Empresa de Seguridad"}
                       value={newCompany}
                       onChange={(e) => setNewCompany(e.target.value)}
-                      className="h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                      className="h-11 bg-white border border-slate-300 rounded-md px-3 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
                     />
                     <input
                       type="text"
-                      placeholder="Cargo (Ej: Escolta)"
+                      placeholder={isAdministrative ? "Cargo (Ej: Analista de Talento Humano)" : "Cargo (Ej: Escolta)"}
                       value={newRole}
                       onChange={(e) => setNewRole(e.target.value)}
-                      className="h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                      className="h-11 bg-white border border-slate-300 rounded-md px-3 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
                     />
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -778,12 +987,12 @@ export default function OnboardingPage() {
                       placeholder="Años (Ej: 2022 - 2024)"
                       value={newDates}
                       onChange={(e) => setNewDates(e.target.value)}
-                      className="w-full sm:w-2/3 h-10 bg-white border border-slate-300 rounded-xl px-3 text-xs text-slate-900 tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                      className="w-full sm:w-2/3 h-11 bg-white border border-slate-300 rounded-md px-3 text-sm text-slate-900 tabular-nums focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
                     />
                     <button
                       type="button"
                       onClick={handleAddExperience}
-                      className="w-full sm:w-1/3 rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold h-10 inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                      className="w-full sm:w-1/3 rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold h-11 inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                     >
                       <Plus className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                       <span>Agregar</span>
@@ -806,10 +1015,10 @@ export default function OnboardingPage() {
               <div className="flex gap-3 pt-3">
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
+                  onClick={() => setStep(isAdministrative ? 1 : 2)}
                   className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-11 px-6 font-semibold w-1/3 flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                 >
-                  <ArrowLeft className="w-4 h-4" strokeWidth={2} />
+                  <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                   <span>Atrás</span>
                 </button>
                 <button
@@ -825,7 +1034,7 @@ export default function OnboardingPage() {
                     </span>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={2.5} />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
                       <span>Finalizar y Acceder al Feed</span>
                     </>
                   )}
@@ -841,20 +1050,24 @@ export default function OnboardingPage() {
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Vista Previa de Credencial Digital
+                {isAdministrative
+                  ? "Vista Previa de Perfil Profesional"
+                  : "Vista Previa de Credencial Digital"}
               </span>
               <span className="text-[10px] font-bold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
-                Validada SuperVigilancia
+                {isAdministrative
+                  ? "Personal Administrativo"
+                  : "Validada SuperVigilancia"}
               </span>
             </div>
 
-            {/* Precision Security Card Mockup estilo Computrabajo */}
+            {/* Precision Security Card Mockup */}
             <div className="rounded-2xl bg-white p-5 border-[1.5px] border-[#005DA4] shadow-sm space-y-4">
               {/* Brand Header */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-lg bg-[#0B3B70] flex items-center justify-center text-white">
-                    <Shield className="w-4 h-4 text-[#FFE066]" strokeWidth={2} />
+                    <Shield className="w-4 h-4 text-[#FFE066]" strokeWidth={1.75} />
                   </div>
                   <span className="text-xs font-bold tracking-tight text-[#0B3B70]">
                     Fuerza<span className="text-[#005DA4]">Verificada</span>
@@ -866,16 +1079,16 @@ export default function OnboardingPage() {
                 </span>
               </div>
 
-              {/* Officer Details */}
+              {/* Candidate Details */}
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] font-bold text-lg flex items-center justify-center shrink-0">
-                  {fullName ? fullName.charAt(0) : "G"}
+                  {fullName ? fullName.charAt(0).toUpperCase() : isAdministrative ? "A" : "G"}
                 </div>
-                <div>
-                  <h4 className="text-base font-bold text-slate-900 tracking-tight leading-tight">
-                    {fullName || "Nombre del Guarda"}
+                <div className="min-w-0">
+                  <h4 className="text-base font-bold text-slate-900 tracking-tight leading-tight truncate">
+                    {fullName || (isAdministrative ? "Nombre del Candidato" : "Nombre del Guarda")}
                   </h4>
-                  <div className="text-xs font-semibold text-[#005DA4] mt-0.5">
+                  <div className="text-xs font-semibold text-[#005DA4] mt-0.5 truncate">
                     {formatSecurityRoleLabel(primaryRole)}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
@@ -884,29 +1097,62 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
-              {/* Operational Checklist */}
+              {/* Checklist */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-3 border-t border-slate-100">
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                   <span className="text-[10px] text-slate-400 font-bold uppercase block">Experiencia</span>
                   <span className="font-bold text-slate-800 font-mono tabular-nums">{yearsExperience} años</span>
                 </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Libreta Militar</span>
-                  <span className="font-bold text-slate-800">{hasMilitaryBooklet ? "Al día" : "Pendiente"}</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Vehículo</span>
-                  <span className="font-bold text-slate-800 tabular-nums">{hasMotorcycle ? `Moto ${motorcycleCc || 150}cc` : "Sin vehículo"}</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Credencial SV</span>
-                  <span className="font-bold text-[#005DA4] font-mono tabular-nums truncate block">{credencialSupervigilancia || "Por registrar"}</span>
-                </div>
+                {isAdministrative ? (
+                  <>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Segmento</span>
+                      <span className="font-bold text-[#005DA4]">Administrativo</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Vehículo</span>
+                      <span className="font-bold text-slate-800 tabular-nums">
+                        {hasMotorcycle
+                          ? motorcycleCc
+                            ? `Moto ${motorcycleCc} cc`
+                            : "Moto propia"
+                          : "Sin vehículo"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Hoja de Vida</span>
+                      <span className="font-bold text-slate-800 truncate block">
+                        {resumeFile || existingResumeUrl ? "Adjunta" : "Por cargar"}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Libreta Militar</span>
+                      <span className="font-bold text-slate-800">{hasMilitaryBooklet ? "Al día" : "Pendiente"}</span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Vehículo</span>
+                      <span className="font-bold text-slate-800 tabular-nums">
+                        {hasMotorcycle
+                          ? motorcycleCc
+                            ? `Moto ${motorcycleCc} cc`
+                            : "Moto propia"
+                          : "Sin vehículo"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase block">Credencial SV</span>
+                      <span className="font-bold text-[#005DA4] font-mono tabular-nums truncate block">{credencialSupervigilancia || "Por registrar"}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Security Guarantee Seal */}
               <div className="pt-2 text-[11px] text-slate-500 text-center border-t border-slate-100 flex items-center justify-center gap-1.5 font-medium">
-                <BadgeCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={2} />
+                <BadgeCheck className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
                 <span>Verificación de identidad bajo estándar Ley 1581</span>
               </div>
             </div>

@@ -7,6 +7,7 @@ import {
   Shield,
   UserCheck,
   Building2,
+  Briefcase,
   Lock,
   Mail,
   Phone,
@@ -21,11 +22,62 @@ import {
   KeyRound,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { UserRole } from "@/types/database";
+import { ProfileSegment, UserRole } from "@/types/database";
 import {
   SECURITY_ROLE_OPTIONS,
+  ADMINISTRATIVE_SECURITY_ROLES,
   normalizeSecurityRole,
+  inferProfileSegment,
 } from "@/lib/utils/roleNormalizer";
+
+const OPERATIONAL_REGISTRATION_ROLES = SECURITY_ROLE_OPTIONS.filter(
+  (opt) => opt.value !== "Personal administrativo"
+);
+
+const ADMINISTRATIVE_REGISTRATION_ROLES = [
+  { value: "Personal administrativo", label: "Personal administrativo" },
+  ...ADMINISTRATIVE_SECURITY_ROLES.map((r) => ({
+    value: r.label,
+    label: r.label,
+  })),
+];
+
+function resolveSafePostAuthRedirect(
+  rawRedirect: string | null,
+  role: string,
+  defaultPath: string
+): string {
+  if (!rawRedirect) return defaultPath;
+  const trimmed = rawRedirect.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("://") ||
+    trimmed.includes("\\")
+  ) {
+    return defaultPath;
+  }
+
+  const pathname = trimmed.split("?")[0].split("#")[0];
+  if (pathname === "/login" || pathname.startsWith("/auth")) {
+    return defaultPath;
+  }
+
+  if (pathname.startsWith("/admin")) {
+    return role === "admin" ? trimmed : defaultPath;
+  }
+  if (pathname.startsWith("/empresa")) {
+    return role === "company" || role === "admin" ? trimmed : defaultPath;
+  }
+  if (pathname.startsWith("/guarda")) {
+    if (pathname === "/guarda/vacantes" || pathname.startsWith("/guarda/vacantes/")) {
+      return trimmed;
+    }
+    return role === "candidate" || role === "admin" ? trimmed : defaultPath;
+  }
+
+  return trimmed;
+}
 
 function GoogleIcon() {
   return (
@@ -68,10 +120,12 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
-  const [primaryRole, setPrimaryRole] = useState("vigilante_fijo");
+  const [profileSegment, setProfileSegment] = useState<ProfileSegment>("operativo");
+  const [primaryRole, setPrimaryRole] = useState("Guarda de seguridad");
   const [companyName, setCompanyName] = useState("");
   const [companyNit, setCompanyNit] = useState("");
   const [city, setCity] = useState("Bogotá D.C.");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   // Feedback states
   const [loading, setLoading] = useState(false);
@@ -129,7 +183,7 @@ function LoginForm() {
       setErrorMsg("Inicia sesión con tu cuenta corporativa o registra tu empresa para acceder al panel B2B.");
     } else if (errorParam === "unauthorized_candidate") {
       setErrorType("generic");
-      setErrorMsg("Inicia sesión o crea tu cuenta gratuita para completar tu expediente operativo.");
+      setErrorMsg("Inicia sesión o crea tu cuenta gratuita para completar tu perfil profesional.");
     } else if (errorParam === "auth_callback_failed") {
       setErrorType("generic");
       setErrorMsg("No fue posible completar la autenticación con Google. Por favor intenta de nuevo.");
@@ -183,13 +237,18 @@ function LoginForm() {
             localStorage.setItem("fv_demo_role", userRole);
           }
 
-          if (userRole === "admin") {
-            window.location.href = "/admin/estudios";
-          } else if (userRole === "company") {
-            window.location.href = "/empresa/dashboard";
-          } else {
-            window.location.href = "/guarda/vacantes";
-          }
+          const defaultDest =
+            userRole === "admin"
+              ? "/admin/estudios"
+              : userRole === "company"
+              ? "/empresa/dashboard"
+              : "/guarda/vacantes";
+          const redirectParam = urlParams.get("redirect");
+          window.location.href = resolveSafePostAuthRedirect(
+            redirectParam,
+            userRole,
+            defaultDest
+          );
         }
       } catch {}
     }
@@ -241,7 +300,7 @@ function LoginForm() {
               meta.full_name ||
               meta.name ||
               session.user.email?.split("@")[0] ||
-              (userRole === "company" ? "Empresa de Seguridad" : "Personal Operativo");
+              (userRole === "company" ? "Empresa de Seguridad" : "Candidato");
 
             await supabase.from("profiles").upsert(
               {
@@ -250,6 +309,9 @@ function LoginForm() {
                 full_name: googleFullName,
                 email: session.user.email ?? "",
                 phone_whatsapp: meta.phone_whatsapp || session.user.phone || "",
+                ...(meta.habeas_data_accepted_at
+                  ? { habeas_data_accepted_at: meta.habeas_data_accepted_at }
+                  : {}),
                 updated_at: new Date().toISOString(),
               },
               { onConflict: "id", ignoreDuplicates: true }
@@ -287,13 +349,21 @@ function LoginForm() {
             localStorage.setItem("fv_demo_role", userRole);
           }
 
-          if (userRole === "admin") {
-            window.location.href = "/admin/estudios";
-          } else if (userRole === "company") {
-            window.location.href = "/empresa/dashboard";
-          } else {
-            window.location.href = "/guarda/vacantes";
-          }
+          const defaultDest =
+            userRole === "admin"
+              ? "/admin/estudios"
+              : userRole === "company"
+              ? "/empresa/dashboard"
+              : "/guarda/vacantes";
+          const redirectParam =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("redirect")
+              : null;
+          window.location.href = resolveSafePostAuthRedirect(
+            redirectParam,
+            userRole,
+            defaultDest
+          );
         } catch (err) {
           console.error("Error al redirigir tras inicio de sesión:", err);
         }
@@ -424,17 +494,24 @@ function LoginForm() {
     email: string;
     city: string;
     primaryRole?: string;
+    profileSegment?: ProfileSegment;
+    habeasDataAcceptedAt?: string | null;
     companyName?: string;
     companyNit?: string;
   }) => {
     const cleanFullName =
       params.fullName.trim() ||
-      (params.role === "company" ? params.companyName?.trim() || "Empresa de Seguridad" : "Personal Operativo");
+      (params.role === "company"
+        ? params.companyName?.trim() || "Empresa de Seguridad"
+        : params.profileSegment === "administrativo"
+        ? "Personal Administrativo"
+        : "Personal Operativo");
     const cleanPhone = params.phone.trim();
     const cleanEmail = params.email.trim().toLowerCase();
     const cleanCity = params.city || "Bogotá D.C.";
+    const nowIso = new Date().toISOString();
 
-    // 1. Upsert en public.profiles
+    // 1. Upsert en public.profiles (incluyendo habeas_data_accepted_at Ley 1581)
     const { error: profileError } = await supabase.from("profiles").upsert(
       {
         id: params.userId,
@@ -442,7 +519,10 @@ function LoginForm() {
         full_name: cleanFullName,
         phone_whatsapp: cleanPhone,
         email: cleanEmail,
-        updated_at: new Date().toISOString(),
+        ...(params.habeasDataAcceptedAt
+          ? { habeas_data_accepted_at: params.habeasDataAcceptedAt }
+          : {}),
+        updated_at: nowIso,
       },
       { onConflict: "id" }
     );
@@ -488,8 +568,12 @@ function LoginForm() {
       }
     }
 
-    // 3. Si es candidato, asegurar registro inicial en public.candidate_profiles
+    // 3. Si es candidato, asegurar registro inicial en public.candidate_profiles con profile_segment
     if (params.role === "candidate") {
+      const validRole = normalizeSecurityRole(params.primaryRole);
+      const resolvedSegment: ProfileSegment =
+        params.profileSegment || inferProfileSegment(validRole);
+
       const { data: existingCand } = await supabase
         .from("candidate_profiles")
         .select("user_id")
@@ -497,26 +581,40 @@ function LoginForm() {
         .maybeSingle();
 
       if (!existingCand) {
-        const validRole = normalizeSecurityRole(params.primaryRole);
-
         const { error: candError } = await supabase.from("candidate_profiles").upsert(
           {
             user_id: params.userId,
             national_id: `CC-${params.userId.slice(0, 8)}`,
             city: cleanCity,
             primary_role: validRole,
+            profile_segment: resolvedSegment,
             years_experience: 0,
             has_military_booklet: false,
             has_own_motorcycle: false,
             has_driving_license: false,
             has_weapon_permit_experience: false,
             available_immediately: true,
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
           },
           { onConflict: "user_id" }
         );
         if (candError) {
           console.error("Error guardando en public.candidate_profiles:", candError);
+        }
+      } else if (params.profileSegment) {
+        const { error: candUpdateError } = await supabase
+          .from("candidate_profiles")
+          .update({
+            profile_segment: resolvedSegment,
+            primary_role: validRole,
+            updated_at: nowIso,
+          })
+          .eq("user_id", params.userId);
+        if (candUpdateError) {
+          console.error(
+            "Error actualizando profile_segment en public.candidate_profiles:",
+            candUpdateError
+          );
         }
       }
     }
@@ -560,8 +658,16 @@ function LoginForm() {
       return;
     }
 
-    // 5. Form Validation in Register mode: Colombian Phone digits (10 digits)
+    // 5. Form Validation in Register mode: Ley 1581 consent + Colombian Phone digits (10 digits)
     if (mode === "register") {
+      if (!acceptedTerms) {
+        setErrorType("generic");
+        setErrorMsg(
+          "Debes aceptar los Términos y Condiciones y la Política de Tratamiento de Datos (Ley 1581 de 2012) para crear tu cuenta."
+        );
+        return;
+      }
+
       const cleanPhoneDigits = phone.replace(/\D/g, "");
       if (cleanPhoneDigits.length !== 10) {
         setErrorType("generic");
@@ -624,7 +730,12 @@ function LoginForm() {
               phone: meta.phone_whatsapp || "",
               email: data.user.email || cleanEmail,
               city: meta.city || "Bogotá D.C.",
-              primaryRole: meta.primary_role || "Vigilante Fijo",
+              primaryRole: meta.primary_role || "Guarda de seguridad",
+              profileSegment:
+                meta.profile_segment === "administrativo" || meta.profile_segment === "operativo"
+                  ? meta.profile_segment
+                  : inferProfileSegment(meta.primary_role),
+              habeasDataAcceptedAt: meta.habeas_data_accepted_at || null,
               companyName: meta.company_name || inferredName,
               companyNit: meta.nit,
             });
@@ -704,19 +815,24 @@ function LoginForm() {
             }
           }
 
-          // Exact role-based redirection via window.location.href for fresh context
-          if (role === "admin") {
-            window.location.href = "/admin/estudios";
-          } else if (role === "company") {
-            window.location.href = "/empresa/dashboard";
-          } else {
-            window.location.href = "/guarda/vacantes";
-          }
+          // Exact role-based redirection respecting safe ?redirect= param
+          const defaultDest =
+            role === "admin"
+              ? "/admin/estudios"
+              : role === "company"
+              ? "/empresa/dashboard"
+              : "/guarda/vacantes";
+          const redirectParam = searchParams.get("redirect");
+          window.location.href = resolveSafePostAuthRedirect(
+            redirectParam,
+            role,
+            defaultDest
+          );
           return;
         }
       } else {
         // =====================================================================
-        // FLUJO DE REGISTRO (CREAR CUENTA) - PERSONAL OPERATIVO O EMPRESA
+        // FLUJO DE REGISTRO (CREAR CUENTA) - PERSONAL OPERATIVO/ADMIN O EMPRESA
         // =====================================================================
         const origin =
           typeof window !== "undefined" && window.location.origin
@@ -724,6 +840,9 @@ function LoginForm() {
             : process.env.NEXT_PUBLIC_SITE_URL || "";
 
         const validPrimaryRole = normalizeSecurityRole(primaryRole);
+        const resolvedSegment: ProfileSegment =
+          selectedRole === "candidate" ? profileSegment : "operativo";
+        const habeasAcceptedAt = new Date().toISOString();
 
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
@@ -735,6 +854,8 @@ function LoginForm() {
               phone_whatsapp: phone.trim(),
               role: selectedRole,
               primary_role: selectedRole === "candidate" ? validPrimaryRole : undefined,
+              profile_segment: selectedRole === "candidate" ? resolvedSegment : undefined,
+              habeas_data_accepted_at: habeasAcceptedAt,
               company_name: selectedRole === "company" ? companyName.trim() : undefined,
               nit: selectedRole === "company" ? companyNit.trim() : undefined,
               city: city || "Bogotá D.C.",
@@ -820,6 +941,8 @@ function LoginForm() {
             email: cleanEmail,
             city: city || "Bogotá D.C.",
             primaryRole: validPrimaryRole,
+            profileSegment: resolvedSegment,
+            habeasDataAcceptedAt: habeasAcceptedAt,
             companyName: companyName.trim(),
             companyNit: companyNit.trim(),
           });
@@ -850,11 +973,14 @@ function LoginForm() {
             }
           }
 
-          if (selectedRole === "company") {
-            window.location.href = "/empresa/dashboard";
-          } else {
-            window.location.href = "/guarda/onboarding";
-          }
+          const defaultRegDest =
+            selectedRole === "company" ? "/empresa/dashboard" : "/guarda/onboarding";
+          const redirectParam = searchParams.get("redirect");
+          window.location.href = resolveSafePostAuthRedirect(
+            redirectParam,
+            selectedRole,
+            defaultRegDest
+          );
           return;
         }
 
@@ -871,6 +997,8 @@ function LoginForm() {
                 email: cleanEmail,
                 city: city || "Bogotá D.C.",
                 primaryRole: validPrimaryRole,
+                profileSegment: resolvedSegment,
+                habeasDataAcceptedAt: habeasAcceptedAt,
                 companyName: companyName.trim(),
                 companyNit: companyNit.trim(),
               })
@@ -1115,7 +1243,7 @@ function LoginForm() {
                   Inicia sesión con tu correo
                 </strong>
                 <span className="text-[11px] text-slate-600">
-                  Personal Operativo, Empresas de Seguridad y Administradores. Te dirigiremos al panel correspondiente a tu cuenta registrada.
+                  Personal Operativo y Administrativo, Empresas de Seguridad y Administradores. Te dirigiremos al panel correspondiente a tu cuenta registrada.
                 </span>
               </div>
             </div>
@@ -1322,11 +1450,12 @@ function LoginForm() {
           <>
             {/* DOS TARJETAS LIMPIAS Y SEPARADAS */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Tarjeta 1: Personal Operativo */}
+              {/* Tarjeta 1: Personal Operativo y Administrativo */}
               <button
                 type="button"
                 onClick={() => {
                   setSelectedRole("candidate");
+                  setAcceptedTerms(false);
                   setErrorMsg(null);
                 }}
                 className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between group min-h-[120px] ${
@@ -1340,15 +1469,15 @@ function LoginForm() {
                     <UserCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
                   </div>
                   <h3 className="text-xs font-bold text-slate-900 leading-snug">
-                    Personal Operativo de Seguridad
+                    Personal Operativo y Administrativo
                   </h3>
                   <p className="text-[11px] text-slate-600 mt-1 leading-relaxed font-medium">
-                    Acceso libre con Google o correo en 1 clic.
+                    Acceso libre con Google o correo para talento de campo y oficina.
                   </p>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-[#005DA4]">
-                  <CheckCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  <span>Personal Operativo</span>
+                  <CheckCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>Candidato</span>
                 </div>
               </button>
 
@@ -1357,6 +1486,7 @@ function LoginForm() {
                 type="button"
                 onClick={() => {
                   setSelectedRole("company");
+                  setAcceptedTerms(false);
                   setErrorMsg(null);
                 }}
                 className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between group min-h-[120px] ${
@@ -1377,13 +1507,13 @@ function LoginForm() {
                   </p>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5 text-[11px] font-bold text-[#0B3B70]">
-                  <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                   <span>Empresa de Seguridad</span>
                 </div>
               </button>
             </div>
 
-            {/* REGISTRO PERSONAL OPERATIVO */}
+            {/* REGISTRO PERSONAL OPERATIVO Y ADMINISTRATIVO */}
             {selectedRole === "candidate" ? (
               <div className="space-y-4 pt-1">
                 {/* Botón Google OAuth */}
@@ -1406,7 +1536,14 @@ function LoginForm() {
 
                 <div className="p-3.5 rounded-2xl bg-[#EAF3FA]/60 border border-[#D5E6F5] text-left">
                   <p className="text-[11px] text-slate-600 leading-relaxed font-medium">
-                    Plataforma abierta para: <strong className="text-[#0B3B70] font-bold">Vigilante Fijo, Móvil, Escolta VIP, Supervisor Motorizado, Operador de Medios Tecnológicos, Manejador Canino e Inspector de Seguridad</strong>.
+                    Plataforma abierta para{" "}
+                    <strong className="text-[#0B3B70] font-bold">
+                      Personal Operativo (Guardas, Supervisores, Escoltas, Operadores CCTV, Guías Caninos)
+                    </strong>{" "}
+                    y{" "}
+                    <strong className="text-[#0B3B70] font-bold">
+                      Personal Administrativo (Talento Humano, Contabilidad, Facturación, Comercial y Coordinación)
+                    </strong>.
                   </p>
                 </div>
 
@@ -1421,6 +1558,49 @@ function LoginForm() {
                       tabIndex={-1}
                       autoComplete="off"
                     />
+                  </div>
+
+                  {/* Selector de Segmento: Personal Operativo vs Personal Administrativo */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Tipo de Perfil en el Sector *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileSegment("operativo");
+                          if (inferProfileSegment(primaryRole) === "administrativo") {
+                            setPrimaryRole("Guarda de seguridad");
+                          }
+                        }}
+                        className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all ${
+                          profileSegment === "operativo"
+                            ? "bg-[#0B3B70] text-white shadow-sm"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">Personal Operativo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileSegment("administrativo");
+                          if (inferProfileSegment(primaryRole) !== "administrativo") {
+                            setPrimaryRole("Personal administrativo");
+                          }
+                        }}
+                        className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all ${
+                          profileSegment === "administrativo"
+                            ? "bg-[#0B3B70] text-white shadow-sm"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">Personal Administrativo</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div>
@@ -1449,7 +1629,10 @@ function LoginForm() {
                       onChange={(e) => setPrimaryRole(e.target.value)}
                       className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all shadow-sm"
                     >
-                      {SECURITY_ROLE_OPTIONS.map((opt) => (
+                      {(profileSegment === "administrativo"
+                        ? ADMINISTRATIVE_REGISTRATION_ROLES
+                        : OPERATIONAL_REGISTRATION_ROLES
+                      ).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -1517,13 +1700,14 @@ function LoginForm() {
                     </div>
                   </div>
 
-                  {/* Aceptación de Términos y Política de Datos */}
+                  {/* Aceptación de Términos y Política de Datos (Ley 1581 - desmarcado por defecto) */}
                   <div className="flex items-start gap-2 pt-1 text-left">
                     <input
                       type="checkbox"
                       id="terms-candidate"
                       required
-                      defaultChecked
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B70] focus:ring-[#0B3B70]/10 cursor-pointer shrink-0"
                     />
                     <label htmlFor="terms-candidate" className="text-[11px] text-slate-600 leading-tight cursor-pointer">
@@ -1588,8 +1772,12 @@ function LoginForm() {
                       </span>
                     ) : (
                       <>
-                        <span>Crear Cuenta de Personal Operativo</span>
-                        <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                        <span>
+                          {profileSegment === "administrativo"
+                            ? "Crear Cuenta de Personal Administrativo"
+                            : "Crear Cuenta de Personal Operativo"}
+                        </span>
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                       </>
                     )}
                   </button>
@@ -1744,13 +1932,14 @@ function LoginForm() {
                     </div>
                   </div>
 
-                  {/* Aceptación de Términos y Política de Datos */}
+                  {/* Aceptación de Términos y Política de Datos (Ley 1581 - desmarcado por defecto) */}
                   <div className="flex items-start gap-2 pt-1 text-left">
                     <input
                       type="checkbox"
                       id="terms-company"
                       required
-                      defaultChecked
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
                       className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0B3B70] focus:ring-[#005DA4]/20 cursor-pointer shrink-0"
                     />
                     <label htmlFor="terms-company" className="text-[11px] text-slate-600 leading-tight cursor-pointer">

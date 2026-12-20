@@ -33,18 +33,39 @@ import {
   Ruler,
   Footprints,
   HardHat,
+  ArrowRight,
 } from "lucide-react";
-import { SecurityRoleType } from "@/types/database";
+import { ProfileSegment, SecurityRoleType } from "@/types/database";
 import {
   OFFICIAL_SECURITY_PROFILES,
   normalizeSecurityRole,
   formatSecurityRoleLabel,
 } from "@/lib/utils/shiftNormalizer";
+import {
+  ADMINISTRATIVE_SECURITY_ROLES,
+  inferProfileSegment,
+} from "@/lib/utils/roleNormalizer";
+import {
+  parseWorkExperienceJson,
+  mergeWorkExperienceJson,
+} from "@/lib/utils/workExperienceJson";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/supabase/useAuth";
-import { openSecureDocument } from "@/lib/utils/storageSecurity";
+import {
+  openSecureDocument,
+  extractStoragePath,
+} from "@/lib/utils/storageSecurity";
 
-// Habilidades y conocimientos frecuentes en seguridad privada
+const OPERATIONAL_PROFILE_ROLES = OFFICIAL_SECURITY_PROFILES.filter(
+  (p) => p.label !== "Personal administrativo"
+).map((p) => p.label);
+
+const ADMINISTRATIVE_PROFILE_ROLES = [
+  "Personal administrativo",
+  ...ADMINISTRATIVE_SECURITY_ROLES.map((r) => r.label),
+];
+
+// Habilidades y conocimientos frecuentes en seguridad privada (operativos)
 const DEFAULT_SKILLS = [
   "Control de Acceso Peatonal y Vehicular",
   "Rondas Perimétricas y Vigilancia Fija",
@@ -54,6 +75,30 @@ const DEFAULT_SKILLS = [
   "Elaboración de Minutas y Reportes de Novedades",
   "Defensa Personal y Uso Proporcional de la Fuerza",
 ];
+
+// Habilidades y conocimientos frecuentes para personal administrativo del sector seguridad
+const ADMIN_SKILLS = [
+  "Gestión de Talento Humano y Selección",
+  "Nómina, Seguridad Social y Contratación",
+  "Facturación, Cartera y Contabilidad",
+  "Excel Avanzado y Herramientas Ofimáticas",
+  "Gestión Comercial y Licitaciones",
+  "Atención al Cliente Corporativo y PQRS",
+  "Coordinación Administrativa y Programación",
+  "Gestión Documental y Archivo",
+];
+
+function isValidNationalId(value?: string | null): boolean {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const upper = trimmed.toUpperCase();
+  if (upper.startsWith("CC-") || upper.startsWith("TEMP-")) {
+    return false;
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 5;
+}
 
 const EDUCATION_LEVEL_OPTIONS = [
   "Educación Básica primaria",
@@ -156,7 +201,9 @@ export default function PerfilGuardaPage() {
   const [locality, setLocality] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string>("");
 
-  // Perfil Operativo y Especialidades (hasta 5 opciones en selected_roles + primary_role)
+  // Segmento de Perfil ('operativo' | 'administrativo') y Especialidades (hasta 5 opciones)
+  const [profileSegment, setProfileSegment] =
+    useState<ProfileSegment>("operativo");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([
     "Guarda de seguridad",
   ]);
@@ -164,9 +211,10 @@ export default function PerfilGuardaPage() {
     "Guarda de seguridad"
   );
   const [roleLimitNotice, setRoleLimitNotice] = useState<string | null>(null);
-  const [yearsExperience, setYearsExperience] = useState(2);
+  const [yearsExperience, setYearsExperience] = useState(0);
   const [bioSummary, setBioSummary] = useState("");
   const [hasMilitaryBooklet, setHasMilitaryBooklet] = useState(false);
+  const workExpJsonRef = useRef<unknown>(null);
 
   // Formación Académica
   const [educationLevel, setEducationLevel] = useState<string>(
@@ -207,11 +255,7 @@ export default function PerfilGuardaPage() {
   const [pantsSize, setPantsSize] = useState("32");
   const [shoesSize, setShoesSize] = useState("40");
   const [bookletType, setBookletType] = useState("Primera Clase");
-  const [selectedSkills, setSelectedSkills] = useState<string[]>([
-    "Control de Acceso Peatonal y Vehicular",
-    "Rondas Perimétricas y Vigilancia Fija",
-    "Monitoreo de Cámaras y Alarmas CCTV",
-  ]);
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
 
   // Vehículo propio y Movilidad
   const [hasOwnVehicle, setHasOwnVehicle] = useState(false);
@@ -257,14 +301,36 @@ export default function PerfilGuardaPage() {
   const libretaInputRef = useRef<HTMLInputElement>(null);
   const diplomaInputRef = useRef<HTMLInputElement>(null);
 
-  // Regla condicional: Personal administrativo o Conserje oculta libreta militar
+  // Regla condicional: Personal administrativo o Conserje oculta libreta militar y dotación operativa
+  const isAdministrative = profileSegment === "administrativo";
   const isExemptFromMilitaryBooklet =
+    isAdministrative ||
     selectedRoles.includes("Personal administrativo") ||
     selectedRoles.includes("Conserje");
 
   const requiresEducationTitle =
     educationLevel.startsWith("Universidad") ||
     educationLevel.startsWith("Postgrado");
+
+  // Helper de reenvío a verificación cuando el candidato fue rechazado y actualiza soportes
+  const buildReverificationPatch = (): Record<string, unknown> => {
+    if (verificationStatus === "rechazado" && !isVerified) {
+      return {
+        verification_status: "pendiente",
+        verification_notes: null,
+        is_verified: false,
+      };
+    }
+    return {};
+  };
+
+  const applyLocalReverificationIfNeeded = () => {
+    if (verificationStatus === "rechazado" && !isVerified) {
+      setVerificationStatus("pendiente");
+      setVerificationNotes(null);
+      setIsVerified(false);
+    }
+  };
 
   // 1. CARGA DE DATOS DESDE SUPABASE
   useEffect(() => {
@@ -313,10 +379,10 @@ export default function PerfilGuardaPage() {
           if (candProfile) {
             const cp = candProfile as any;
 
-            if (cp.national_id && !String(cp.national_id).startsWith("CC-")) {
-              setNationalId(cp.national_id);
-            } else if (cp.national_id) {
-              setNationalId(cp.national_id);
+            if (isValidNationalId(cp.national_id)) {
+              setNationalId(String(cp.national_id).trim());
+            } else {
+              setNationalId("");
             }
             if (cp.city) setCity(cp.city);
 
@@ -327,6 +393,7 @@ export default function PerfilGuardaPage() {
             if (cp.locality_neighborhood) setLocality(cp.locality_neighborhood);
 
             // Especialidades seleccionadas (selected_roles hasta 5 + primary_role)
+            let resolvedPrimary = "Guarda de seguridad";
             if (
               Array.isArray(cp.selected_roles) &&
               cp.selected_roles.length > 0
@@ -341,18 +408,30 @@ export default function PerfilGuardaPage() {
               if (normalizedRoles.length > 0) {
                 setSelectedRoles(normalizedRoles);
                 setPrimaryRole(normalizedRoles[0] as SecurityRoleType);
+                resolvedPrimary = normalizedRoles[0];
               }
             } else if (cp.primary_role) {
               const normPrimary = normalizeSecurityRole(cp.primary_role);
               setPrimaryRole(normPrimary);
               setSelectedRoles([normPrimary]);
+              resolvedPrimary = normPrimary;
             }
+
+            // Segmento de perfil (operativo vs administrativo)
+            const loadedSegment: ProfileSegment =
+              cp.profile_segment === "administrativo" ||
+              cp.profile_segment === "operativo"
+                ? cp.profile_segment
+                : inferProfileSegment(resolvedPrimary);
+            setProfileSegment(loadedSegment);
 
             if (
               cp.years_experience !== undefined &&
               cp.years_experience !== null
             ) {
               setYearsExperience(Number(cp.years_experience) || 0);
+            } else {
+              setYearsExperience(0);
             }
             if (cp.bio_summary) {
               setBioSummary(cp.bio_summary);
@@ -462,14 +541,14 @@ export default function PerfilGuardaPage() {
               ]);
             }
 
-            // Experiencias laborales desde work_experiences
-            const rawWorkExps = Array.isArray(cp.work_experiences)
-              ? cp.work_experiences
-              : Array.isArray(cp.work_experience_json)
-              ? cp.work_experience_json
-              : Array.isArray(cp.work_experience_json?.experiences)
-              ? cp.work_experience_json.experiences
-              : [];
+            // Parseo seguro y unificado de work_experience_json (evita corrupción entre Perfil y Documentos)
+            workExpJsonRef.current = cp.work_experience_json ?? null;
+            const parsedWorkExp = parseWorkExperienceJson(cp.work_experience_json);
+
+            const rawWorkExps =
+              Array.isArray(cp.work_experiences) && cp.work_experiences.length > 0
+                ? cp.work_experiences
+                : parsedWorkExp.experiences;
 
             if (rawWorkExps.length > 0) {
               setWorkExperiences(
@@ -489,32 +568,34 @@ export default function PerfilGuardaPage() {
               );
             }
 
-            // Parsear dotación y habilidades desde work_experience_json si es objeto
+            if (parsedWorkExp.uniform_sizes) {
+              if (parsedWorkExp.uniform_sizes.shirt) {
+                setShirtSize(String(parsedWorkExp.uniform_sizes.shirt));
+              }
+              if (parsedWorkExp.uniform_sizes.pants) {
+                setPantsSize(String(parsedWorkExp.uniform_sizes.pants));
+              }
+              if (parsedWorkExp.uniform_sizes.shoes) {
+                setShoesSize(String(parsedWorkExp.uniform_sizes.shoes));
+              }
+              if (parsedWorkExp.uniform_sizes.booklet) {
+                setBookletType(String(parsedWorkExp.uniform_sizes.booklet));
+              }
+            }
+
             if (
-              cp.work_experience_json &&
-              !Array.isArray(cp.work_experience_json)
+              Array.isArray(parsedWorkExp.skills) &&
+              parsedWorkExp.skills.length > 0
             ) {
-              const expData = cp.work_experience_json as any;
-              if (expData?.uniform_sizes) {
-                if (expData.uniform_sizes.shirt)
-                  setShirtSize(expData.uniform_sizes.shirt);
-                if (expData.uniform_sizes.pants)
-                  setPantsSize(expData.uniform_sizes.pants);
-                if (expData.uniform_sizes.shoes)
-                  setShoesSize(expData.uniform_sizes.shoes);
-                if (expData.uniform_sizes.booklet)
-                  setBookletType(expData.uniform_sizes.booklet);
-              }
-              if (
-                expData?.skills &&
-                Array.isArray(expData.skills) &&
-                expData.skills.length > 0
-              ) {
-                setSelectedSkills(expData.skills);
-              }
-              if (expData?.shift_availability) {
-                setShiftAvailability(expData.shift_availability);
-              }
+              setSelectedSkills(parsedWorkExp.skills);
+            } else {
+              setSelectedSkills([]);
+            }
+
+            if (parsedWorkExp.shift_availability) {
+              setShiftAvailability(parsedWorkExp.shift_availability);
+            } else if (loadedSegment === "administrativo") {
+              setShiftAvailability("Horario de oficina (Lunes a Viernes)");
             }
           }
 
@@ -678,10 +759,12 @@ export default function PerfilGuardaPage() {
         localStorage.setItem("fv_user_avatar", publicUrl);
       }
 
-      await supabase
+      const { error: avatarProfileError } = await supabase
         .from("profiles")
         .update({ avatar_url: publicUrl })
         .eq("id", userId);
+      if (avatarProfileError) throw avatarProfileError;
+
       await supabase.auth.updateUser({
         data: { avatar_url: publicUrl, picture: publicUrl },
       });
@@ -716,23 +799,26 @@ export default function PerfilGuardaPage() {
         data: { publicUrl },
       } = supabase.storage.from("documents").getPublicUrl(filePath);
 
-      setResumeUrl(publicUrl);
-
-      await supabase
+      const { error: updateErr } = await supabase
         .from("candidate_profiles")
         .update({
           resume_pdf_url: publicUrl,
           document_cv_url: publicUrl,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (updateErr) throw updateErr;
 
-      await supabase.from("candidate_documents").insert({
+      const { error: docErr } = await supabase.from("candidate_documents").insert({
         candidate_id: userId,
         doc_type: "hoja_de_vida_pdf",
         file_url: publicUrl,
       });
+      if (docErr) throw docErr;
 
+      setResumeUrl(publicUrl);
+      applyLocalReverificationIfNeeded();
       showToast("Hoja de Vida cargada con éxito.");
     } catch (err: any) {
       console.error("Error al subir Hoja de Vida:", err);
@@ -763,22 +849,25 @@ export default function PerfilGuardaPage() {
         data: { publicUrl },
       } = supabase.storage.from("documents").getPublicUrl(filePath);
 
-      setIdCardUrl(publicUrl);
-
-      await supabase
+      const { error: updateErr } = await supabase
         .from("candidate_profiles")
         .update({
           document_cedula_url: publicUrl,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (updateErr) throw updateErr;
 
-      await supabase.from("candidate_documents").insert({
+      const { error: docErr } = await supabase.from("candidate_documents").insert({
         candidate_id: userId,
         doc_type: "cedula_ciudadania",
         file_url: publicUrl,
       });
+      if (docErr) throw docErr;
 
+      setIdCardUrl(publicUrl);
+      applyLocalReverificationIfNeeded();
       showToast("Cédula de Ciudadanía cargada con éxito.");
     } catch (err: any) {
       console.error("Error al subir Cédula:", err);
@@ -813,22 +902,25 @@ export default function PerfilGuardaPage() {
         data: { publicUrl },
       } = supabase.storage.from("documents").getPublicUrl(filePath);
 
-      setLibretaUrl(publicUrl);
-
-      await supabase
+      const { error: updateErr } = await supabase
         .from("candidate_profiles")
         .update({
           document_libreta_url: publicUrl,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (updateErr) throw updateErr;
 
-      await supabase.from("candidate_documents").insert({
+      const { error: docErr } = await supabase.from("candidate_documents").insert({
         candidate_id: userId,
         doc_type: "libreta_militar",
         file_url: publicUrl,
       });
+      if (docErr) throw docErr;
 
+      setLibretaUrl(publicUrl);
+      applyLocalReverificationIfNeeded();
       showToast("Libreta Militar cargada con éxito.");
     } catch (err: any) {
       console.error("Error al subir Libreta Militar:", err);
@@ -872,34 +964,43 @@ export default function PerfilGuardaPage() {
           uploaded_at: new Date().toISOString(),
         });
 
-        await supabase.from("candidate_documents").insert({
-          candidate_id: userId,
-          doc_type: "diploma_curso",
-          file_url: publicUrl,
-        });
+        const { error: docInsertErr } = await supabase
+          .from("candidate_documents")
+          .insert({
+            candidate_id: userId,
+            doc_type: "diploma_curso",
+            file_url: publicUrl,
+          });
+        if (docInsertErr) throw docInsertErr;
       }
 
       const updatedList = [...diplomasList, ...newItems];
-      setDiplomasList(updatedList);
       const mainUrl = updatedList[0]?.url || null;
-      setDiplomaUrl(mainUrl);
 
-      await supabase
+      const { error: profileUpdateErr } = await supabase
         .from("candidate_profiles")
         .update({
           document_diplomas_list: updatedList,
           document_diplomas_url: mainUrl,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (profileUpdateErr) throw profileUpdateErr;
 
-      if (courseId && mainUrl) {
-        await supabase
+      if (!isAdministrative && courseId && mainUrl) {
+        const { error: courseUpdateErr } = await supabase
           .from("candidate_courses")
           .update({ certificate_file_url: mainUrl })
           .eq("id", courseId);
+        if (courseUpdateErr) {
+          console.warn("Aviso actualizando certificado en candidate_courses:", courseUpdateErr);
+        }
       }
 
+      setDiplomasList(updatedList);
+      setDiplomaUrl(mainUrl);
+      applyLocalReverificationIfNeeded();
       showToast(`Se adjuntaron ${newItems.length} diploma(s) o certificado(s) con éxito.`);
     } catch (err: any) {
       console.error("Error al subir Diplomas:", err);
@@ -912,13 +1013,34 @@ export default function PerfilGuardaPage() {
 
   const handleRemoveDiplomaInProfile = async (index: number) => {
     if (!userId) return;
-    try {
-      const updatedList = diplomasList.filter((_, i) => i !== index);
-      setDiplomasList(updatedList);
-      const newMainUrl = updatedList[0]?.url || null;
-      setDiplomaUrl(newMainUrl);
+    const removedItem = diplomasList[index];
+    if (!removedItem) return;
 
-      await supabase
+    try {
+      setErrorMessage(null);
+      const updatedList = diplomasList.filter((_, i) => i !== index);
+      const newMainUrl = updatedList[0]?.url || null;
+
+      // 1. Borrado real en public.candidate_documents para evitar que resucite al recargar
+      if (removedItem.url) {
+        const { error: deleteDocErr } = await supabase
+          .from("candidate_documents")
+          .delete()
+          .eq("candidate_id", userId)
+          .eq("file_url", removedItem.url);
+        if (deleteDocErr) throw deleteDocErr;
+
+        // 2. Limpieza en Supabase Storage si aplica (no bloqueante si política restringe borrado)
+        const storagePath = extractStoragePath(removedItem.url);
+        if (storagePath) {
+          try {
+            await supabase.storage.from("documents").remove([storagePath]);
+          } catch {}
+        }
+      }
+
+      // 3. Actualizar lista y URL principal en public.candidate_profiles
+      const { error: updateProfileErr } = await supabase
         .from("candidate_profiles")
         .update({
           document_diplomas_list: updatedList,
@@ -926,10 +1048,23 @@ export default function PerfilGuardaPage() {
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (updateProfileErr) throw updateProfileErr;
 
-      showToast("Diploma o certificado retirado.");
-    } catch {
-      setErrorMessage("No fue posible retirar el diploma.");
+      // 4. Sincronizar candidate_courses si apuntaba al diploma eliminado
+      if (courseId && removedItem.url) {
+        await supabase
+          .from("candidate_courses")
+          .update({ certificate_file_url: newMainUrl })
+          .eq("id", courseId)
+          .eq("certificate_file_url", removedItem.url);
+      }
+
+      setDiplomasList(updatedList);
+      setDiplomaUrl(newMainUrl);
+      showToast("Diploma o certificado eliminado permanentemente.");
+    } catch (err: any) {
+      console.error("Error eliminando diploma:", err);
+      setErrorMessage(err.message || "No fue posible retirar el diploma.");
     }
   };
 
@@ -937,8 +1072,9 @@ export default function PerfilGuardaPage() {
   const handleSaveHeader = async () => {
     if (!userId) return;
     setIsSaving(true);
+    setErrorMessage(null);
     try {
-      await supabase
+      const { error: profErr } = await supabase
         .from("profiles")
         .update({
           full_name: fullName.trim(),
@@ -946,40 +1082,47 @@ export default function PerfilGuardaPage() {
           updated_at: new Date().toISOString(),
         })
         .eq("id", userId);
+      if (profErr) throw profErr;
 
-      await supabase
+      const { error: candErr } = await supabase
         .from("candidate_profiles")
         .update({
           city,
           locality_neighborhood: locality,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
-        })
+        } as any)
         .eq("user_id", userId);
+      if (candErr) throw candErr;
 
+      applyLocalReverificationIfNeeded();
       setEditingSection(null);
       showToast("Datos de contacto actualizados.");
-    } catch {
-      setErrorMessage("Error al guardar datos de contacto.");
+    } catch (err: any) {
+      setErrorMessage(err.message || "Error al guardar datos de contacto.");
     } finally {
       setIsSaving(false);
     }
   };
 
-  // 8. GUARDAR SECCIÓN B: ESPECIALIDADES (HASTA 5) Y DESCRIPCIÓN
+  // 8. GUARDAR SECCIÓN B: SEGMENTO, ESPECIALIDADES (HASTA 5) Y DESCRIPCIÓN
   const handleSaveRole = async () => {
     if (!userId) return;
     setIsSaving(true);
+    setErrorMessage(null);
     try {
+      const fallbackRole = isAdministrative
+        ? "Personal administrativo"
+        : "Guarda de seguridad";
       const validRoles =
-        selectedRoles.length > 0
-          ? selectedRoles.slice(0, 5)
-          : ["Guarda de seguridad"];
+        selectedRoles.length > 0 ? selectedRoles.slice(0, 5) : [fallbackRole];
       const firstRole = normalizeSecurityRole(validRoles[0]);
       setPrimaryRole(firstRole);
 
-      await supabase
+      const { error: roleErr } = await supabase
         .from("candidate_profiles")
         .update({
+          profile_segment: profileSegment,
           selected_roles: validRoles,
           primary_role: firstRole,
           years_experience: yearsExperience,
@@ -987,14 +1130,17 @@ export default function PerfilGuardaPage() {
           has_military_booklet: isExemptFromMilitaryBooklet
             ? false
             : hasMilitaryBooklet,
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (roleErr) throw roleErr;
 
+      applyLocalReverificationIfNeeded();
       setEditingSection(null);
-      showToast("Especialidades y descripción guardadas.");
-    } catch {
-      setErrorMessage("Error al guardar especialidades.");
+      showToast("Tipo de perfil, especialidades y descripción guardados.");
+    } catch (err: any) {
+      setErrorMessage(err.message || "Error al guardar especialidades.");
     } finally {
       setIsSaving(false);
     }
@@ -1004,18 +1150,21 @@ export default function PerfilGuardaPage() {
   const handleSaveCourseAndEducation = async () => {
     if (!userId) return;
     setIsSaving(true);
+    setErrorMessage(null);
     try {
-      // Sincronizar primer curso
       const firstCourse = securityCourses[0] || null;
-      const finalSimetric = firstCourse
+      const finalSimetric = isAdministrative
+        ? false
+        : firstCourse
         ? Boolean(firstCourse.hasSimetricCourse)
         : hasSimetricCourse;
-      const finalSimetricNumber =
-        firstCourse?.hasSimetricCourse && firstCourse.simetricCourseNumber
-          ? firstCourse.simetricCourseNumber.trim()
-          : simetricCourseNumber.trim() || null;
+      const finalSimetricNumber = isAdministrative
+        ? null
+        : firstCourse?.hasSimetricCourse && firstCourse.simetricCourseNumber
+        ? firstCourse.simetricCourseNumber.trim()
+        : simetricCourseNumber.trim() || null;
 
-      await supabase
+      const { error: eduErr } = await supabase
         .from("candidate_profiles")
         .update({
           education_level: educationLevel,
@@ -1028,23 +1177,44 @@ export default function PerfilGuardaPage() {
           education_end_date: educationCurrentlyStudying
             ? null
             : educationEndDate || null,
-          security_courses: securityCourses,
-          has_simetric_course: finalSimetric,
-          simetric_course_number: finalSimetricNumber,
+          ...(isAdministrative
+            ? {}
+            : {
+                security_courses: securityCourses,
+                has_simetric_course: finalSimetric,
+                simetric_course_number: finalSimetricNumber,
+              }),
+          ...buildReverificationPatch(),
           updated_at: new Date().toISOString(),
         } as any)
         .eq("user_id", userId);
+      if (eduErr) throw eduErr;
 
-      // Sincronizar en candidate_courses el primer curso con fecha
+      // Sincronizar en candidate_courses el primer curso con fecha (solo para perfiles operativos)
       const activeCourseDate = firstCourse?.completionDate || courseCompletionDate;
-      if (activeCourseDate) {
+      if (!isAdministrative && activeCourseDate) {
         const compDateObj = new Date(activeCourseDate);
         const expDateObj = new Date(compDateObj);
         expDateObj.setFullYear(expDateObj.getFullYear() + 1);
         const expirationDate = expDateObj.toISOString().split("T")[0];
 
-        if (courseId) {
-          await supabase
+        let targetCourseId = courseId;
+        if (!targetCourseId) {
+          const { data: existingCourse } = await supabase
+            .from("candidate_courses")
+            .select("id")
+            .eq("candidate_id", userId)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (existingCourse?.id) {
+            targetCourseId = existingCourse.id;
+            setCourseId(existingCourse.id);
+          }
+        }
+
+        if (targetCourseId) {
+          const { error: courseUpdateErr } = await supabase
             .from("candidate_courses")
             .update({
               course_name: firstCourse?.courseName || courseName,
@@ -1053,9 +1223,10 @@ export default function PerfilGuardaPage() {
               expiration_date: expirationDate,
               nro_credencial_supervigilancia: finalSimetricNumber,
             })
-            .eq("id", courseId);
+            .eq("id", targetCourseId);
+          if (courseUpdateErr) throw courseUpdateErr;
         } else {
-          const { data: newCourse } = await supabase
+          const { data: newCourse, error: courseInsertErr } = await supabase
             .from("candidate_courses")
             .insert({
               candidate_id: userId,
@@ -1068,26 +1239,33 @@ export default function PerfilGuardaPage() {
             })
             .select("id")
             .single();
+          if (courseInsertErr) throw courseInsertErr;
 
           if (newCourse) setCourseId(newCourse.id);
         }
       }
 
+      applyLocalReverificationIfNeeded();
       setEditingSection(null);
-      showToast("Formación académica y cursos actualizados.");
-    } catch {
-      setErrorMessage("Error al guardar formación y cursos.");
+      showToast(
+        isAdministrative
+          ? "Formación académica actualizada."
+          : "Formación académica y cursos actualizados."
+      );
+    } catch (err: any) {
+      setErrorMessage(err.message || "Error al guardar formación y cursos.");
     } finally {
       setIsSaving(false);
     }
   };
 
-  // 10. GUARDAR SECCIÓN EXPERIENCIA LABORAL MÚLTIPLE
+  // 10. GUARDAR SECCIÓN EXPERIENCIA LABORAL MÚLTIPLE (preservando work_experience_json)
   const handleAddExperienceInProfile = async () => {
     if (!newExpCompany.trim() || !newExpFunctions.trim()) {
       setErrorMessage("Ingresa el nombre de la Empresa y el rol o funciones.");
       return;
     }
+    setErrorMessage(null);
     const nextExp: ProfileWorkExperience = {
       id: `exp-${Date.now()}`,
       company: newExpCompany.trim(),
@@ -1098,69 +1276,107 @@ export default function PerfilGuardaPage() {
       role: newExpFunctions.trim().slice(0, 120),
     };
     const updatedList = [...workExperiences, nextExp];
-    setWorkExperiences(updatedList);
-    setNewExpCompany("");
-    setNewExpStartDate("");
-    setNewExpEndDate("");
-    setNewExpCurrentlyWorking(false);
-    setNewExpFunctions("");
 
     if (userId) {
-      await supabase
-        .from("candidate_profiles")
-        .update({
-          work_experiences: updatedList,
-          updated_at: new Date().toISOString(),
-        } as any)
-        .eq("user_id", userId);
-      showToast("Experiencia laboral añadida.");
+      try {
+        const mergedJson = mergeWorkExperienceJson(workExpJsonRef.current, {
+          experiences: updatedList,
+        });
+        const { error: expErr } = await supabase
+          .from("candidate_profiles")
+          .update({
+            work_experiences: updatedList,
+            work_experience_json: mergedJson,
+            ...buildReverificationPatch(),
+            updated_at: new Date().toISOString(),
+          } as any)
+          .eq("user_id", userId);
+        if (expErr) throw expErr;
+
+        workExpJsonRef.current = mergedJson;
+        setWorkExperiences(updatedList);
+        setNewExpCompany("");
+        setNewExpStartDate("");
+        setNewExpEndDate("");
+        setNewExpCurrentlyWorking(false);
+        setNewExpFunctions("");
+        applyLocalReverificationIfNeeded();
+        showToast("Experiencia laboral añadida.");
+      } catch (err: any) {
+        setErrorMessage(err.message || "No fue posible guardar la experiencia laboral.");
+      }
     }
   };
 
   const handleRemoveExperienceInProfile = async (expId: string) => {
     const updatedList = workExperiences.filter((e) => e.id !== expId);
-    setWorkExperiences(updatedList);
     if (userId) {
-      await supabase
-        .from("candidate_profiles")
-        .update({
-          work_experiences: updatedList,
-          updated_at: new Date().toISOString(),
-        } as any)
-        .eq("user_id", userId);
-      showToast("Experiencia laboral eliminada.");
+      try {
+        setErrorMessage(null);
+        const mergedJson = mergeWorkExperienceJson(workExpJsonRef.current, {
+          experiences: updatedList,
+        });
+        const { error: expErr } = await supabase
+          .from("candidate_profiles")
+          .update({
+            work_experiences: updatedList,
+            work_experience_json: mergedJson,
+            updated_at: new Date().toISOString(),
+          } as any)
+          .eq("user_id", userId);
+        if (expErr) throw expErr;
+
+        workExpJsonRef.current = mergedJson;
+        setWorkExperiences(updatedList);
+        showToast("Experiencia laboral eliminada.");
+      } catch (err: any) {
+        setErrorMessage(err.message || "No fue posible eliminar la experiencia laboral.");
+      }
     }
   };
 
-  // 11. GUARDAR SECCIÓN D: COMPETENCIAS Y DOTACIÓN
+  // 11. GUARDAR SECCIÓN D: COMPETENCIAS Y DOTACIÓN (usando mergeWorkExperienceJson)
   const handleSaveCompetencies = async () => {
     if (!userId) return;
     setIsSaving(true);
+    setErrorMessage(null);
     try {
-      const payloadJson = {
-        uniform_sizes: {
-          shirt: shirtSize,
-          pants: pantsSize,
-          shoes: shoesSize,
-          booklet: isExemptFromMilitaryBooklet ? "No aplica" : bookletType,
-        },
-        skills: selectedSkills,
-        shift_availability: shiftAvailability,
-        experiences: workExperiences,
-      };
+      const patch = isAdministrative
+        ? {
+            skills: selectedSkills,
+            shift_availability: shiftAvailability,
+          }
+        : {
+            uniform_sizes: {
+              shirt: shirtSize,
+              pants: pantsSize,
+              shoes: shoesSize,
+              booklet: isExemptFromMilitaryBooklet ? "No aplica" : bookletType,
+            },
+            skills: selectedSkills,
+            shift_availability: shiftAvailability,
+          };
 
-      await supabase
+      const payloadJson = mergeWorkExperienceJson(workExpJsonRef.current, patch);
+
+      const { error: compErr } = await supabase
         .from("candidate_profiles")
         .update({
-          work_experience_json: payloadJson as any,
+          work_experience_json: payloadJson,
           updated_at: new Date().toISOString(),
         })
         .eq("user_id", userId);
+      if (compErr) throw compErr;
 
+      workExpJsonRef.current = payloadJson;
       setEditingSection(null);
-      showToast("Dotación y competencias actualizadas.");
-    } catch {
-      setErrorMessage("Error al guardar dotación.");
+      showToast(
+        isAdministrative
+          ? "Competencias actualizadas."
+          : "Dotación y competencias actualizadas."
+      );
+    } catch (err: any) {
+      setErrorMessage(err.message || "Error al guardar competencias.");
     } finally {
       setIsSaving(false);
     }
@@ -1170,22 +1386,15 @@ export default function PerfilGuardaPage() {
   const handleSaveMobility = async () => {
     if (!userId) return;
     setIsSaving(true);
+    setErrorMessage(null);
     try {
       const isMoto = hasOwnVehicle && vehicleType === "Motocicleta";
-      const payloadJson = {
-        uniform_sizes: {
-          shirt: shirtSize,
-          pants: pantsSize,
-          shoes: shoesSize,
-          booklet: isExemptFromMilitaryBooklet ? "No aplica" : bookletType,
-        },
-        skills: selectedSkills,
+      const payloadJson = mergeWorkExperienceJson(workExpJsonRef.current, {
         shift_availability: shiftAvailability,
-        experiences: workExperiences,
-      };
+      });
 
       const baseUpdate: Record<string, any> = {
-        national_id: nationalId.trim(),
+        national_id: nationalId.trim() || `CC-${userId.slice(0, 8)}`,
         has_military_booklet: isExemptFromMilitaryBooklet
           ? false
           : hasMilitaryBooklet,
@@ -1202,6 +1411,7 @@ export default function PerfilGuardaPage() {
           : null,
         motorcycle_cc: isMoto ? motorcycleCc : null,
         work_experience_json: payloadJson,
+        ...buildReverificationPatch(),
         updated_at: new Date().toISOString(),
       };
 
@@ -1214,42 +1424,48 @@ export default function PerfilGuardaPage() {
         .eq("user_id", userId);
 
       if (firstErr) {
-        await supabase
+        const { error: retryErr } = await supabase
           .from("candidate_profiles")
           .update(baseUpdate as any)
           .eq("user_id", userId);
+        if (retryErr) throw retryErr;
       }
 
+      workExpJsonRef.current = payloadJson;
+      applyLocalReverificationIfNeeded();
       setEditingSection(null);
-      showToast("Datos de vehículo propio e identificación actualizados.");
-    } catch {
-      setErrorMessage("Error al guardar movilidad.");
+      showToast("Datos de movilidad e identificación actualizados.");
+    } catch (err: any) {
+      setErrorMessage(err.message || "Error al guardar movilidad e identificación.");
     } finally {
       setIsSaving(false);
     }
   };
 
-  // 13. CÁLCULO DINÁMICO EN VIVO DE COMPLETITUD (0% A 100%)
+  // 13. CÁLCULO DINÁMICO EN VIVO DE COMPLETITUD (0% A 100%, HONESTO Y ADAPTADO POR SEGMENTO)
   const hasAvatar = Boolean(avatarUrl && avatarUrl.trim().length > 0);
   const hasPersonalInfo = Boolean(
-    fullName.trim().length >= 3 && phone.trim().length >= 7
+    fullName.trim().length >= 3 && phone.replace(/\D/g, "").length >= 7
   );
+  const hasCity = Boolean(city && city.trim().length > 0);
   const hasRoleAndBio = Boolean(
     selectedRoles.length > 0 &&
       (bioSummary.trim().length > 15 ||
         yearsExperience > 0 ||
         workExperiences.length > 0)
   );
-  const hasNationalId = Boolean(
-    nationalId &&
-      nationalId.trim().length >= 5 &&
-      !nationalId.startsWith("TEMP-")
-  );
+  const hasNationalId = isValidNationalId(nationalId);
   const hasCourse = Boolean(
-    securityCourses.length > 0 ||
+    securityCourses.some((c) => Boolean(c.completionDate?.trim())) ||
       (courseCompletionDate && courseCompletionDate.trim().length > 0) ||
       hasSimetricCourse ||
       Boolean(educationInstitution.trim())
+  );
+  const hasAdminExperienceOrEducation = Boolean(
+    workExperiences.length > 0 ||
+      Boolean(educationInstitution.trim()) ||
+      yearsExperience > 0 ||
+      bioSummary.trim().length > 15
   );
   const hasResume = Boolean(resumeUrl && resumeUrl.trim().length > 0);
   const hasIdCard = Boolean(idCardUrl && idCardUrl.trim().length > 0);
@@ -1257,32 +1473,65 @@ export default function PerfilGuardaPage() {
     diplomasList.length > 0 || (diplomaUrl && diplomaUrl.trim().length > 0)
   );
 
-  const checklist = [
-    { label: "Foto de perfil cargada", done: hasAvatar, weight: 12 },
-    {
-      label: "Datos de contacto (Nombre y WhatsApp)",
-      done: hasPersonalInfo,
-      weight: 13,
-    },
-    {
-      label: "Especialidades (hasta 5) y perfil",
-      done: hasRoleAndBio,
-      weight: 15,
-    },
-    {
-      label: "Cédula de Ciudadanía registrada",
-      done: hasNationalId,
-      weight: 15,
-    },
-    {
-      label: "Cursos realizados / Registro SIMETRIC",
-      done: hasCourse,
-      weight: 15,
-    },
-    { label: "Hoja de Vida adjunta", done: hasResume, weight: 10 },
-    { label: "Copia de Cédula adjunta", done: hasIdCard, weight: 10 },
-    { label: "Diplomas o Certificados adjuntos", done: hasDiploma, weight: 10 },
-  ];
+  const checklist = isAdministrative
+    ? [
+        {
+          label: "Datos personales (Nombre y WhatsApp)",
+          done: hasPersonalInfo,
+          weight: 15,
+        },
+        {
+          label: "Cédula de Ciudadanía válida",
+          done: hasNationalId,
+          weight: 15,
+        },
+        {
+          label: "Ciudad de residencia registrada",
+          done: hasCity,
+          weight: 10,
+        },
+        {
+          label: "Especialidad administrativa definida",
+          done: selectedRoles.length > 0,
+          weight: 15,
+        },
+        {
+          label: "Experiencia laboral o formación académica",
+          done: hasAdminExperienceOrEducation,
+          weight: 20,
+        },
+        {
+          label: "Hoja de Vida (PDF / Word) adjunta",
+          done: hasResume,
+          weight: 25,
+        },
+      ]
+    : [
+        { label: "Foto de perfil cargada", done: hasAvatar, weight: 12 },
+        {
+          label: "Datos de contacto (Nombre y WhatsApp)",
+          done: hasPersonalInfo,
+          weight: 13,
+        },
+        {
+          label: "Especialidades (hasta 5) y perfil",
+          done: hasRoleAndBio,
+          weight: 15,
+        },
+        {
+          label: "Cédula de Ciudadanía registrada",
+          done: hasNationalId,
+          weight: 15,
+        },
+        {
+          label: "Cursos realizados / Registro SIMETRIC",
+          done: hasCourse,
+          weight: 15,
+        },
+        { label: "Hoja de Vida adjunta", done: hasResume, weight: 10 },
+        { label: "Copia de Cédula adjunta", done: hasIdCard, weight: 10 },
+        { label: "Diplomas o Certificados adjuntos", done: hasDiploma, weight: 10 },
+      ];
 
   const totalPercentage = checklist.reduce(
     (acc, item) => (item.done ? acc + item.weight : acc),
@@ -1329,7 +1578,9 @@ export default function PerfilGuardaPage() {
             Mi Hoja de Vida
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gestiona tu perfil operativo, especialidades, formación académica y soportes verificados.
+            {isAdministrative
+              ? "Gestiona tu perfil administrativo, especialidades, formación académica y soportes verificados."
+              : "Gestiona tu perfil operativo, especialidades, formación académica y soportes verificados."}
           </p>
         </div>
         <Link
@@ -1440,7 +1691,10 @@ export default function PerfilGuardaPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h2 className="text-xl font-bold text-slate-900 tracking-tight leading-tight">
-                        {fullName || "Personal Operativo de Seguridad"}
+                        {fullName ||
+                          (isAdministrative
+                            ? "Personal Administrativo del Sector Seguridad"
+                            : "Personal Operativo de Seguridad")}
                       </h2>
                       <p className="text-xs font-semibold text-slate-600 flex items-center justify-center sm:justify-start gap-1 mt-0.5">
                         <MapPin className="w-3.5 h-3.5 text-slate-400" />
@@ -1501,7 +1755,7 @@ export default function PerfilGuardaPage() {
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Nombres y apellidos completos"
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
                     />
                   </div>
                   <div>
@@ -1513,7 +1767,7 @@ export default function PerfilGuardaPage() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="Ej. 3001234567"
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-3 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-xs font-mono font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4]"
                     />
                   </div>
                   <div>
@@ -1523,7 +1777,7 @@ export default function PerfilGuardaPage() {
                     <select
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#005DA4]"
                     >
                       <option value="Bogotá D.C.">Bogotá D.C.</option>
                       <option value="Medellín">Medellín</option>
@@ -1543,7 +1797,7 @@ export default function PerfilGuardaPage() {
                       value={locality}
                       onChange={(e) => setLocality(e.target.value)}
                       placeholder="Ej. Suba, Kennedy, Poblado..."
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#005DA4]"
                     />
                   </div>
                 </div>
@@ -1576,11 +1830,25 @@ export default function PerfilGuardaPage() {
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                    {formatSecurityRoleLabel(
-                      (selectedRoles[0] as SecurityRoleType) || primaryRole
-                    )}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-bold text-slate-900 tracking-tight">
+                      {formatSecurityRoleLabel(
+                        (selectedRoles[0] as SecurityRoleType) || primaryRole
+                      )}
+                    </h3>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5]">
+                      {isAdministrative ? (
+                        <Briefcase className="w-3 h-3 text-[#005DA4]" strokeWidth={1.75} />
+                      ) : (
+                        <Shield className="w-3 h-3 text-[#005DA4]" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        {isAdministrative
+                          ? "Personal Administrativo"
+                          : "Personal Operativo"}
+                      </span>
+                    </span>
+                  </div>
                   <span className="text-xs text-[#005DA4] font-semibold">
                     {yearsExperience} año{yearsExperience !== 1 ? "s" : ""} de
                     experiencia certificada
@@ -1628,16 +1896,80 @@ export default function PerfilGuardaPage() {
             {editingSection !== "role" ? (
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed pt-1">
                 {bioSummary.trim() ||
-                  "Personal de seguridad privada con vocación de servicio, disciplina y cumplimiento normativo ante la SuperVigilancia. Experiencia en control de acceso, rondas y protección de activos en instalaciones corporativas y residenciales."}
+                  (isAdministrative
+                    ? "Profesional administrativo del sector de seguridad privada con orientación a resultados, gestión documental y soporte corporativo."
+                    : "Personal de seguridad privada con vocación de servicio, disciplina y cumplimiento normativo ante la SuperVigilancia. Experiencia en control de acceso, rondas y protección de activos en instalaciones corporativas y residenciales.")}
               </p>
             ) : (
               /* MODO EDICIÓN SECCIÓN B */
               <div className="space-y-4 bg-[#F2F5F8]/70 p-5 rounded-2xl border border-slate-200 mt-2">
-                <div className="flex items-center justify-between">
-                  <label className="block font-bold text-slate-800 text-xs">
-                    Especialidades en Seguridad Privada (Selecciona hasta 5):
+                {/* Selector de Segmento: Personal Operativo vs Personal Administrativo */}
+                <div>
+                  <label className="block font-bold text-slate-800 text-xs mb-1.5">
+                    Tipo de Perfil en el Sector:
                   </label>
-                  <span className="text-[11px] font-bold text-[#0B3B70] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSegment("operativo");
+                        setRoleLimitNotice(null);
+                        const stillValid = selectedRoles.filter((r) =>
+                          OPERATIONAL_PROFILE_ROLES.includes(r)
+                        );
+                        if (stillValid.length === 0) {
+                          setSelectedRoles(["Guarda de seguridad"]);
+                          setPrimaryRole("Guarda de seguridad");
+                        } else {
+                          setSelectedRoles(stillValid);
+                          setPrimaryRole(stillValid[0] as SecurityRoleType);
+                        }
+                      }}
+                      className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all cursor-pointer ${
+                        !isAdministrative
+                          ? "bg-[#0B3B70] text-white shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">Personal Operativo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSegment("administrativo");
+                        setRoleLimitNotice(null);
+                        setHasMilitaryBooklet(false);
+                        const stillValid = selectedRoles.filter((r) =>
+                          ADMINISTRATIVE_PROFILE_ROLES.includes(r)
+                        );
+                        if (stillValid.length === 0) {
+                          setSelectedRoles(["Personal administrativo"]);
+                          setPrimaryRole("Personal administrativo");
+                        } else {
+                          setSelectedRoles(stillValid);
+                          setPrimaryRole(stillValid[0] as SecurityRoleType);
+                        }
+                      }}
+                      className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all cursor-pointer ${
+                        isAdministrative
+                          ? "bg-[#0B3B70] text-white shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">Personal Administrativo</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block font-bold text-slate-800 text-xs">
+                    {isAdministrative
+                      ? "Especialidades Administrativas (Selecciona hasta 5):"
+                      : "Especialidades en Seguridad Privada (Selecciona hasta 5):"}
+                  </label>
+                  <span className="text-[11px] font-bold text-[#0B3B70] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5] shrink-0">
                     {selectedRoles.length} / 5 seleccionadas
                   </span>
                 </div>
@@ -1649,21 +1981,24 @@ export default function PerfilGuardaPage() {
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                  {OFFICIAL_SECURITY_PROFILES.map((prof) => {
-                    const idx = selectedRoles.indexOf(prof.label);
+                  {(isAdministrative
+                    ? ADMINISTRATIVE_PROFILE_ROLES
+                    : OPERATIONAL_PROFILE_ROLES
+                  ).map((roleLabel) => {
+                    const idx = selectedRoles.indexOf(roleLabel);
                     const isSel = idx !== -1;
                     return (
                       <button
-                        key={prof.id}
+                        key={roleLabel}
                         type="button"
-                        onClick={() => handleToggleRoleInProfile(prof.label)}
+                        onClick={() => handleToggleRoleInProfile(roleLabel)}
                         className={`p-2.5 rounded-xl text-xs font-semibold border text-left flex items-center justify-between gap-1.5 transition-all cursor-pointer ${
                           isSel
                             ? "bg-[#0B3B70] text-white border-[#0B3B70]"
                             : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4]"
                         }`}
                       >
-                        <span className="truncate">{prof.label}</span>
+                        <span className="truncate">{roleLabel}</span>
                         {isSel && (
                           <span
                             className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
@@ -1693,7 +2028,7 @@ export default function PerfilGuardaPage() {
                       onChange={(e) =>
                         setYearsExperience(parseInt(e.target.value, 10) || 0)
                       }
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-[#005DA4]"
                     />
                   </div>
                 </div>
@@ -1706,8 +2041,12 @@ export default function PerfilGuardaPage() {
                     rows={3}
                     value={bioSummary}
                     onChange={(e) => setBioSummary(e.target.value)}
-                    placeholder="Describe tus principales responsabilidades, habilidades y logros operativos..."
-                    className="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs text-slate-900 focus:outline-none focus:border-[#005DA4]"
+                    placeholder={
+                      isAdministrative
+                        ? "Describe tus principales logros, áreas administrativas y herramientas que dominas..."
+                        : "Describe tus principales responsabilidades, habilidades y logros operativos..."
+                    }
+                    className="w-full bg-white border border-slate-300 rounded-md p-3 text-xs text-slate-900 focus:outline-none focus:border-[#005DA4]"
                   />
                 </div>
 
@@ -1733,12 +2072,14 @@ export default function PerfilGuardaPage() {
           </div>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECCIÓN C: FORMACIÓN ACADÉMICA, CURSOS REALIZADOS Y SIMETRIC (✏️)     */}
+          {/* SECCIÓN C: FORMACIÓN ACADÉMICA (Y CURSOS / SIMETRIC SOLO OPERATIVOS)  */}
           {/* --------------------------------------------------------------------- */}
           <div className="space-y-4 pb-6 border-b border-slate-100">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                Formación Académica, Cursos y Registro SIMETRIC
+                {isAdministrative
+                  ? "Formación Académica"
+                  : "Formación Académica, Cursos y Registro SIMETRIC"}
               </h3>
               <button
                 type="button"
@@ -1748,9 +2089,13 @@ export default function PerfilGuardaPage() {
                   )
                 }
                 className="p-2 rounded-full text-[#005DA4] hover:bg-[#EAF3FA] transition-colors cursor-pointer"
-                title="Editar formación académica y cursos"
+                title={
+                  isAdministrative
+                    ? "Editar formación académica"
+                    : "Editar formación académica y cursos"
+                }
               >
-                <Pencil className="w-4 h-4" />
+                <Pencil className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1803,52 +2148,92 @@ export default function PerfilGuardaPage() {
                   )}
                 </div>
 
-                {/* Línea de tiempo Cursos Realizados (security_courses) */}
-                <div className="space-y-2 pt-1">
-                  <span className="text-xs font-bold text-slate-800 block">
-                    Cursos de Seguridad Realizados ({securityCourses.length || 1})
-                  </span>
+                {/* Línea de tiempo Cursos Realizados (Solo para perfiles operativos) */}
+                {!isAdministrative && (
+                  <div className="space-y-2 pt-1">
+                    <span className="text-xs font-bold text-slate-800 block">
+                      Cursos de Seguridad Realizados ({securityCourses.length || 1})
+                    </span>
 
-                  <div className="relative pl-6 space-y-4 pt-1">
-                    <div className="absolute left-[7px] top-2 bottom-1 w-0.5 bg-slate-200" />
+                    <div className="relative pl-6 space-y-4 pt-1">
+                      <div className="absolute left-[7px] top-2 bottom-1 w-0.5 bg-slate-200" />
 
-                    {securityCourses.length > 0 ? (
-                      securityCourses.map((c, idx) => (
-                        <div key={c.id || idx} className="relative">
+                      {securityCourses.length > 0 ? (
+                        securityCourses.map((c, idx) => (
+                          <div key={c.id || idx} className="relative">
+                            <div className="w-3.5 h-3.5 rounded-full bg-[#005DA4] ring-4 ring-[#EAF3FA] absolute -left-[23px] top-1" />
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="text-sm font-bold text-slate-900">
+                                  {c.courseName || `Curso #${idx + 1}`}
+                                </h4>
+                                {c.hasSimetricCourse && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] inline-flex items-center gap-1">
+                                    <Award className="w-3 h-3 text-[#FFE066]" strokeWidth={1.75} />
+                                    <span>SIMETRIC: {c.simetricCourseNumber || "Activo"}</span>
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 font-medium mt-0.5">
+                                {c.academyName || "Academia de Seguridad Autorizada"}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
+                                <span>
+                                  Fecha de realización:{" "}
+                                  <strong className="text-slate-800">
+                                    {c.completionDate
+                                      ? formatReadableDate(c.completionDate)
+                                      : "Sin registrar"}
+                                  </strong>
+                                </span>
+                                <span>•</span>
+                                <span>
+                                  Curso SIMETRIC:{" "}
+                                  <strong className={c.hasSimetricCourse ? "text-[#0B3B70]" : "text-slate-500"}>
+                                    {c.hasSimetricCourse ? (
+                                      <>
+                                        Sí (N°{" "}
+                                        <span className="font-mono tabular-nums">
+                                          {c.simetricCourseNumber || "Registrado"}
+                                        </span>
+                                        )
+                                      </>
+                                    ) : (
+                                      "No registrado"
+                                    )}
+                                  </strong>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        /* Fallback para curso único tradicional */
+                        <div className="relative">
                           <div className="w-3.5 h-3.5 rounded-full bg-[#005DA4] ring-4 ring-[#EAF3FA] absolute -left-[23px] top-1" />
                           <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="text-sm font-bold text-slate-900">
-                                {c.courseName || `Curso #${idx + 1}`}
-                              </h4>
-                              {c.hasSimetricCourse && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] inline-flex items-center gap-1">
-                                  <Award className="w-3 h-3 text-[#FFE066]" />
-                                  <span>SIMETRIC: {c.simetricCourseNumber || "Activo"}</span>
-                                </span>
-                              )}
-                            </div>
+                            <h4 className="text-sm font-bold text-slate-900">
+                              {courseName}
+                            </h4>
                             <p className="text-xs text-slate-600 font-medium mt-0.5">
-                              {c.academyName || "Academia de Seguridad Autorizada"}
+                              {academyName}
                             </p>
                             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
                               <span>
-                                Fecha de realización:{" "}
+                                Fecha:{" "}
                                 <strong className="text-slate-800">
-                                  {c.completionDate
-                                    ? formatReadableDate(c.completionDate)
-                                    : "Sin registrar"}
+                                  {courseCompletionDate || "Sin registrar"}
                                 </strong>
                               </span>
                               <span>•</span>
                               <span>
                                 Curso SIMETRIC:{" "}
-                                <strong className={c.hasSimetricCourse ? "text-[#0B3B70]" : "text-slate-500"}>
-                                  {c.hasSimetricCourse ? (
+                                <strong className="text-[#0B3B70]">
+                                  {hasSimetricCourse ? (
                                     <>
-                                      Sí (N°{" "}
+                                      Sí (Registro:{" "}
                                       <span className="font-mono tabular-nums">
-                                        {c.simetricCourseNumber || "Registrado"}
+                                        {simetricCourseNumber || "Activo"}
                                       </span>
                                       )
                                     </>
@@ -1860,62 +2245,27 @@ export default function PerfilGuardaPage() {
                             </div>
                           </div>
                         </div>
-                      ))
-                    ) : (
-                      /* Fallback para curso único tradicional */
-                      <div className="relative">
-                        <div className="w-3.5 h-3.5 rounded-full bg-[#005DA4] ring-4 ring-[#EAF3FA] absolute -left-[23px] top-1" />
-                        <div>
-                          <h4 className="text-sm font-bold text-slate-900">
-                            {courseName}
-                          </h4>
-                          <p className="text-xs text-slate-600 font-medium mt-0.5">
-                            {academyName}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
-                            <span>
-                              Fecha:{" "}
-                              <strong className="text-slate-800">
-                                {courseCompletionDate || "Sin registrar"}
-                              </strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                              Curso SIMETRIC:{" "}
-                              <strong className="text-[#0B3B70]">
-                                {hasSimetricCourse ? (
-                                  <>
-                                    Sí (Registro:{" "}
-                                    <span className="font-mono tabular-nums">
-                                      {simetricCourseNumber || "Activo"}
-                                    </span>
-                                    )
-                                  </>
-                                ) : (
-                                  "No registrado"
-                                )}
-                              </strong>
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Caja de sugerencia azul suave */}
                 <div className="bg-[#EAF3FA]/60 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-700 border border-[#D5E6F5]">
                   <div className="flex items-start gap-2.5">
-                    <Lightbulb className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" />
+                    <Lightbulb className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={1.75} />
                     <p className="leading-relaxed">
-                      Mantén al día tu reentrenamiento anual y tu certificación SIMETRIC. Puedes agregar varios cursos realizados y gestionar tus certificados en Configuración de HV & Soportes.
+                      {isAdministrative
+                        ? "Mantén actualizada tu formación académica y tus diplomas o certificaciones administrativas en Configuración de HV y Soportes."
+                        : "Mantén al día tu reentrenamiento anual y tu certificación SIMETRIC. Puedes agregar varios cursos realizados y gestionar tus certificados en Configuración de HV y Soportes."}
                     </p>
                   </div>
                   <Link
                     href="/guarda/documentos"
-                    className="font-bold text-[#0B3B70] hover:underline whitespace-nowrap shrink-0 self-end sm:self-auto"
+                    className="font-bold text-[#0B3B70] hover:underline whitespace-nowrap shrink-0 self-end sm:self-auto inline-flex items-center gap-1"
                   >
-                    Abrir Configuración de HV →
+                    <span>Abrir Configuración de HV</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                   </Link>
                 </div>
               </div>
@@ -1923,7 +2273,9 @@ export default function PerfilGuardaPage() {
               /* MODO EDICIÓN SECCIÓN C */
               <div className="space-y-5 bg-[#F2F5F8]/70 p-5 rounded-2xl border border-slate-200">
                 <span className="text-xs font-bold text-[#0B3B70] uppercase tracking-wider block">
-                  Editar Formación Académica y Cursos Realizados
+                  {isAdministrative
+                    ? "Editar Formación Académica"
+                    : "Editar Formación Académica y Cursos Realizados"}
                 </span>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2015,7 +2367,8 @@ export default function PerfilGuardaPage() {
                   </div>
                 </div>
 
-                {/* Edición de cursos de seguridad */}
+                {/* Edición de cursos de seguridad (Solo para perfiles operativos) */}
+                {!isAdministrative && (
                 <div className="pt-3 border-t border-slate-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800">
@@ -2183,6 +2536,7 @@ export default function PerfilGuardaPage() {
                     ))}
                   </div>
                 </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <button
@@ -2234,13 +2588,14 @@ export default function PerfilGuardaPage() {
             </div>
 
             {workExperiences.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-[#F2F5F8] border border-slate-200 text-xs text-slate-500 flex items-center justify-between">
+              <div className="p-4 rounded-2xl bg-[#F2F5F8] border border-slate-200 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span>Aún no has registrado experiencias laborales.</span>
                 <Link
                   href="/guarda/documentos"
-                  className="font-bold text-[#005DA4] hover:underline"
+                  className="font-bold text-[#005DA4] hover:underline inline-flex items-center gap-1"
                 >
-                  Agregar en Configuración de HV →
+                  <span>Agregar en Configuración de HV</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                 </Link>
               </div>
             ) : (
@@ -2391,12 +2746,14 @@ export default function PerfilGuardaPage() {
           </div>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECCIÓN D: COMPETENCIAS OPERATIVAS Y DOTACIÓN EN PÍLDORAS             */}
+          {/* SECCIÓN D: COMPETENCIAS (Y DOTACIÓN SOLO PARA PERFILES OPERATIVOS)    */}
           {/* --------------------------------------------------------------------- */}
           <div className="space-y-4 pb-6 border-b border-slate-100">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                Conocimientos, competencias y dotación
+                {isAdministrative
+                  ? "Conocimientos y competencias"
+                  : "Conocimientos, competencias y dotación"}
               </h3>
               <button
                 type="button"
@@ -2415,144 +2772,158 @@ export default function PerfilGuardaPage() {
 
             {editingSection !== "competencies" ? (
               <div className="space-y-3">
-                {/* Píldoras de Dotación Corporativa */}
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Tallas de Dotación Corporativa
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      <Shirt className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-                      <span>Camisa:</span>
-                      <strong className="text-[#0B3B70]">
-                        Talla {shirtSize}
-                      </strong>
+                {/* Píldoras de Dotación Corporativa (ocultas en perfiles administrativos) */}
+                {!isAdministrative && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Tallas de Dotación Corporativa
                     </span>
-                    <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      <Ruler className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-                      <span>Pantalón:</span>
-                      <strong className="text-[#0B3B70]">
-                        Talla {pantsSize}
-                      </strong>
-                    </span>
-                    <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                      <Footprints className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-                      <span>Calzado / Botas:</span>
-                      <strong className="text-[#0B3B70]">
-                        Talla {shoesSize}
-                      </strong>
-                    </span>
-                    {!isExemptFromMilitaryBooklet && (
+                    <div className="flex flex-wrap gap-2">
                       <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
-                        <HardHat className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-                        <span>Libreta Militar:</span>
+                        <Shirt className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                        <span>Camisa:</span>
                         <strong className="text-[#0B3B70]">
-                          {bookletType}
+                          Talla {shirtSize}
                         </strong>
                       </span>
-                    )}
+                      <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
+                        <Ruler className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                        <span>Pantalón:</span>
+                        <strong className="text-[#0B3B70]">
+                          Talla {pantsSize}
+                        </strong>
+                      </span>
+                      <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
+                        <Footprints className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                        <span>Calzado / Botas:</span>
+                        <strong className="text-[#0B3B70]">
+                          Talla {shoesSize}
+                        </strong>
+                      </span>
+                      {!isExemptFromMilitaryBooklet && (
+                        <span className="bg-[#EAF3FA] text-slate-800 rounded-full px-3.5 py-1 text-xs font-medium inline-flex items-center gap-1.5 border border-[#D5E6F5]">
+                          <HardHat className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
+                          <span>Libreta Militar:</span>
+                          <strong className="text-[#0B3B70]">
+                            {bookletType}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Píldoras de Competencias */}
                 <div className="space-y-1.5 pt-1">
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
                     Competencias y Habilidades
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {selectedSkills.map((sk) => (
-                      <span
-                        key={sk}
-                        className="bg-[#F2F5F8] text-slate-700 rounded-full px-3.5 py-1 text-xs font-medium border border-slate-200"
-                      >
-                        {sk}
-                      </span>
-                    ))}
-                  </div>
+                  {selectedSkills.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedSkills.map((sk) => (
+                        <span
+                          key={sk}
+                          className="bg-[#F2F5F8] text-slate-700 rounded-full px-3.5 py-1 text-xs font-medium border border-slate-200"
+                        >
+                          {sk}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      Aún no has seleccionado competencias. Haz clic en &quot;Editar / Añadir&quot; para elegir las más acordes a tu perfil.
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
               /* MODO EDICIÓN SECCIÓN D */
               <div className="space-y-4 bg-[#F2F5F8]/70 p-5 rounded-2xl border border-slate-200">
                 <span className="text-xs font-bold text-[#0B3B70] uppercase tracking-wider block">
-                  Configurar Tallas y Competencias
+                  {isAdministrative
+                    ? "Configurar Competencias Administrativas"
+                    : "Configurar Tallas y Competencias"}
                 </span>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Camisa
-                    </label>
-                    <select
-                      value={shirtSize}
-                      onChange={(e) => setShirtSize(e.target.value)}
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2 text-xs font-bold text-slate-900 focus:outline-none"
-                    >
-                      {["S", "M", "L", "XL", "XXL"].map((s) => (
-                        <option key={s} value={s}>
-                          Talla {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Pantalón
-                    </label>
-                    <select
-                      value={pantsSize}
-                      onChange={(e) => setPantsSize(e.target.value)}
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2 text-xs font-bold text-slate-900 focus:outline-none"
-                    >
-                      {["28", "30", "32", "34", "36", "38"].map((s) => (
-                        <option key={s} value={s}>
-                          Talla {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Calzado
-                    </label>
-                    <select
-                      value={shoesSize}
-                      onChange={(e) => setShoesSize(e.target.value)}
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2 text-xs font-bold text-slate-900 focus:outline-none"
-                    >
-                      {["37", "38", "39", "40", "41", "42", "43", "44"].map(
-                        (s) => (
+                {!isAdministrative && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Camisa
+                      </label>
+                      <select
+                        value={shirtSize}
+                        onChange={(e) => setShirtSize(e.target.value)}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-900 focus:outline-none"
+                      >
+                        {["S", "M", "L", "XL", "XXL"].map((s) => (
                           <option key={s} value={s}>
                             Talla {s}
                           </option>
-                        )
-                      )}
-                    </select>
-                  </div>
-                  {!isExemptFromMilitaryBooklet && (
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Libreta Militar
-                      </label>
-                      <select
-                        value={bookletType}
-                        onChange={(e) => setBookletType(e.target.value)}
-                        className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2 text-xs font-bold text-slate-900 focus:outline-none"
-                      >
-                        <option value="Primera Clase">Primera Clase</option>
-                        <option value="Segunda Clase">Segunda Clase</option>
-                        <option value="No aplica">No aplica</option>
+                        ))}
                       </select>
                     </div>
-                  )}
-                </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Pantalón
+                      </label>
+                      <select
+                        value={pantsSize}
+                        onChange={(e) => setPantsSize(e.target.value)}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-900 focus:outline-none"
+                      >
+                        {["28", "30", "32", "34", "36", "38"].map((s) => (
+                          <option key={s} value={s}>
+                            Talla {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Calzado
+                      </label>
+                      <select
+                        value={shoesSize}
+                        onChange={(e) => setShoesSize(e.target.value)}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-900 focus:outline-none"
+                      >
+                        {["37", "38", "39", "40", "41", "42", "43", "44"].map(
+                          (s) => (
+                            <option key={s} value={s}>
+                              Talla {s}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                    {!isExemptFromMilitaryBooklet && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Libreta Militar
+                        </label>
+                        <select
+                          value={bookletType}
+                          onChange={(e) => setBookletType(e.target.value)}
+                          className="w-full h-11 bg-white border border-slate-300 rounded-md px-2 text-xs font-bold text-slate-900 focus:outline-none"
+                        >
+                          <option value="Primera Clase">Primera Clase</option>
+                          <option value="Segunda Clase">Segunda Clase</option>
+                          <option value="No aplica">No aplica</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="pt-2">
                   <label className="block font-semibold text-slate-700 mb-2 text-xs">
-                    Selecciona tus competencias operativas:
+                    {isAdministrative
+                      ? "Selecciona tus competencias administrativas y de gestión:"
+                      : "Selecciona tus competencias operativas:"}
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {DEFAULT_SKILLS.map((sk) => {
+                    {(isAdministrative ? ADMIN_SKILLS : DEFAULT_SKILLS).map((sk) => {
                       const isChecked = selectedSkills.includes(sk);
                       return (
                         <button
@@ -2567,20 +2938,20 @@ export default function PerfilGuardaPage() {
                               setSelectedSkills([...selectedSkills, sk]);
                             }
                           }}
-                          className={`p-2 rounded-xl text-left border flex items-center gap-2 transition-all cursor-pointer ${
+                          className={`p-2.5 rounded-xl text-left border flex items-center gap-2 transition-all cursor-pointer ${
                             isChecked
                               ? "bg-[#0B3B70] text-white border-[#0B3B70]"
                               : "bg-white text-slate-700 border-slate-200 hover:border-slate-300"
                           }`}
                         >
                           <div
-                            className={`w-4 h-4 rounded-md flex items-center justify-center border text-[10px] ${
+                            className={`w-4 h-4 rounded-md flex items-center justify-center border text-[10px] shrink-0 ${
                               isChecked
                                 ? "bg-white text-[#0B3B70] border-white"
                                 : "border-slate-300"
                             }`}
                           >
-                            {isChecked && <Check className="w-3 h-3" />}
+                            {isChecked && <Check className="w-3 h-3" strokeWidth={1.75} />}
                           </div>
                           <span className="truncate">{sk}</span>
                         </button>
@@ -2638,8 +3009,8 @@ export default function PerfilGuardaPage() {
                   <span className="w-2 h-2 rounded-full bg-[#005DA4] shrink-0" />
                   <span>
                     <strong>Cédula de Ciudadanía:</strong>{" "}
-                    <span className={nationalId && !nationalId.startsWith("TEMP-") ? "font-mono tabular-nums text-slate-900" : "text-slate-500"}>
-                      {nationalId && !nationalId.startsWith("TEMP-")
+                    <span className={isValidNationalId(nationalId) ? "font-mono tabular-nums text-slate-900" : "text-slate-500"}>
+                      {isValidNationalId(nationalId)
                         ? nationalId
                         : "Sin registrar"}
                     </span>
@@ -2670,7 +3041,11 @@ export default function PerfilGuardaPage() {
                 <li className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#005DA4] shrink-0" />
                   <span>
-                    <strong>Disponibilidad de turno y relevos:</strong>{" "}
+                    <strong>
+                      {isAdministrative
+                        ? "Disponibilidad de horario:"
+                        : "Disponibilidad de turno y relevos:"}
+                    </strong>{" "}
                     {shiftAvailability}
                   </span>
                 </li>
@@ -2688,33 +3063,54 @@ export default function PerfilGuardaPage() {
                       value={nationalId}
                       onChange={(e) => setNationalId(e.target.value)}
                       placeholder="Número de cédula de ciudadanía"
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-3 text-xs font-mono font-bold text-slate-900 focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Disponibilidad de Turno
+                      {isAdministrative
+                        ? "Disponibilidad de Horario"
+                        : "Disponibilidad de Turno"}
                     </label>
                     <select
                       value={shiftAvailability}
                       onChange={(e) => setShiftAvailability(e.target.value)}
-                      className="w-full h-9 bg-white border border-slate-300 rounded-xl px-2.5 text-xs font-medium text-slate-900 focus:outline-none"
+                      className="w-full h-11 bg-white border border-slate-300 rounded-md px-2.5 text-xs font-medium text-slate-900 focus:outline-none"
                     >
-                      <option value="Turnos rotativos 2x2x2 y relevos">
-                        Turnos rotativos 2x2x2 y relevos
-                      </option>
-                      <option value="Turnos 4x4x2 rotativo">
-                        Turnos 4x4x2 rotativo
-                      </option>
-                      <option value="Exclusivo turno nocturno">
-                        Exclusivo turno nocturno
-                      </option>
-                      <option value="Exclusivo turno diurno">
-                        Exclusivo turno diurno
-                      </option>
-                      <option value="Disponibilidad inmediata total">
-                        Disponibilidad inmediata total
-                      </option>
+                      {isAdministrative ? (
+                        <>
+                          <option value="Horario de oficina (Lunes a Viernes)">
+                            Horario de oficina (Lunes a Viernes)
+                          </option>
+                          <option value="Lunes a Sábado">
+                            Lunes a Sábado
+                          </option>
+                          <option value="Presencial / Híbrido">
+                            Presencial / Híbrido
+                          </option>
+                          <option value="Disponibilidad inmediata total">
+                            Disponibilidad inmediata total
+                          </option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="Turnos rotativos 2x2x2 y relevos">
+                            Turnos rotativos 2x2x2 y relevos
+                          </option>
+                          <option value="Turnos 4x4x2 rotativo">
+                            Turnos 4x4x2 rotativo
+                          </option>
+                          <option value="Exclusivo turno nocturno">
+                            Exclusivo turno nocturno
+                          </option>
+                          <option value="Exclusivo turno diurno">
+                            Exclusivo turno diurno
+                          </option>
+                          <option value="Disponibilidad inmediata total">
+                            Disponibilidad inmediata total
+                          </option>
+                        </>
+                      )}
                     </select>
                   </div>
                 </div>
@@ -2821,9 +3217,10 @@ export default function PerfilGuardaPage() {
               </div>
               <Link
                 href="/guarda/documentos"
-                className="text-xs font-bold text-[#005DA4] hover:underline shrink-0"
+                className="text-xs font-bold text-[#005DA4] hover:underline shrink-0 inline-flex items-center gap-1"
               >
-                Ir al asistente de Soportes →
+                <span>Ir al asistente de Soportes</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
               </Link>
             </div>
 
@@ -3206,12 +3603,16 @@ export default function PerfilGuardaPage() {
               Las empresas de seguridad privada autorizadas en Colombia filtran
               automáticamente candidatos con{" "}
               <strong className="text-white">Hoja de Vida al 100%</strong>,
-              especialidades definidas, cursos vigentes y soportes validados.
+              {isAdministrative
+                ? " especialidad administrativa definida, formación y hoja de vida actualizada."
+                : " especialidades definidas, cursos vigentes y soportes validados."}
             </p>
 
             <div className="p-3 rounded-2xl bg-white/10 backdrop-blur-sm border border-white/15 space-y-1">
               <span className="text-[10px] uppercase font-bold tracking-wider text-blue-200 block">
-                Cumplimiento Decreto 356
+                {isAdministrative
+                  ? "Talento Corporativo del Sector"
+                  : "Cumplimiento Decreto 356"}
               </span>
               <p className="text-[11px] text-white/90">
                 Tu perfil queda habilitado para postulación en 1 clic y citación

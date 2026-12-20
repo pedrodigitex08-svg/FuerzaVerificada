@@ -30,19 +30,39 @@ import {
   XCircle,
 } from "lucide-react";
 import { CourseSemaphoreBanner } from "@/components/guarda/CourseSemaphoreBanner";
-import { SecurityRoleType } from "@/types/database";
+import { ProfileSegment, SecurityRoleType } from "@/types/database";
 import {
   OFFICIAL_SECURITY_PROFILES,
   normalizeSecurityRole,
   formatSecurityRoleLabel,
 } from "@/lib/utils/shiftNormalizer";
+import {
+  ADMINISTRATIVE_SECURITY_ROLES,
+  inferProfileSegment,
+} from "@/lib/utils/roleNormalizer";
+import {
+  parseWorkExperienceJson,
+  mergeWorkExperienceJson,
+} from "@/lib/utils/workExperienceJson";
 import { createClient } from "@/lib/supabase/client";
-import { openSecureDocument } from "@/lib/utils/storageSecurity";
+import {
+  openSecureDocument,
+  extractStoragePath,
+} from "@/lib/utils/storageSecurity";
 import {
   COLOMBIA_DEPARTMENTS,
   COLOMBIA_DEPARTMENTS_CITIES,
   findDepartmentByCity,
 } from "@/lib/constants/colombiaSecurityCatalog";
+
+const OPERATIONAL_DOCUMENT_ROLES = OFFICIAL_SECURITY_PROFILES.filter(
+  (p) => p.label !== "Personal administrativo"
+).map((p) => p.label);
+
+const ADMINISTRATIVE_DOCUMENT_ROLES = [
+  "Personal administrativo",
+  ...ADMINISTRATIVE_SECURITY_ROLES.map((r) => r.label),
+];
 
 const EDUCATION_LEVEL_OPTIONS = [
   "Educación Básica primaria",
@@ -422,11 +442,14 @@ export default function DocumentosPage() {
     null
   );
 
-  // Especialidad Principal en Seguridad Privada (Hasta 5 opciones)
+  // Segmento y Especialidad Principal (Hasta 5 opciones)
+  const [profileSegment, setProfileSegment] =
+    useState<ProfileSegment>("operativo");
   const [selectedRoles, setSelectedRoles] = useState<string[]>([
     "Guarda de seguridad",
   ]);
   const [roleLimitNotice, setRoleLimitNotice] = useState<string | null>(null);
+  const workExpJsonRef = useRef<unknown>(null);
 
   const [yearsExperience, setYearsExperience] = useState(0);
   const [hasMilitaryBooklet, setHasMilitaryBooklet] = useState(false);
@@ -500,8 +523,10 @@ export default function DocumentosPage() {
   const [expCurrentlyWorking, setExpCurrentlyWorking] = useState(false);
   const [expFunctions, setExpFunctions] = useState("");
 
-  // Regla condicional: Si selecciona Personal administrativo o Conserje, ocultar libreta militar
+  // Regla condicional: Perfiles administrativos o Conserje omiten libreta militar y bloque SuperVigilancia/SIMETRIC
+  const isAdministrative = profileSegment === "administrativo";
   const isExemptFromMilitaryBooklet =
+    isAdministrative ||
     selectedRoles.includes("Personal administrativo") ||
     selectedRoles.includes("Conserje");
 
@@ -512,7 +537,8 @@ export default function DocumentosPage() {
 
   // Primera opción seleccionada como primary_role por retrocompatibilidad
   const primaryRole: SecurityRoleType =
-    (selectedRoles[0] as SecurityRoleType) || "Guarda de seguridad";
+    (selectedRoles[0] as SecurityRoleType) ||
+    (isAdministrative ? "Personal administrativo" : "Guarda de seguridad");
 
   // Cargar información actual del candidato desde Supabase
   useEffect(() => {
@@ -580,17 +606,30 @@ export default function DocumentosPage() {
           setVerificationNotes(cp.verification_notes ?? null);
 
           // Cargar selected_roles o inicializar desde primary_role
+          let resolvedPrimary = "Guarda de seguridad";
           if (Array.isArray(cp.selected_roles) && cp.selected_roles.length > 0) {
             const normalizedList = cp.selected_roles
               .map((r: string) => normalizeSecurityRole(r))
               .filter(Boolean)
               .slice(0, 5);
             if (normalizedList.length > 0) {
-              setSelectedRoles(Array.from(new Set(normalizedList)));
+              const deduped = Array.from(new Set(normalizedList)) as string[];
+              setSelectedRoles(deduped);
+              resolvedPrimary = deduped[0];
             }
           } else if (cp.primary_role) {
-            setSelectedRoles([normalizeSecurityRole(cp.primary_role)]);
+            const normPrimary = normalizeSecurityRole(cp.primary_role);
+            setSelectedRoles([normPrimary]);
+            resolvedPrimary = normPrimary;
           }
+
+          // Cargar profile_segment desde BD o inferir por cargo
+          const loadedSegment: ProfileSegment =
+            cp.profile_segment === "administrativo" ||
+            cp.profile_segment === "operativo"
+              ? cp.profile_segment
+              : inferProfileSegment(resolvedPrimary);
+          setProfileSegment(loadedSegment);
 
           if (cp.years_experience !== undefined && cp.years_experience !== null) {
             setYearsExperience(Number(cp.years_experience) || 0);
@@ -705,12 +744,13 @@ export default function DocumentosPage() {
             ]);
           }
 
-          // Experiencias laborales
-          const rawExps = Array.isArray(cp.work_experiences)
-            ? cp.work_experiences
-            : Array.isArray(cp.work_experience_json)
-            ? cp.work_experience_json
-            : [];
+          // Experiencias laborales (lectura segura sin corromper work_experience_json)
+          workExpJsonRef.current = cp.work_experience_json ?? null;
+          const parsedWorkExp = parseWorkExperienceJson(cp.work_experience_json);
+          const rawExps =
+            Array.isArray(cp.work_experiences) && cp.work_experiences.length > 0
+              ? cp.work_experiences
+              : parsedWorkExp.experiences;
 
           if (rawExps.length > 0) {
             setWorkExperiences(
@@ -944,21 +984,41 @@ export default function DocumentosPage() {
           uploaded_at: new Date().toISOString(),
         });
 
-        // Registrar en candidate_documents
-        await supabase.from("candidate_documents").insert({
-          candidate_id: user.id,
-          doc_type: "diploma_curso",
-          file_url: publicUrl,
-        });
+        // Registrar en candidate_documents verificando error
+        const { error: insertDocErr } = await supabase
+          .from("candidate_documents")
+          .insert({
+            candidate_id: user.id,
+            doc_type: "diploma_curso",
+            file_url: publicUrl,
+          });
+        if (insertDocErr) {
+          throw new Error(
+            `Error registrando el soporte en base de datos: ${insertDocErr.message}`
+          );
+        }
       }
 
-      setDiplomasList((prev) => {
-        const updated = [...prev, ...newUploadedItems];
-        if (updated[0]?.url) {
-          setDocumentDiplomasUrl(updated[0].url);
-        }
-        return updated;
-      });
+      const updatedDiplomas = [...diplomasList, ...newUploadedItems];
+      const nextMainDiplomaUrl = updatedDiplomas[0]?.url || null;
+
+      const { error: syncDiplomasErr } = await supabase
+        .from("candidate_profiles")
+        .update({
+          document_diplomas_list: updatedDiplomas,
+          document_diplomas_url: nextMainDiplomaUrl,
+          updated_at: new Date().toISOString(),
+        } as any)
+        .eq("user_id", user.id);
+
+      if (syncDiplomasErr) {
+        throw new Error(
+          `Error sincronizando diplomas en tu perfil: ${syncDiplomasErr.message}`
+        );
+      }
+
+      setDiplomasList(updatedDiplomas);
+      setDocumentDiplomasUrl(nextMainDiplomaUrl);
 
       setSuccessMsg(
         `Se adjuntaron exitosamente ${newUploadedItems.length} diploma(s) o certificado(s).`
@@ -973,16 +1033,75 @@ export default function DocumentosPage() {
     }
   };
 
-  const handleRemoveDiplomaItem = (index: number) => {
-    setDiplomasList((prev) => {
-      const updated = prev.filter((_, i) => i !== index);
-      if (updated.length > 0) {
-        setDocumentDiplomasUrl(updated[0].url);
-      } else {
-        setDocumentDiplomasUrl(null);
+  const handleRemoveDiplomaItem = async (index: number) => {
+    const removedItem = diplomasList[index];
+    if (!removedItem) return;
+
+    try {
+      setErrorMsg(null);
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      const updated = diplomasList.filter((_, i) => i !== index);
+      const nextMainUrl = updated[0]?.url || null;
+
+      if (user) {
+        // 1. Borrado real en public.candidate_documents para que no resucite al recargar
+        if (removedItem.url) {
+          const { error: deleteDocErr } = await supabase
+            .from("candidate_documents")
+            .delete()
+            .eq("candidate_id", user.id)
+            .eq("file_url", removedItem.url);
+          if (deleteDocErr) {
+            throw new Error(
+              `No fue posible eliminar el diploma de la base de datos: ${deleteDocErr.message}`
+            );
+          }
+
+          // 2. Limpieza opcional en Storage si aplica
+          const storagePath = extractStoragePath(removedItem.url);
+          if (storagePath) {
+            try {
+              await supabase.storage.from("documents").remove([storagePath]);
+            } catch {}
+          }
+        }
+
+        // 3. Actualizar lista y URL principal en public.candidate_profiles
+        const { error: updateProfErr } = await supabase
+          .from("candidate_profiles")
+          .update({
+            document_diplomas_list: updated,
+            document_diplomas_url: nextMainUrl,
+            updated_at: new Date().toISOString(),
+          } as any)
+          .eq("user_id", user.id);
+        if (updateProfErr) {
+          throw new Error(
+            `Error actualizando la lista de diplomas: ${updateProfErr.message}`
+          );
+        }
+
+        // 4. Si candidate_courses apuntaba a ese certificado, actualizarlo
+        if (removedItem.url) {
+          await supabase
+            .from("candidate_courses")
+            .update({ certificate_file_url: nextMainUrl })
+            .eq("candidate_id", user.id)
+            .eq("certificate_file_url", removedItem.url);
+        }
       }
-      return updated;
-    });
+
+      setDiplomasList(updated);
+      setDocumentDiplomasUrl(nextMainUrl);
+      setSuccessMsg("Diploma o certificado eliminado permanentemente.");
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      console.error("Error eliminando diploma:", err);
+      setErrorMsg(err.message || "No fue posible eliminar el diploma.");
+    }
   };
 
   // Agregar experiencia laboral a la lista
@@ -1042,23 +1161,37 @@ export default function DocumentosPage() {
         .maybeSingle();
 
       if (existingProf) {
-        await supabase
+        const { error: profUpdateErr } = await supabase
           .from("profiles")
           .update({
-            full_name: fullName.trim() || "Personal Operativo",
+            full_name:
+              fullName.trim() ||
+              (isAdministrative ? "Personal Administrativo" : "Personal Operativo"),
             phone_whatsapp: phone.trim(),
             updated_at: new Date().toISOString(),
           })
           .eq("id", userId);
+        if (profUpdateErr) {
+          throw new Error(
+            `Error actualizando datos de perfil: ${profUpdateErr.message}`
+          );
+        }
       } else {
-        await supabase.from("profiles").insert({
+        const { error: profInsertErr } = await supabase.from("profiles").insert({
           id: userId,
           role: "candidate",
-          full_name: fullName.trim() || "Personal Operativo",
+          full_name:
+            fullName.trim() ||
+            (isAdministrative ? "Personal Administrativo" : "Personal Operativo"),
           phone_whatsapp: phone.trim(),
           email: authData.user.email || "",
           updated_at: new Date().toISOString(),
         });
+        if (profInsertErr) {
+          throw new Error(
+            `Error creando registro de perfil: ${profInsertErr.message}`
+          );
+        }
       }
 
       // 2. Subir archivos de soportes pendientes a Supabase Storage (bucket 'documents')
@@ -1129,10 +1262,11 @@ export default function DocumentosPage() {
         setExpFunctions("");
       }
 
+      const fallbackRole = isAdministrative
+        ? "Personal administrativo"
+        : "Guarda de seguridad";
       const finalSelectedRoles =
-        selectedRoles.length > 0
-          ? selectedRoles.slice(0, 5)
-          : ["Guarda de seguridad"];
+        selectedRoles.length > 0 ? selectedRoles.slice(0, 5) : [fallbackRole];
       const firstSelectedRole = normalizeSecurityRole(finalSelectedRoles[0]);
 
       const isMoto = hasOwnVehicle && vehicleType === "Motocicleta";
@@ -1140,20 +1274,39 @@ export default function DocumentosPage() {
         ? false
         : hasMilitaryBooklet;
 
-      // Primer curso para retrocompatibilidad con columnas individuales
+      // Primer curso para retrocompatibilidad con columnas individuales (solo operativo)
       const firstCourse = securityCourses[0] || null;
-      const finalSimetric = firstCourse
+      const finalSimetric = isAdministrative
+        ? false
+        : firstCourse
         ? Boolean(firstCourse.hasSimetricCourse)
         : hasSimetricCourse;
-      const finalSimetricNumber =
-        firstCourse?.hasSimetricCourse && firstCourse.simetricCourseNumber
-          ? firstCourse.simetricCourseNumber.trim()
-          : simetricCourseNumber.trim() || null;
+      const finalSimetricNumber = isAdministrative
+        ? null
+        : firstCourse?.hasSimetricCourse && firstCourse.simetricCourseNumber
+        ? firstCourse.simetricCourseNumber.trim()
+        : simetricCourseNumber.trim() || null;
+
+      // Leer work_experience_json actual desde BD para fusionar sin sobrescribir tallas, skills ni turnos
+      const { data: currentCandRow } = await supabase
+        .from("candidate_profiles")
+        .select("work_experience_json")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      const mergedWorkExpJson = mergeWorkExperienceJson(
+        currentCandRow?.work_experience_json ?? workExpJsonRef.current,
+        { experiences: finalExperiences }
+      );
 
       // 3. Construir payload de public.candidate_profiles con todas las nuevas columnas y retrocompatibilidad
       const parsedExpectedSalary = expectedSalary.replace(/\D/g, "")
         ? parseInt(expectedSalary.replace(/\D/g, ""), 10)
         : null;
+
+      const shouldResetVerification =
+        !(isVerified && verificationStatus === "aprobado") &&
+        (verificationStatus === "rechazado" || !verificationStatus);
 
       const baseCandidatePayload: Record<string, any> = {
         user_id: userId,
@@ -1164,6 +1317,7 @@ export default function DocumentosPage() {
         expected_salary: parsedExpectedSalary,
         willing_to_travel: willingToTravel,
         willing_to_relocate: willingToRelocate,
+        profile_segment: profileSegment,
         selected_roles: finalSelectedRoles,
         primary_role: firstSelectedRole,
         years_experience: yearsExperience,
@@ -1188,27 +1342,34 @@ export default function DocumentosPage() {
         license_category: hasOwnVehicle
           ? driverLicenseClass.trim() || null
           : null,
-        // Cursos múltiples y retrocompatibilidad individual
-        security_courses: securityCourses,
-        has_simetric_course: finalSimetric,
-        simetric_course_number: finalSimetricNumber,
+        // Cursos múltiples y retrocompatibilidad individual (solo operativos)
+        ...(isAdministrative
+          ? {
+              has_simetric_course: false,
+              simetric_course_number: null,
+            }
+          : {
+              security_courses: securityCourses,
+              has_simetric_course: finalSimetric,
+              simetric_course_number: finalSimetricNumber,
+            }),
         // Diplomas múltiples y retrocompatibilidad individual
         document_diplomas_list: diplomasList,
         document_diplomas_url: finalDiplomasUrl,
-        // Experiencias laborales
+        // Experiencias laborales (merge seguro preservando uniform_sizes, skills y shift_availability)
         work_experiences: finalExperiences,
-        work_experience_json: finalExperiences,
+        work_experience_json: mergedWorkExpJson,
         document_cv_url: finalCvUrl,
         resume_pdf_url: finalCvUrl,
         document_cedula_url: finalCedulaUrl,
         document_libreta_url: finalLibretaUrl,
         available_immediately: true,
         updated_at: new Date().toISOString(),
-        // Reingreso automático a bandeja de Pendientes si fue rechazado o no tenía estado (NUNCA revocar si ya está aprobado)
-        ...(!(isVerified && verificationStatus === "aprobado") &&
-        (verificationStatus === "rechazado" || !verificationStatus)
+        // Reingreso limpio a bandeja de Pendientes si fue rechazado o no tenía estado (limpiando verification_notes)
+        ...(shouldResetVerification
           ? {
               verification_status: "pendiente",
+              verification_notes: null,
               is_verified: false,
             }
           : {}),
@@ -1238,16 +1399,39 @@ export default function DocumentosPage() {
         );
       }
 
-      // 4. Registrar cursos en public.candidate_courses
-      if (securityCourses.length > 0) {
-        for (const c of securityCourses) {
-          if (c.completionDate) {
+      workExpJsonRef.current = mergedWorkExpJson;
+      if (shouldResetVerification) {
+        setVerificationStatus("pendiente");
+        setVerificationNotes(null);
+        setIsVerified(false);
+      }
+
+      // 4. Solo para perfiles operativos: actualizar/insertar cursos en public.candidate_courses sin duplicar filas
+      if (!isAdministrative && securityCourses.length > 0) {
+        const validCourses = securityCourses.filter((c) =>
+          Boolean(c.completionDate && c.completionDate.trim())
+        );
+
+        if (validCourses.length > 0) {
+          const { data: existingCourses, error: fetchCoursesErr } = await supabase
+            .from("candidate_courses")
+            .select("id")
+            .eq("candidate_id", userId)
+            .order("created_at", { ascending: true });
+
+          if (fetchCoursesErr) {
+            throw new Error(
+              `Error consultando cursos existentes: ${fetchCoursesErr.message}`
+            );
+          }
+
+          for (let i = 0; i < validCourses.length; i++) {
+            const c = validCourses[i];
             const compDateObj = new Date(c.completionDate);
             compDateObj.setFullYear(compDateObj.getFullYear() + 1);
             const computedExpirationDate = compDateObj.toISOString().split("T")[0];
 
-            await supabase.from("candidate_courses").insert({
-              candidate_id: userId,
+            const courseData = {
               course_name:
                 c.courseName.trim() ||
                 `Reentrenamiento - ${formatSecurityRoleLabel(firstSelectedRole)}`,
@@ -1260,13 +1444,38 @@ export default function DocumentosPage() {
                   ? c.simetricCourseNumber.trim()
                   : null,
               certificate_file_url: finalDiplomasUrl,
-              is_verified_by_admin: false,
-            });
+            };
+
+            const existingRow = existingCourses?.[i];
+            if (existingRow?.id) {
+              const { error: courseUpdateErr } = await supabase
+                .from("candidate_courses")
+                .update(courseData)
+                .eq("id", existingRow.id);
+              if (courseUpdateErr) {
+                throw new Error(
+                  `Error actualizando curso de vigilancia: ${courseUpdateErr.message}`
+                );
+              }
+            } else {
+              const { error: courseInsertErr } = await supabase
+                .from("candidate_courses")
+                .insert({
+                  candidate_id: userId,
+                  ...courseData,
+                  is_verified_by_admin: false,
+                });
+              if (courseInsertErr) {
+                throw new Error(
+                  `Error registrando curso de vigilancia: ${courseInsertErr.message}`
+                );
+              }
+            }
           }
         }
       }
 
-      // 5. Registrar soportes subidos en public.candidate_documents
+      // 5. Registrar soportes subidos en public.candidate_documents verificando error
       const docsToInsert: any[] = [];
       if (cvFile && finalCvUrl) {
         docsToInsert.push({
@@ -1291,7 +1500,14 @@ export default function DocumentosPage() {
       }
 
       if (docsToInsert.length > 0) {
-        await supabase.from("candidate_documents").insert(docsToInsert);
+        const { error: docsInsertErr } = await supabase
+          .from("candidate_documents")
+          .insert(docsToInsert);
+        if (docsInsertErr) {
+          throw new Error(
+            `Error registrando soportes documentales: ${docsInsertErr.message}`
+          );
+        }
       }
 
       setCvFile(null);
@@ -1299,7 +1515,9 @@ export default function DocumentosPage() {
       setLibretaFile(null);
 
       setSuccessMsg(
-        "¡Hoja de Vida, Cursos Realizados, Diplomas y Soportes actualizados exitosamente!"
+        isAdministrative
+          ? "Hoja de Vida, Formación Académica y Soportes actualizados exitosamente."
+          : "Hoja de Vida, Cursos Realizados, Diplomas y Soportes actualizados exitosamente."
       );
       setTimeout(() => {
         router.push("/guarda/perfil");
@@ -1322,7 +1540,9 @@ export default function DocumentosPage() {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Configuración de Hoja de Vida, Cursos y Soportes
+              {isAdministrative
+                ? "Configuración de Hoja de Vida y Soportes"
+                : "Configuración de Hoja de Vida, Cursos y Soportes"}
             </h1>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
               <FileCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
@@ -1346,7 +1566,9 @@ export default function DocumentosPage() {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1 font-normal">
-            Actualiza tus especialidades (hasta 5 perfiles), formación académica, múltiples cursos de seguridad, certificación SIMETRIC y bóveda documental.
+            {isAdministrative
+              ? "Actualiza tu perfil administrativo, formación académica, hoja de vida PDF, cédula y experiencia laboral."
+              : "Actualiza tus especialidades (hasta 5 perfiles), formación académica, múltiples cursos de seguridad, certificación SIMETRIC y bóveda documental."}
           </p>
           {verificationStatus === "rechazado" && verificationNotes && (
             <div className="mt-2.5 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
@@ -1362,33 +1584,37 @@ export default function DocumentosPage() {
           )}
         </div>
 
-        {/* Pestañas interactivas de los 3 Pasos */}
+        {/* Pestañas interactivas de Pasos (2 pasos para Administrativo, 3 pasos para Operativo) */}
         <div className="flex items-center gap-2 shrink-0">
-          {[1, 2, 3].map((s) => (
+          {(isAdministrative
+            ? [
+                { id: 1 as const, num: 1, label: "1. Perfil & Educación" },
+                { id: 3 as const, num: 2, label: "2. Soportes & Experiencia" },
+              ]
+            : [
+                { id: 1 as const, num: 1, label: "1. Perfil & Educación" },
+                { id: 2 as const, num: 2, label: "2. Cursos & SIMETRIC" },
+                { id: 3 as const, num: 3, label: "3. Soportes & Experiencia" },
+              ]
+          ).map((item) => (
             <button
-              key={s}
+              key={item.id}
               type="button"
-              onClick={() => setStep(s as 1 | 2 | 3)}
+              onClick={() => setStep(item.id)}
               className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border tabular-nums transition-all cursor-pointer ${
-                step === s
+                step === item.id
                   ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
-                  : step > s
+                  : step > item.id
                   ? "bg-[#EAF3FA] text-[#005DA4] border-[#D5E6F5]"
                   : "bg-white text-slate-500 border-slate-200 hover:border-[#005DA4]"
               }`}
             >
-              {step > s ? (
-                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.25} />
+              {step > item.id ? (
+                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
               ) : (
-                <span>{s}</span>
+                <span>{item.num}</span>
               )}
-              <span className="hidden sm:inline">
-                {s === 1
-                  ? "1. Perfil & Educación"
-                  : s === 2
-                  ? "2. Cursos & SIMETRIC"
-                  : "3. Soportes & Experiencia"}
-              </span>
+              <span className="hidden sm:inline">{item.label}</span>
             </button>
           ))}
         </div>
@@ -1406,8 +1632,62 @@ export default function DocumentosPage() {
                 Paso 1: Identificación, Especialidades y Formación Académica
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Selecciona hasta 5 perfiles oficiales de seguridad privada y registra tus estudios y movilidad.
+                {isAdministrative
+                  ? "Selecciona tu perfil administrativo, registra tu formación académica y tus datos de ubicación."
+                  : "Selecciona hasta 5 perfiles oficiales de seguridad privada y registra tus estudios y movilidad."}
               </p>
+            </div>
+
+            {/* Selector de Segmento: Personal Operativo vs Personal Administrativo */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Tipo de Perfil en el Sector
+              </label>
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200 max-w-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileSegment("operativo");
+                    setRoleLimitNotice(null);
+                    const valid = selectedRoles.filter((r) =>
+                      OPERATIONAL_DOCUMENT_ROLES.includes(r)
+                    );
+                    setSelectedRoles(
+                      valid.length > 0 ? valid : ["Guarda de seguridad"]
+                    );
+                  }}
+                  className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all cursor-pointer ${
+                    !isAdministrative
+                      ? "bg-[#0B3B70] text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">Personal Operativo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileSegment("administrativo");
+                    setRoleLimitNotice(null);
+                    setHasMilitaryBooklet(false);
+                    const valid = selectedRoles.filter((r) =>
+                      ADMINISTRATIVE_DOCUMENT_ROLES.includes(r)
+                    );
+                    setSelectedRoles(
+                      valid.length > 0 ? valid : ["Personal administrativo"]
+                    );
+                  }}
+                  className={`h-10 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 px-2 transition-all cursor-pointer ${
+                    isAdministrative
+                      ? "bg-[#0B3B70] text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Briefcase className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">Personal Administrativo</span>
+                </button>
+              </div>
             </div>
 
             {/* Datos de Identificación y Ubicación */}
@@ -1582,15 +1862,17 @@ export default function DocumentosPage() {
               </div>
             </div>
 
-            {/* 1. ESPECIALIDAD PRINCIPAL EN SEGURIDAD PRIVADA (MÁXIMO 5 OPCIONES) */}
+            {/* 1. ESPECIALIDAD PRINCIPAL (MÁXIMO 5 OPCIONES) */}
             <div className="pt-2 border-t border-slate-100 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <label className="block text-xs font-bold text-slate-900">
-                    Especialidad Principal en Seguridad Privada (Selecciona hasta máximo 5 opciones):
+                    {isAdministrative
+                      ? "Especialidad Principal Administrativa (Selecciona hasta máximo 5 opciones):"
+                      : "Especialidad Principal en Seguridad Privada (Selecciona hasta máximo 5 opciones):"}
                   </label>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    La primera opción seleccionada (<strong className="text-[#0B3B70]">{selectedRoles[0] || "Guarda de seguridad"}</strong>) será tu cargo principal visible para las empresas.
+                    La primera opción seleccionada (<strong className="text-[#0B3B70]">{selectedRoles[0] || (isAdministrative ? "Personal administrativo" : "Guarda de seguridad")}</strong>) será tu cargo principal visible para las empresas.
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B3B70] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-full shrink-0 self-start sm:self-auto">
@@ -1600,29 +1882,32 @@ export default function DocumentosPage() {
 
               {roleLimitNotice && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" strokeWidth={1.75} />
                   <span>{roleLimitNotice}</span>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                {OFFICIAL_SECURITY_PROFILES.map((perfil) => {
-                  const selectedIndex = selectedRoles.indexOf(perfil.label);
+                {(isAdministrative
+                  ? ADMINISTRATIVE_DOCUMENT_ROLES
+                  : OPERATIONAL_DOCUMENT_ROLES
+                ).map((roleLabel) => {
+                  const selectedIndex = selectedRoles.indexOf(roleLabel);
                   const isSelected = selectedIndex !== -1;
                   const isFirst = selectedIndex === 0;
 
                   return (
                     <button
-                      key={perfil.id}
+                      key={roleLabel}
                       type="button"
-                      onClick={() => handleToggleRole(perfil.label)}
+                      onClick={() => handleToggleRole(roleLabel)}
                       className={`p-3 rounded-xl text-xs font-semibold border text-left transition-all flex items-center justify-between gap-2 cursor-pointer ${
                         isSelected
                           ? "bg-[#0B3B70] text-white border-[#0B3B70] shadow-sm"
                           : "bg-white text-slate-700 border-slate-200 hover:border-[#005DA4] hover:bg-[#EAF3FA]/40"
                       }`}
                     >
-                      <span className="truncate">{perfil.label}</span>
+                      <span className="truncate">{roleLabel}</span>
                       {isSelected && (
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
@@ -1888,21 +2173,24 @@ export default function DocumentosPage() {
             <div className="pt-3">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => setStep(isAdministrative ? 3 : 2)}
                 className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold h-11 px-6 w-full flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
-                <span>Continuar al Paso 2: Cursos & SIMETRIC</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                <span>
+                  {isAdministrative
+                    ? "Continuar al Paso 2: Soportes & Experiencia"
+                    : "Continuar al Paso 2: Cursos & SIMETRIC"}
+                </span>
+                <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.75} />
               </button>
             </div>
           </div>
         )}
 
         {/* ===================================================================
-            PASO 2: VALIDACIÓN DE CURSOS DE SEGURIDAD MÚLTIPLES (security_courses)
-            & REGISTRO SIMETRIC (CON BOTÓN + AGREGAR OTRO CURSO REALIZADO)
+            PASO 2: VALIDACIÓN DE CURSOS DE SEGURIDAD MÚLTIPLES (Solo Operativo)
            =================================================================== */}
-        {step === 2 && (
+        {step === 2 && !isAdministrative && (
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
@@ -2129,10 +2417,14 @@ export default function DocumentosPage() {
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                Paso 3: Soportes Documentales y Experiencia Laboral
+                {isAdministrative
+                  ? "Paso 2: Soportes Documentales y Experiencia Laboral"
+                  : "Paso 3: Soportes Documentales y Experiencia Laboral"}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Adjunta tus documentos de identidad, diplomas y registra tu historial de experiencia laboral.
+                {isAdministrative
+                  ? "Adjunta tu Hoja de Vida PDF, Cédula, diplomas académicos y registra tu historial de experiencia laboral."
+                  : "Adjunta tus documentos de identidad, diplomas y registra tu historial de experiencia laboral."}
               </p>
             </div>
 
@@ -2605,10 +2897,10 @@ export default function DocumentosPage() {
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-3">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => setStep(isAdministrative ? 1 : 2)}
                 className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs min-h-11 h-auto py-2.5 px-4 text-center font-semibold w-full sm:w-1/3 flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+                <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                 <span>Atrás</span>
               </button>
               <button
@@ -2624,7 +2916,7 @@ export default function DocumentosPage() {
                   </span>
                 ) : (
                   <>
-                    <Check className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={2.5} />
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
                     <span>Guardar Hoja de Vida y Soportes</span>
                   </>
                 )}
@@ -2634,29 +2926,31 @@ export default function DocumentosPage() {
         )}
       </div>
 
-      {/* BANNER DE ACCESO A ACADEMIAS ALIADAS */}
-      <div className="bg-gradient-to-r from-[#0B3B70] to-[#005DA4] rounded-2xl p-6 text-white shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-white/10 backdrop-blur-sm flex items-center justify-center shrink-0 border border-white/20">
-            <GraduationCap className="w-6 h-6 text-white" strokeWidth={2} />
+      {/* BANNER DE ACCESO A ACADEMIAS ALIADAS (Solo para Personal Operativo) */}
+      {!isAdministrative && (
+        <div className="bg-gradient-to-r from-[#0B3B70] to-[#005DA4] rounded-2xl p-6 text-white shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-xl bg-white/10 backdrop-blur-sm flex items-center justify-center shrink-0 border border-white/20">
+              <GraduationCap className="w-6 h-6 text-white" strokeWidth={1.75} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-white tracking-tight">
+                Directorio de Academias Aliadas Autorizadas SuperVigilancia
+              </h4>
+              <p className="text-xs text-blue-100 mt-0.5 max-w-xl leading-relaxed">
+                Consulta nuestra red nacional de escuelas autorizadas para cursos de Vigilancia, Escolta y CCTV con convenios de descuento del 15% y contacto directo por WhatsApp.
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 className="text-sm font-bold text-white tracking-tight">
-              Directorio de Academias Aliadas Autorizadas SuperVigilancia
-            </h4>
-            <p className="text-xs text-blue-100 mt-0.5 max-w-xl leading-relaxed">
-              Consulta nuestra red nacional de escuelas autorizadas para cursos de Vigilancia, Escolta y CCTV con convenios de descuento del 15% y contacto directo por WhatsApp.
-            </p>
-          </div>
+          <Link
+            href="/guarda/academias"
+            className="rounded-full bg-white text-[#0B3B70] hover:bg-blue-50 px-5 py-2.5 text-xs font-bold shrink-0 transition-colors shadow-sm inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <span>Ver Academias Aliadas</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+          </Link>
         </div>
-        <Link
-          href="/guarda/academias"
-          className="rounded-full bg-white text-[#0B3B70] hover:bg-blue-50 px-5 py-2.5 text-xs font-bold shrink-0 transition-colors shadow-sm inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-        >
-          <span>Ver Academias Aliadas</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
+      )}
     </div>
   );
 }
