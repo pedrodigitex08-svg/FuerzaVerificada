@@ -1,10 +1,20 @@
 import { MetadataRoute } from "next";
+import { createClient } from "@supabase/supabase-js";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://fuerza-verificada.vercel.app";
+export const revalidate = 3600;
+
+interface SitemapJobRow {
+  id: string;
+  updated_at?: string | null;
+  created_at?: string | null;
+}
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const baseUrl =
+    process.env.NEXT_PUBLIC_SITE_URL || "https://fuerza-verificada.vercel.app";
   const lastModified = new Date();
 
-  return [
+  const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}`,
       lastModified,
@@ -48,4 +58,65 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.5,
     },
   ];
+
+  let dynamicJobRoutes: MetadataRoute.Sitemap = [];
+
+  try {
+    const supabaseUrl =
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      "https://lihghugfobzvglyrnxpp.supabase.co";
+    const supabaseAnonKey =
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      "sb_publishable_IKiRr--RHawb7ejqLSnTvQ_Jc2TbbO6";
+
+    if (supabaseUrl && supabaseAnonKey) {
+      const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false },
+      });
+
+      let rows: SitemapJobRow[] = [];
+
+      const primary = await supabase
+        .from("job_posts")
+        .select("id, updated_at, created_at")
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(500);
+
+      if (!primary.error && Array.isArray(primary.data)) {
+        rows = primary.data as SitemapJobRow[];
+      } else {
+        const fallback = await supabase
+          .from("job_posts")
+          .select("id, created_at")
+          .eq("is_active", true)
+          .order("created_at", { ascending: false })
+          .limit(500);
+
+        if (!fallback.error && Array.isArray(fallback.data)) {
+          rows = fallback.data as SitemapJobRow[];
+        }
+      }
+
+      dynamicJobRoutes = rows
+        .filter((job) => typeof job.id === "string" && job.id.length > 0)
+        .map((job) => {
+          const rawDate = job.updated_at || job.created_at;
+          const parsedDate = rawDate ? new Date(rawDate) : lastModified;
+          return {
+            url: `${baseUrl}/vacantes/${job.id}`,
+            lastModified: Number.isNaN(parsedDate.getTime())
+              ? lastModified
+              : parsedDate,
+            changeFrequency: "daily" as const,
+            priority: 0.8,
+          };
+        });
+    }
+  } catch {
+    dynamicJobRoutes = [];
+  }
+
+  return [...staticRoutes, ...dynamicJobRoutes];
 }

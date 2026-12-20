@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -23,10 +23,9 @@ import {
   ChevronRight,
   X,
   ArrowRight,
-  Heart,
-  Share2,
+  Bookmark,
   EyeOff,
-  MoreVertical,
+  ExternalLink,
   ChevronDown,
   Building,
   BadgeCheck,
@@ -38,6 +37,7 @@ import {
   Lock,
   SlidersHorizontal,
 } from "lucide-react";
+import { ShareJobButton } from "@/components/public/ShareJobButton";
 import { calculateMatchScore } from "@/lib/utils/matchCalculator";
 import {
   normalizeSecurityRole,
@@ -144,14 +144,44 @@ function VacantesContent() {
   const supabase = createClient();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { role, isAuthenticated } = useAuth();
+  const { user, role, isAuthenticated } = useAuth();
 
   const [jobs, setJobs] = useState<JobPostWithCompany[]>(INITIAL_JOBS);
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [appliedJobIds, setAppliedJobIds] = useState<Record<string, boolean>>({});
   const [savedJobIds, setSavedJobIds] = useState<Record<string, boolean>>({});
+  const [onlySavedFilter, setOnlySavedFilter] = useState<boolean>(false);
   const [hiddenJobIds, setHiddenJobIds] = useState<Record<string, boolean>>({});
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const deepLinkedJobRef = useRef<string | null>(null);
+
+  const savedJobsStorageKey = `fv_saved_jobs_${user?.id || "guest"}`;
+
+  // Hydrate persistent favorites from localStorage whenever user/key resolves
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(savedJobsStorageKey);
+      if (!raw) {
+        setSavedJobIds({});
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const sanitized: Record<string, boolean> = {};
+        Object.entries(parsed).forEach(([id, val]) => {
+          if (typeof id === "string" && id.trim() && val === true) {
+            sanitized[id] = true;
+          }
+        });
+        setSavedJobIds(sanitized);
+      } else {
+        setSavedJobIds({});
+      }
+    } catch {
+      setSavedJobIds({});
+    }
+  }, [savedJobsStorageKey]);
 
   // Computrabajo-style search inputs
   const [searchTerm, setSearchTerm] = useState("");
@@ -222,8 +252,11 @@ function VacantesContent() {
       setSegmentFilter(segParam);
     }
 
-    const applyParam = searchParams.get("apply");
-    if (applyParam) setSelectedJobId(applyParam);
+    const deepLinkJobId =
+      searchParams.get("jobId") || searchParams.get("apply");
+    if (deepLinkJobId) {
+      setSelectedJobId(deepLinkJobId);
+    }
   }, [searchParams]);
 
   // Load real vacancies from Supabase
@@ -842,12 +875,47 @@ function VacantesContent() {
     }
   };
 
+  // Open detail drawer on mobile when arriving via ?jobId= (or ?apply=)
+  useEffect(() => {
+    const urlJobId = searchParams.get("jobId") || searchParams.get("apply");
+    if (!urlJobId || jobs.length === 0) return;
+    const found = jobs.find((item) => item.id === urlJobId);
+    if (!found) return;
+    setSelectedJobId(found.id);
+    if (
+      typeof window !== "undefined" &&
+      window.innerWidth < 1024 &&
+      deepLinkedJobRef.current !== found.id
+    ) {
+      deepLinkedJobRef.current = found.id;
+      setMobileDetailOpen(true);
+    }
+  }, [jobs, searchParams]);
+
   const handleToggleSave = (jobId: string) => {
     setSavedJobIds((prev) => {
       const nextState = !prev[jobId];
-      setSuccessToast(nextState ? "Oferta guardada en tus favoritos" : "Oferta removida de tus favoritos");
+      const nextMap: Record<string, boolean> = { ...prev };
+      if (nextState) {
+        nextMap[jobId] = true;
+      } else {
+        delete nextMap[jobId];
+      }
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            savedJobsStorageKey,
+            JSON.stringify(nextMap)
+          );
+        } catch {}
+      }
+      setSuccessToast(
+        nextState
+          ? "Vacante guardada en tus favoritas"
+          : "Vacante removida de tus guardadas"
+      );
       setTimeout(() => setSuccessToast(null), 3000);
-      return { ...prev, [jobId]: nextState };
+      return nextMap;
     });
   };
 
@@ -859,16 +927,22 @@ function VacantesContent() {
 
   const handleShare = (job: JobPostWithCompany) => {
     if (typeof window !== "undefined") {
-      navigator.clipboard?.writeText(window.location.href);
-      setSuccessToast("Enlace de la oferta copiado al portapapeles");
+      const publicUrl = `${window.location.origin}/vacantes/${job.id}`;
+      navigator.clipboard?.writeText(publicUrl);
+      setSuccessToast("Enlace público de la vacante copiado al portapapeles");
       setTimeout(() => setSuccessToast(null), 3000);
     }
   };
+
+  const savedJobsCount = jobs.filter(
+    (j) => !hiddenJobIds[j.id] && !!savedJobIds[j.id]
+  ).length;
 
   // Computrabajo-style filtering
   const filteredJobs = jobs
     .filter((j) => {
       if (hiddenJobIds[j.id]) return false;
+      if (onlySavedFilter && !savedJobIds[j.id]) return false;
 
       const q = normalizeFilterStr(searchTerm);
       const displayComp = getDisplayCompanyName(j);
@@ -1033,6 +1107,7 @@ function VacantesContent() {
   const isSelectedSaved = selectedJob ? !!savedJobIds[selectedJob.id] : false;
 
   const hasActiveFilters = Boolean(
+    onlySavedFilter ||
     segmentFilter !== "todos" ||
     searchTerm ||
     locationFilter ||
@@ -1046,6 +1121,7 @@ function VacantesContent() {
   );
 
   const activeSecondaryFiltersCount = [
+    onlySavedFilter,
     segmentFilter !== "todos",
     sortBy !== "recientes",
     dateFilter !== "todas",
@@ -1058,6 +1134,7 @@ function VacantesContent() {
   ].filter(Boolean).length;
 
   const resetAllFilters = () => {
+    setOnlySavedFilter(false);
     setSegmentFilter("todos");
     setSearchTerm("");
     setLocationFilter("");
@@ -1146,23 +1223,46 @@ function VacantesContent() {
 
           {/* Barra compacta de acceso a filtros en móvil (< md) */}
           <div className="md:hidden flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setMobileFiltersOpen(true)}
-              className={`border rounded-full px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
-                activeSecondaryFiltersCount > 0
-                  ? "border-[#005DA4] text-[#0B3B70] bg-[#EAF3FA]"
-                  : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-              <span>Filtros</span>
-              {activeSecondaryFiltersCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#0B3B70] text-white text-[10px] font-bold tabular-nums">
-                  {activeSecondaryFiltersCount}
-                </span>
-              )}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen(true)}
+                className={`border rounded-full px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
+                  activeSecondaryFiltersCount > 0
+                    ? "border-[#005DA4] text-[#0B3B70] bg-[#EAF3FA]"
+                    : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                <span>Filtros</span>
+                {activeSecondaryFiltersCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[1.125rem] h-[1.125rem] px-1 rounded-full bg-[#0B3B70] text-white text-[10px] font-bold tabular-nums">
+                    {activeSecondaryFiltersCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOnlySavedFilter((prev) => !prev)}
+                aria-pressed={onlySavedFilter}
+                className={`border rounded-full px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer ${
+                  onlySavedFilter
+                    ? "border-[#0B3B70] bg-[#0B3B70] text-white"
+                    : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4]"
+                }`}
+              >
+                <Bookmark
+                  className={`w-3.5 h-3.5 ${
+                    onlySavedFilter
+                      ? "fill-white text-white"
+                      : "text-[#005DA4]"
+                  }`}
+                  strokeWidth={1.75}
+                />
+                <span className="tabular-nums">Guardadas ({savedJobsCount})</span>
+              </button>
+            </div>
 
             <div className="flex items-center gap-2">
               {hasActiveFilters && (
@@ -1175,7 +1275,7 @@ function VacantesContent() {
                   <span>Limpiar</span>
                 </button>
               )}
-              <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums hidden xs:inline">
                 {sortBy === "salario" ? "Mayor salario" : "Más recientes"}
               </span>
             </div>
@@ -1594,6 +1694,28 @@ function VacantesContent() {
               )}
             </div>
 
+            {/* 9. Toggle de Vacantes Guardadas */}
+            <button
+              type="button"
+              onClick={() => setOnlySavedFilter((prev) => !prev)}
+              aria-pressed={onlySavedFilter}
+              className={`border rounded-full px-4 py-1.5 text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                onlySavedFilter
+                  ? "border-[#0B3B70] bg-[#0B3B70] text-white font-semibold"
+                  : "border-slate-200/90 text-slate-700 bg-white hover:border-[#005DA4] font-medium"
+              }`}
+            >
+              <Bookmark
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  onlySavedFilter
+                    ? "fill-white text-white"
+                    : "text-[#005DA4]"
+                }`}
+                strokeWidth={1.75}
+              />
+              <span className="tabular-nums">Guardadas ({savedJobsCount})</span>
+            </button>
+
             {/* Botón Limpiar filtros cuando hay alguno activo */}
             {hasActiveFilters && (
               <button
@@ -1731,6 +1853,7 @@ function VacantesContent() {
               filteredJobs.map((job) => {
                 const isSelected = selectedJob?.id === job.id;
                 const isApplied = !!appliedJobIds[job.id];
+                const isSaved = !!savedJobIds[job.id];
                 const relativeDate = formatRelativeDate(job.created_at);
                 const displayCompany = getDisplayCompanyName(job);
                 const isUrgentJob = job.is_urgent === true || job.is_urgent_relief === true;
@@ -1757,17 +1880,28 @@ function VacantesContent() {
                         : "border border-slate-200 hover:border-slate-300 shadow-sm"
                     }`}
                   >
-                    {/* Botón de tres puntos verticales arriba a la derecha */}
+                    {/* Botón Guardar vacante (favoritos persistentes) */}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleToggleSave(job.id);
                       }}
-                      className="absolute right-4 top-4 text-slate-400 hover:text-slate-700 p-1"
-                      title="Guardar o ver opciones"
+                      aria-label={isSaved ? "Quitar de guardadas" : "Guardar vacante"}
+                      aria-pressed={isSaved}
+                      title={isSaved ? "Quitar de guardadas" : "Guardar vacante"}
+                      className={`absolute right-4 top-4 w-9 h-9 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                        isSaved
+                          ? "bg-[#EAF3FA] border-[#005DA4]/40 text-[#0B3B70]"
+                          : "bg-white border-slate-200 text-slate-400 hover:text-[#0B3B70] hover:border-slate-300"
+                      }`}
                     >
-                      <MoreVertical className="w-4 h-4" />
+                      <Bookmark
+                        className={`w-4 h-4 ${
+                          isSaved ? "fill-[#0B3B70] text-[#0B3B70]" : ""
+                        }`}
+                        strokeWidth={1.75}
+                      />
                     </button>
 
                     {/* Insignias de visibilidad: Flash / Urgente / Destacada / Perfil Administrativo */}
@@ -1971,87 +2105,94 @@ function VacantesContent() {
                   </div>
                 </div>
 
-                {/* BARRA DE ACCIÓN PRINCIPAL: BOTÓN APLICAR + 4 BOTONES CIRCULARES AZUL HIELO */}
-                <div className="flex items-center gap-3 pt-2">
-                  {/* Botón Aplicar */}
-                  <button
-                    type="button"
-                    disabled={isSelectedApplied || isSubmittingApplication}
-                    aria-disabled={
-                      isSelectedApplied ||
-                      isSubmittingApplication ||
-                      isApplyLockedByVerification
-                    }
-                    onClick={() => handleApply(selectedJob)}
-                    className={`font-semibold rounded-full px-9 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-60 ${
-                      isSelectedApplied
-                        ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] cursor-default font-bold"
-                        : isApplyLockedByVerification
-                        ? isCandidateRejected
-                          ? "bg-rose-100 text-rose-700 border border-rose-200 cursor-not-allowed font-bold"
-                          : "bg-amber-100 text-amber-800 border border-amber-200 cursor-not-allowed font-bold"
-                        : "bg-[#0B3B70] hover:bg-[#082B54] text-white cursor-pointer"
-                    }`}
-                  >
-                    {isSelectedApplied ? (
-                      "Ya estás postulado"
-                    ) : isSubmittingApplication ? (
-                      "Enviando..."
-                    ) : isApplyLockedByVerification ? (
-                      <>
-                        <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                        <span>{isCandidateRejected ? "Requiere Corrección" : "En Verificación"}</span>
-                      </>
-                    ) : (
-                      "Aplicar"
-                    )}
-                  </button>
+                {/* BARRA DE ACCIÓN PRINCIPAL: BOTÓN APLICAR + GUARDAR + COMPARTIR ENLACE REAL */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Botón Aplicar */}
+                    <button
+                      type="button"
+                      disabled={isSelectedApplied || isSubmittingApplication}
+                      aria-disabled={
+                        isSelectedApplied ||
+                        isSubmittingApplication ||
+                        isApplyLockedByVerification
+                      }
+                      onClick={() => handleApply(selectedJob)}
+                      className={`font-semibold rounded-full px-8 py-2.5 text-sm inline-flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-60 ${
+                        isSelectedApplied
+                          ? "bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5] cursor-default font-bold"
+                          : isApplyLockedByVerification
+                          ? isCandidateRejected
+                            ? "bg-rose-100 text-rose-700 border border-rose-200 cursor-not-allowed font-bold"
+                            : "bg-amber-100 text-amber-800 border border-amber-200 cursor-not-allowed font-bold"
+                          : "bg-[#0B3B70] hover:bg-[#082B54] text-white cursor-pointer"
+                      }`}
+                    >
+                      {isSelectedApplied ? (
+                        "Ya estás postulado"
+                      ) : isSubmittingApplication ? (
+                        "Enviando..."
+                      ) : isApplyLockedByVerification ? (
+                        <>
+                          <Lock className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                          <span>{isCandidateRejected ? "Requiere Corrección" : "En Verificación"}</span>
+                        </>
+                      ) : (
+                        "Aplicar"
+                      )}
+                    </button>
 
-                  {/* 4 Botones Circulares Azul Hielo (#EAF3FA) */}
-                  <div className="flex items-center gap-2">
-                    {/* Botón 1: Guardar */}
+                    {/* Botón Guardar vacante */}
                     <button
                       type="button"
                       onClick={() => handleToggleSave(selectedJob.id)}
-                      className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm ${
+                      aria-label={isSelectedSaved ? "Quitar de guardadas" : "Guardar vacante"}
+                      aria-pressed={isSelectedSaved}
+                      title={isSelectedSaved ? "Quitar de guardadas" : "Guardar vacante"}
+                      className={`min-h-[36px] px-3.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
                         isSelectedSaved
-                          ? "bg-rose-50 text-rose-600 border border-rose-200"
-                          : "bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6]"
+                          ? "bg-[#EAF3FA] border-[#005DA4]/40 text-[#0B3B70]"
+                          : "bg-white border-slate-200 text-slate-700 hover:border-[#005DA4] hover:text-[#0B3B70]"
                       }`}
-                      title={isSelectedSaved ? "Quitar de guardados" : "Guardar oferta"}
                     >
-                      <Heart className={`w-4 h-4 ${isSelectedSaved ? "fill-rose-600 text-rose-600" : ""}`} strokeWidth={2} />
+                      <Bookmark
+                        className={`w-4 h-4 ${
+                          isSelectedSaved ? "fill-[#0B3B70] text-[#0B3B70]" : "text-[#005DA4]"
+                        }`}
+                        strokeWidth={1.75}
+                      />
+                      <span>{isSelectedSaved ? "Guardada" : "Guardar"}</span>
                     </button>
 
-                    {/* Botón 2: Compartir */}
-                    <button
-                      type="button"
-                      onClick={() => handleShare(selectedJob)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
-                      title="Compartir oferta"
-                    >
-                      <Share2 className="w-4 h-4" strokeWidth={2} />
-                    </button>
-
-                    {/* Botón 3: Ocultar */}
+                    {/* Botón Ocultar */}
                     <button
                       type="button"
                       onClick={() => handleHideJob(selectedJob.id)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
-                      title="Ocultar oferta"
+                      aria-label="Ocultar vacante de mis resultados"
+                      title="Ocultar vacante"
+                      className="min-h-[36px] w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:border-slate-300 flex items-center justify-center transition-colors shadow-sm cursor-pointer"
                     >
-                      <EyeOff className="w-4 h-4" strokeWidth={2} />
+                      <EyeOff className="w-4 h-4" strokeWidth={1.75} />
                     </button>
+                  </div>
 
-                    {/* Botón 4: Más opciones */}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleSave(selectedJob.id)}
-                      className="w-10 h-10 rounded-full bg-[#EAF3FA] text-[#0B3B70] hover:bg-[#d8e8f6] flex items-center justify-center transition-colors shadow-sm"
-                      title="Más opciones"
+                  {/* Compartir enlace público real + acceso directo a /vacantes/[id] */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <ShareJobButton
+                      jobId={selectedJob.id}
+                      jobTitle={selectedJob.title}
+                      city={selectedJob.city}
+                      variant="compact"
+                    />
+                    <Link
+                      href={`/vacantes/${selectedJob.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold text-[#005DA4] hover:text-[#0B3B70] hover:bg-[#EAF3FA]/60 inline-flex items-center gap-1.5 transition-colors"
                     >
-                      <MoreVertical className="w-4 h-4" strokeWidth={2} />
-                    </button>
+                      <span>Ver enlace público</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                    </Link>
                   </div>
                 </div>
 
@@ -2467,6 +2608,48 @@ function VacantesContent() {
                 <p className="text-slate-600 mt-0.5">{selectedJob.interview_address}</p>
               </div>
             )}
+
+            {/* Acciones de guardar y compartir enlace público en móvil */}
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSave(selectedJob.id)}
+                  aria-label={isSelectedSaved ? "Quitar de guardadas" : "Guardar vacante"}
+                  aria-pressed={isSelectedSaved}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer ${
+                    isSelectedSaved
+                      ? "bg-[#EAF3FA] border-[#005DA4]/40 text-[#0B3B70]"
+                      : "bg-white border-slate-200 text-slate-700"
+                  }`}
+                >
+                  <Bookmark
+                    className={`w-3.5 h-3.5 ${
+                      isSelectedSaved ? "fill-[#0B3B70] text-[#0B3B70]" : "text-[#005DA4]"
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                  <span>{isSelectedSaved ? "Guardada" : "Guardar vacante"}</span>
+                </button>
+
+                <Link
+                  href={`/vacantes/${selectedJob.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#005DA4] inline-flex items-center gap-1"
+                >
+                  <span>Ver enlace público</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                </Link>
+              </div>
+
+              <ShareJobButton
+                jobId={selectedJob.id}
+                jobTitle={selectedJob.title}
+                city={selectedJob.city}
+                variant="compact"
+              />
+            </div>
           </div>
 
           {/* BARRA FIJA EN MÓVIL (STICKY BOTTOM CTA) */}
@@ -2560,6 +2743,31 @@ function VacantesContent() {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4">
+              {/* Guardadas */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setOnlySavedFilter((prev) => !prev)}
+                  aria-pressed={onlySavedFilter}
+                  className={`w-full h-10 rounded-xl border px-3.5 text-xs font-semibold flex items-center justify-between transition-colors ${
+                    onlySavedFilter
+                      ? "bg-[#0B3B70] text-white border-[#0B3B70]"
+                      : "bg-white text-slate-700 border-slate-200"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Bookmark
+                      className={`w-4 h-4 ${
+                        onlySavedFilter ? "fill-white text-white" : "text-[#005DA4]"
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    <span>Ver solo vacantes guardadas</span>
+                  </span>
+                  <span className="font-mono tabular-nums">({savedJobsCount})</span>
+                </button>
+              </div>
+
               {/* 0. Segmento de perfil */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">

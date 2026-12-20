@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
+  Minus,
   MessageCircle,
   ArrowRight,
   Lock,
@@ -15,6 +16,8 @@ import {
   Users,
   Clock,
   Award,
+  ShieldCheck,
+  FileText,
 } from "lucide-react";
 import { Navbar } from "@/components/public/Navbar";
 import { Footer } from "@/components/public/Footer";
@@ -130,6 +133,93 @@ export default function PricingPage() {
   const directSalesUrl = `https://wa.me/${salesPhone}?text=${encodeURIComponent(
     "Hola, represento a una empresa de seguridad y deseo recibir información comercial sobre los planes de FuerzaVerificada."
   )}`;
+
+  const studiesQuoteUrl = `https://wa.me/${salesPhone}?text=${encodeURIComponent(
+    "Hola, represento a una empresa de seguridad y deseo cotizar modalidades de Estudios de Confiabilidad (Antecedentes, Visita Domiciliaria, Poligrafía o Combo Integral) en FuerzaVerificada."
+  )}`;
+
+  const studyModalities = [
+    {
+      name: "Estudio de Antecedentes",
+      recommendedFor:
+        "Personal Operativo (guardas, supervisores, CCTV) y Personal Administrativo de ingreso.",
+      checks: {
+        identityAndDocs: true,
+        referencesAndSuper: true,
+        homeVisit: false,
+        polygraph: false,
+        realTimeTrackingAndPdf: true,
+      },
+    },
+    {
+      name: "Visita Domiciliaria",
+      recommendedFor:
+        "Personal Operativo en puestos residenciales, comerciales, escoltas y personal administrativo.",
+      checks: {
+        identityAndDocs: true,
+        referencesAndSuper: true,
+        homeVisit: true,
+        polygraph: false,
+        realTimeTrackingAndPdf: true,
+      },
+    },
+    {
+      name: "Poligrafía Pre-empleo",
+      recommendedFor:
+        "Escoltas, operadores de medios tecnológicos, supervisores y cargos administrativos con manejo de información o valores.",
+      checks: {
+        identityAndDocs: true,
+        referencesAndSuper: false,
+        homeVisit: false,
+        polygraph: true,
+        realTimeTrackingAndPdf: true,
+      },
+    },
+    {
+      name: "Combo Integral",
+      recommendedFor:
+        "Cargos críticos operativos (escoltas VIP, jefes de puesto, manejo de armas) y administrativos con acceso a información sensible o valores.",
+      checks: {
+        identityAndDocs: true,
+        referencesAndSuper: true,
+        homeVisit: true,
+        polygraph: true,
+        realTimeTrackingAndPdf: true,
+      },
+    },
+  ];
+
+  const comparisonRows: Array<{
+    key: keyof (typeof studyModalities)[number]["checks"];
+    label: string;
+    detail: string;
+  }> = [
+    {
+      key: "identityAndDocs",
+      label: "Validación de identidad y antecedentes",
+      detail: "Cédula, bases judiciales, disciplinarias y listas restrictivas",
+    },
+    {
+      key: "referencesAndSuper",
+      label: "Referencias y soportes SuperVigilancia / SIMETRIC",
+      detail: "Verificación de referencias laborales y vigencia de acreditaciones",
+    },
+    {
+      key: "homeVisit",
+      label: "Visita domiciliaria con registro fotográfico",
+      detail: "Entorno familiar, económico, habitacional y arraigo residencial",
+    },
+    {
+      key: "polygraph",
+      label: "Prueba de poligrafía pre-empleo / rutina",
+      detail: "Evaluación psico-fisiológica de confiabilidad por perito certificado",
+    },
+    {
+      key: "realTimeTrackingAndPdf",
+      label: "Trazabilidad en tiempo real + informe PDF cifrado",
+      detail: "Seguimiento de cita, dictamen ejecutivo y descarga segura en panel B2B",
+    },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F2F5F8] text-slate-900 font-sans antialiased">
@@ -443,6 +533,169 @@ export default function PricingPage() {
                     </div>
                   );
               })}
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================================= */}
+      {/* MATRIZ COMPARATIVA DE MODALIDADES DE ESTUDIOS DE CONFIABILIDAD            */}
+      {/* ========================================================================= */}
+      <section className="py-16 bg-white border-t border-slate-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="max-w-3xl space-y-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-3 py-1 rounded-md">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                <span>Estudios de Confiabilidad B2B</span>
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                Modalidades de Estudios de Confiabilidad
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Compara el alcance de cada modalidad para blindar tu proceso de selección tanto en cargos operativos como administrativos con manejo de información o valores. Todas las solicitudes se gestionan con tus créditos de plan o bajo cotización corporativa por volumen.
+              </p>
+            </div>
+
+            <a
+              href={studiesQuoteUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs sm:text-sm font-semibold px-5 py-3 inline-flex items-center justify-center gap-2 shadow-sm transition-colors shrink-0 self-start lg:self-auto"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
+              <span>Cotizar Estudios por WhatsApp</span>
+            </a>
+          </div>
+
+          {/* Tabla comparativa corporativa */}
+          <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200">
+                    <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-600 w-[34%]">
+                      Alcance y entregables
+                    </th>
+                    {studyModalities.map((mod) => (
+                      <th
+                        key={mod.name}
+                        className={`py-4 px-4 text-center text-xs font-bold tracking-tight ${
+                          mod.name === "Combo Integral"
+                            ? "bg-[#EAF3FA]/70 text-[#0B3B70]"
+                            : "text-slate-900"
+                        }`}
+                      >
+                        <span className="block">{mod.name}</span>
+                        {mod.name === "Combo Integral" && (
+                          <span className="inline-block mt-1 text-[10px] font-semibold text-[#005DA4] bg-white border border-[#D5E6F5] px-2 py-0.5 rounded-md">
+                            Cobertura total
+                          </span>
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/80 text-xs">
+                  {comparisonRows.map((row) => (
+                    <tr key={row.key} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="py-3.5 px-5 align-top">
+                        <span className="font-semibold text-slate-900 block">
+                          {row.label}
+                        </span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">
+                          {row.detail}
+                        </span>
+                      </td>
+                      {studyModalities.map((mod) => {
+                        const included = mod.checks[row.key];
+                        return (
+                          <td
+                            key={`${row.key}-${mod.name}`}
+                            className={`py-3.5 px-4 text-center align-middle ${
+                              mod.name === "Combo Integral" ? "bg-[#EAF3FA]/35" : ""
+                            }`}
+                          >
+                            {included ? (
+                              <span
+                                className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700"
+                                aria-label="Incluido"
+                              >
+                                <Check className="w-4 h-4" strokeWidth={1.75} />
+                              </span>
+                            ) : (
+                              <span
+                                className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-100 border border-slate-200 text-slate-400"
+                                aria-label="No incluido"
+                              >
+                                <Minus className="w-4 h-4" strokeWidth={1.75} />
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+
+                  {/* Fila de cargos recomendados */}
+                  <tr className="bg-slate-50/70">
+                    <td className="py-4 px-5 align-top">
+                      <span className="font-bold text-slate-900 block">
+                        Cargos recomendados
+                      </span>
+                      <span className="text-[11px] text-slate-500 block mt-0.5">
+                        Personal Operativo y Personal Administrativo
+                      </span>
+                    </td>
+                    {studyModalities.map((mod) => (
+                      <td
+                        key={`rec-${mod.name}`}
+                        className={`py-4 px-4 align-top text-[11px] leading-relaxed text-slate-700 ${
+                          mod.name === "Combo Integral" ? "bg-[#EAF3FA]/45 font-medium text-slate-800" : ""
+                        }`}
+                      >
+                        {mod.recommendedFor}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Bloque entregable incluido + CTA WhatsApp */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-lg bg-white border border-slate-200 text-[#0B3B70] flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Entregable incluido en todas las modalidades
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                  Cada orden incluye trazabilidad de cita en tiempo real, dictamen ejecutivo del equipo pericial e informe PDF descargable con enlace cifrado directamente en tu panel B2B de FuerzaVerificada.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                href="/empresa/estudios"
+                className="rounded-lg bg-white hover:bg-slate-100 text-[#0B3B70] border border-slate-300 text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 transition-colors shadow-sm"
+              >
+                <Lock className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
+                <span>Ir al Panel de Estudios</span>
+              </Link>
+              <a
+                href={studiesQuoteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-lg bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 transition-colors shadow-sm"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.75} />
+                <span>Consultar con Asesor</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>

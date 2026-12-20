@@ -6,6 +6,7 @@ import {
   Briefcase,
   Users,
   Shield,
+  ShieldCheck,
   Zap,
   ArrowRight,
   PlusCircle,
@@ -505,6 +506,13 @@ export default function EmpresaDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            href="/empresa/estudios"
+            className="rounded-full bg-white hover:bg-slate-50 text-[#0B3B70] border border-slate-300 hover:border-[#005DA4] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+          >
+            <ShieldCheck className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+            <span>Solicitar Estudio</span>
+          </Link>
           <Link
             href="/empresa/relevos"
             className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
