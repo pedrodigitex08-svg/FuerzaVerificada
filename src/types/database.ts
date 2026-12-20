@@ -342,6 +342,25 @@ export interface SubscriptionPlan {
   updated_at?: string;
 }
 
+export type NotificationType =
+  | "verification"
+  | "application_new"
+  | "application_status"
+  | "study_status"
+  | "system";
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  link: string | null;
+  is_read: boolean;
+  metadata: Json | null;
+  created_at: string;
+}
+
 export interface CompanyCreditTransaction {
   id: string;
   company_id: string;
@@ -442,6 +461,16 @@ export interface Database {
         Row: CompanyCreditTransaction;
         Insert: Partial<CompanyCreditTransaction> & { company_id: string; transaction_type: string };
         Update: Partial<CompanyCreditTransaction>;
+      };
+      notifications: {
+        Row: NotificationItem;
+        Insert: Partial<NotificationItem> & {
+          user_id: string;
+          type: NotificationType;
+          title: string;
+          message: string;
+        };
+        Update: Partial<NotificationItem>;
       };
     };
     Views: {

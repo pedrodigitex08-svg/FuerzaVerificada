@@ -14,7 +14,6 @@ import {
   LogOut,
   User as UserIcon,
   Building2,
-  Bell,
   Briefcase,
   PlusCircle,
   FileCheck,
@@ -29,6 +28,7 @@ import {
 } from "lucide-react";
 import { useAuth, UserRole, ensureRoleProvisioning } from "@/lib/supabase/useAuth";
 import { createClient } from "@/lib/supabase/client";
+import { NotificationBell } from "./NotificationBell";
 
 /**
  * Subcomponente para el Buscador en Píldora Compacto (Estilo Computrabajo en /vacantes).
@@ -139,7 +139,15 @@ function NavbarSearchPill() {
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { role: authRole, isAuthenticated, fullName: authFullName, email, avatarUrl: authAvatarUrl, signOut } = useAuth();
+  const {
+    user,
+    role: authRole,
+    isAuthenticated,
+    fullName: authFullName,
+    email,
+    avatarUrl: authAvatarUrl,
+    signOut,
+  } = useAuth();
 
   const [dbRole, setDbRole] = useState<UserRole>(null);
   const [dbFullName, setDbFullName] = useState<string>("");
@@ -233,6 +241,9 @@ export function Navbar() {
   const isCompany = role === "company";
   const isCandidate = role === "candidate";
   const isAdmin = role === "admin";
+  const canShowNotifications = Boolean(
+    isAuthenticated && user?.id && (isCandidate || isCompany || isAdmin)
+  );
 
   const isVacantesPage =
     pathname === "/vacantes" || pathname.startsWith("/guarda/vacantes");
@@ -346,19 +357,19 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-[#E1E4E9] h-16 flex items-center shadow-[0_1px_3px_rgba(11,59,112,0.04)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex items-center justify-between gap-2">
         
         {/* LADO IZQUIERDO: LOGO FUERZAVERIFICADA (ESTILO COMPUTRABAJO CON AZUL #0B3B70) */}
-        <div className="flex items-center gap-6 lg:gap-8">
-          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors">
+        <div className="flex items-center gap-5 xl:gap-6 2xl:gap-8 min-w-0">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors shrink-0">
               <Shield className="w-5 h-5 text-white" strokeWidth={2} />
             </div>
             <div className="flex flex-col">
-              <span className="text-lg font-bold tracking-tight text-[#0B3B70] leading-none">
+              <span className="text-base sm:text-lg font-bold tracking-tight text-[#0B3B70] leading-none">
                 Fuerza<span className="text-[#005DA4]">Verificada</span>
               </span>
-              <span className="text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-0.5">
+              <span className="hidden sm:block text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-0.5">
                 Portal de Empleo & Seguridad
               </span>
             </div>
@@ -371,7 +382,7 @@ export function Navbar() {
             </Suspense>
           ) : (
             /* CENTRO CONDICIONAL 2: NAVEGACIÓN DESKTOP CON SUBRAYADO ACTIVO DINÁMICO (border-b-[3px] border-[#0B3B70]) */
-            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium">
+            <nav className="hidden lg:flex items-center gap-4 xl:gap-5 2xl:gap-6 text-xs xl:text-[13px] 2xl:text-sm font-medium whitespace-nowrap">
               {/* CASO 1: Candidato Autenticado */}
               {isCandidate && (
                 <>
@@ -600,8 +611,14 @@ export function Navbar() {
           )}
         </div>
 
-        {/* LADO DERECHO: PÍLDORA DE USUARIO CON DROPDOWN O BOTONES PÍLDORA VISITANTE */}
-        <div className="hidden lg:flex items-center gap-3">
+        {/* LADO DERECHO: NOTIFICACIONES + PÍLDORA DE USUARIO (DESKTOP) Y CONTROLES MÓVIL */}
+        <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+          {canShowNotifications && user?.id && (
+            <NotificationBell userId={user.id} />
+          )}
+
+          {/* DESKTOP: PÍLDORA DE USUARIO CON DROPDOWN O BOTONES PÍLDORA VISITANTE */}
+          <div className="hidden lg:flex items-center gap-3">
           {isAuthenticated ? (
             /* USUARIO AUTENTICADO: PÍLDORA ESTILO COMPUTRABAJO CON DROPDOWN FLOTANTE */
             <div className="relative" ref={userDropdownRef}>
@@ -898,6 +915,7 @@ export function Navbar() {
           >
             <Menu className="w-5 h-5" strokeWidth={2} />
           </button>
+        </div>
         </div>
       </div>
 
