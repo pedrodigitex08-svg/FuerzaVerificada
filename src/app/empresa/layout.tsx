@@ -4,12 +4,15 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useCallback } from "react";
 import {
-  Shield,
-  CheckCircle,
-  Clock,
-  MessageCircle,
+  LayoutDashboard,
   Briefcase,
+  ShieldCheck,
+  Radar,
+  CreditCard,
+  BadgeCheck,
+  MessageCircle,
   Layers,
+  Shield,
 } from "lucide-react";
 import { Navbar } from "@/components/public/Navbar";
 import { BottomNav } from "@/components/guarda/BottomNav";
@@ -53,7 +56,7 @@ export default function EmpresaLayout({
   const [credits, setCredits] = useState(0);
   const [jobPostCredits, setJobPostCredits] = useState(0);
   const [companyName, setCompanyName] = useState("Empresa de Seguridad");
-  const [companyNit, setCompanyNit] = useState("En validación");
+  const [companyNit, setCompanyNit] = useState("NIT pendiente de registro");
   const [planName, setPlanName] = useState("Plan Básico");
   const [planExpiresAt, setPlanExpiresAt] = useState<string | null>(null);
   const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
@@ -236,7 +239,7 @@ export default function EmpresaLayout({
           if (hasRealNit) {
             setCompanyNit(`NIT ${comp.nit.trim()}`);
           } else {
-            setCompanyNit("NIT pendiente de registrar");
+            setCompanyNit("NIT pendiente de registro");
           }
           setIsVerifiedCompany(Boolean(comp.is_verified_company));
           setCredits(Number(comp.credits_security_studies ?? 0));
@@ -306,11 +309,54 @@ export default function EmpresaLayout({
     packageType: "Recarga de Paquete B2B (Vacantes, Potenciadores y Estudios)",
   });
 
+  const navItems = [
+    {
+      label: "Resumen",
+      href: "/empresa/dashboard",
+      icon: LayoutDashboard,
+      isActive: pathname === "/empresa/dashboard",
+    },
+    {
+      label: "Mis Vacantes",
+      href: "/empresa/vacantes",
+      icon: Briefcase,
+      isActive:
+        pathname === "/empresa/vacantes" ||
+        Boolean(pathname?.startsWith("/empresa/vacantes/")),
+    },
+    {
+      label: "Estudios y Poligrafía",
+      href: "/empresa/estudios",
+      icon: ShieldCheck,
+      isActive:
+        pathname === "/empresa/estudios" ||
+        Boolean(pathname?.startsWith("/empresa/estudios/")),
+    },
+    {
+      label: "Radar de Relevos",
+      href: "/empresa/relevos",
+      icon: Radar,
+      isActive:
+        pathname === "/empresa/relevos" ||
+        Boolean(pathname?.startsWith("/empresa/relevos/")),
+    },
+    {
+      label: "Planes y Créditos",
+      href: "/precios-empresas",
+      icon: CreditCard,
+      isActive: pathname === "/precios-empresas",
+    },
+  ];
+
+  const planExpiryTooltip = planExpiresAt
+    ? `Vigencia hasta ${new Date(planExpiresAt).toLocaleDateString("es-CO")}`
+    : "Plan activo";
+
   if (isLoading || isAuthorized === null) {
     return (
-      <div className="min-h-screen bg-[#F2F5F8] flex items-center justify-center p-6 text-center">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-center">
         <div className="space-y-3">
-          <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="w-8 h-8 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-semibold text-slate-700">
             Verificando autorización empresarial...
           </p>
@@ -320,80 +366,195 @@ export default function EmpresaLayout({
   }
 
   return (
-    <div className="min-h-screen bg-[#F2F5F8] text-[#313944] flex flex-col">
-      {/* 1. Global Navbar Computrabajo Style */}
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      {/* 1. Cabecera Global Limpia */}
       <Navbar />
 
-      {/* 2. Sub-barra Corporativa B2B (Plan activo, saldos reales y estado SuperVigilancia) */}
-      <div className="bg-white border-b border-[#E1E4E9] shadow-sm py-2.5 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-slate-500 font-medium">Portal Empresas:</span>
-              <strong className="text-slate-900 font-bold">{companyName}</strong>
-            </div>
-            <span className="h-3.5 w-px bg-slate-200 hidden sm:inline-block" aria-hidden="true" />
-            {isVerifiedCompany ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
-                Sello SuperVigilancia Activo
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                <Clock className="w-3.5 h-3.5 text-amber-600" strokeWidth={1.75} />
-                Validación NIT en Curso
+      {/* 2. Resumen Compacto Móvil (< lg únicamente) */}
+      <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2.5">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-semibold text-slate-900 truncate">
+              {companyName}
+            </span>
+            {isVerifiedCompany && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/70 shrink-0 whitespace-nowrap"
+                title="Empresa Verificada"
+              >
+                <BadgeCheck
+                  className="w-3 h-3 text-emerald-600 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>Verificada</span>
               </span>
             )}
           </div>
+          <a
+            href={whatsappRechargeLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[#005DA4] font-semibold px-2.5 py-1 text-[11px] shrink-0 whitespace-nowrap transition-colors"
+          >
+            <MessageCircle className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+            <span>Recargar</span>
+          </a>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+          <span
+            className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5"
+            title={planExpiryTooltip}
+          >
+            <Layers
+              className="w-3 h-3 text-[#005DA4] shrink-0"
+              strokeWidth={1.75}
+            />
+            <span className="font-medium text-slate-800">{planName}</span>
+          </span>
+          <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5 tabular-nums">
+            <Briefcase
+              className="w-3 h-3 text-[#005DA4] shrink-0"
+              strokeWidth={1.75}
+            />
+            <span>Vacantes:</span>
+            <strong className="font-semibold text-slate-900">
+              {jobPostCredits}
+            </strong>
+          </span>
+          <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5 tabular-nums">
+            <Shield
+              className="w-3 h-3 text-[#005DA4] shrink-0"
+              strokeWidth={1.75}
+            />
+            <span>Estudios:</span>
+            <strong className="font-semibold text-slate-900">{credits}</strong>
+          </span>
+        </div>
+      </div>
+
+      {/* 3. Shell Corporativo Persistente (Sidebar Desktop + Contenido Principal) */}
+      <div className="flex-1 lg:flex min-h-[calc(100vh-4rem)] bg-slate-50">
+        {/* Sidebar Izquierdo Persistente (Desktop lg+) */}
+        <aside
+          aria-label="Navegación empresarial"
+          className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-white border-r border-slate-200 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto"
+        >
+          <div className="p-3 flex flex-col gap-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 pt-2 pb-1.5">
+              Gestión Empresarial
+            </p>
+
+            <nav className="flex flex-col gap-1" aria-label="Gestión Empresarial">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={item.isActive ? "page" : undefined}
+                    className={`group flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition-colors ${
+                      item.isActive
+                        ? "bg-[#EFF6FF] text-[#005DA4] font-semibold"
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 shrink-0 transition-colors ${
+                        item.isActive
+                          ? "text-[#005DA4]"
+                          : "text-slate-400 group-hover:text-slate-600"
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Pie Fijo del Sidebar: Identidad, Saldos y Recarga */}
+          <div className="border-t border-slate-200 p-4 flex flex-col gap-3">
+            <div className="space-y-1">
+              <p
+                className="text-xs font-semibold text-slate-900 truncate"
+                title={companyName}
+              >
+                {companyName}
+              </p>
+              <p className="text-[11px] font-mono text-slate-500 tabular-nums truncate">
+                {companyNit}
+              </p>
+              {isVerifiedCompany === true && (
+                <div className="pt-1">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md whitespace-nowrap">
+                    <BadgeCheck
+                      className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                      strokeWidth={1.75}
+                    />
+                    <span>Empresa Verificada</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
             <div
-              className="inline-flex items-center gap-1.5 font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1"
-              title={
-                planExpiresAt
-                  ? `Vigencia hasta ${new Date(planExpiresAt).toLocaleDateString("es-CO")}`
-                  : "Plan activo"
-              }
+              className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-2"
+              title={planExpiryTooltip}
             >
-              <Layers className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-              <span className="text-slate-500">Plan:</span>
-              <strong className="text-slate-900 font-semibold">{planName}</strong>
-            </div>
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-medium text-slate-600 truncate">
+                  {planName}
+                </span>
+                <Layers
+                  className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
+                  strokeWidth={1.75}
+                />
+              </div>
 
-            <div className="inline-flex items-center gap-1.5 font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-              <Briefcase className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-              <span className="text-slate-500">Vacantes disponibles:</span>
-              <strong className="font-mono text-[#0B3B70] font-bold tabular-nums">
-                {jobPostCredits}
-              </strong>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1">
-              <Shield className="w-3.5 h-3.5 text-[#005DA4] shrink-0" strokeWidth={1.75} />
-              <span className="text-slate-500">Estudios / Poligrafía:</span>
-              <strong className="font-mono text-[#0B3B70] font-bold tabular-nums">
-                {credits}
-              </strong>
+              <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/80">
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-slate-500">
+                    Vacantes
+                  </span>
+                  <strong className="block text-sm font-bold text-slate-900 tabular-nums">
+                    {jobPostCredits}
+                  </strong>
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-slate-500">
+                    Estudios
+                  </span>
+                  <strong className="block text-sm font-bold text-slate-900 tabular-nums">
+                    {credits}
+                  </strong>
+                </div>
+              </div>
             </div>
 
             <a
               href={whatsappRechargeLink}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3.5 py-1.5 text-[11px] inline-flex items-center gap-1.5 transition-colors shadow-sm"
+              className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-[#005DA4] hover:text-[#005DA4] text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
             >
-              <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <MessageCircle
+                className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
+                strokeWidth={1.75}
+              />
               <span>Recargar Paquete</span>
             </a>
           </div>
-        </div>
-      </div>
+        </aside>
 
-      {/* 3. Área de Contenido Principal a Ancho Completo */}
-      <main className="flex-1 w-full p-4 sm:p-6 lg:p-8 pb-20 md:pb-8 max-w-7xl mx-auto">
-        {children}
-      </main>
+        {/* Área Principal Derecha */}
+        <main className="flex-1 min-w-0">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 md:py-6 lg:py-8">
+            {children}
+          </div>
+        </main>
+      </div>
 
       {/* 4. Navegación Inferior Móvil */}
       <BottomNav />

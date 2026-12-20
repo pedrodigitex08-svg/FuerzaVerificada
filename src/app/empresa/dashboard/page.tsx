@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
-  LayoutDashboard,
   Briefcase,
   Users,
   Shield,
@@ -22,8 +21,6 @@ import {
   History,
   X,
   Layers,
-  CreditCard,
-  BadgeCheck,
 } from "lucide-react";
 import { CompanyCreditTransaction, ProfileSegment } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
@@ -248,7 +245,6 @@ export default function EmpresaDashboardPage() {
   const [totalApplicantsCount, setTotalApplicantsCount] = useState(0);
   const [pendingApplicantsCount, setPendingApplicantsCount] = useState(0);
   const [totalStudiesCount, setTotalStudiesCount] = useState(0);
-  const [reliefCount, setReliefCount] = useState(0);
 
   useEffect(() => {
     if (!isTransactionsOpen) return;
@@ -397,17 +393,6 @@ export default function EmpresaDashboardPage() {
             setCreditsConfidential(Number(comp.credits_confidential ?? 0));
             setIsVerifiedCompany(Boolean(comp.is_verified_company));
           }
-        }
-      } catch {}
-
-      // 0. Count available relief candidates (Operativos con disponibilidad inmediata)
-      try {
-        const { count: rCount } = await supabase
-          .from("candidate_profiles")
-          .select("*", { count: "exact", head: true })
-          .eq("available_immediately", true);
-        if (rCount !== null && rCount !== undefined) {
-          setReliefCount(rCount);
         }
       } catch {}
 
@@ -764,117 +749,8 @@ export default function EmpresaDashboardPage() {
   ];
 
   return (
-    <div className="w-full flex flex-col xl:flex-row gap-6 items-start">
-      {/* Navegación Lateral Compacta (Desktop >= 1280px) */}
-      <aside className="hidden xl:flex xl:flex-col w-60 shrink-0 bg-white border border-slate-200 rounded-xl overflow-hidden sticky top-6">
-        <div className="p-3 space-y-1">
-          <p className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Gestión Empresarial
-          </p>
-
-          <Link
-            href="/empresa/dashboard"
-            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#EFF6FF] text-[#005DA4] text-xs font-semibold transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <LayoutDashboard
-                className="w-4 h-4 shrink-0 text-[#005DA4]"
-                strokeWidth={1.75}
-              />
-              <span className="truncate">Resumen</span>
-            </span>
-          </Link>
-
-          <Link
-            href="/empresa/vacantes"
-            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Briefcase
-                className="w-4 h-4 shrink-0 text-slate-400"
-                strokeWidth={1.75}
-              />
-              <span className="truncate">Mis Vacantes</span>
-            </span>
-            <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
-              {activeVacanciesCount}
-            </span>
-          </Link>
-
-          <Link
-            href="/empresa/estudios"
-            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <ShieldCheck
-                className="w-4 h-4 shrink-0 text-slate-400"
-                strokeWidth={1.75}
-              />
-              <span className="truncate">Estudios y Poligrafía</span>
-            </span>
-            {totalStudiesCount > 0 && (
-              <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
-                {totalStudiesCount}
-              </span>
-            )}
-          </Link>
-
-          <Link
-            href="/empresa/relevos"
-            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <Radar
-                className="w-4 h-4 shrink-0 text-slate-400"
-                strokeWidth={1.75}
-              />
-              <span className="truncate">Radar de Relevos</span>
-            </span>
-            {reliefCount > 0 && (
-              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 rounded-md tabular-nums shrink-0">
-                {reliefCount}
-              </span>
-            )}
-          </Link>
-
-          <Link
-            href="/precios-empresas"
-            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900 text-xs font-medium transition-colors"
-          >
-            <span className="flex items-center gap-2.5 min-w-0">
-              <CreditCard
-                className="w-4 h-4 shrink-0 text-slate-400"
-                strokeWidth={1.75}
-              />
-              <span className="truncate">Planes y Créditos</span>
-            </span>
-          </Link>
-        </div>
-
-        <div className="border-t border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
-          <div className="space-y-0.5">
-            <p className="text-xs font-semibold text-slate-900 truncate">
-              {companyName}
-            </p>
-            <p className="text-[11px] font-mono text-slate-500 tabular-nums">
-              {companyNit ? `NIT ${companyNit}` : "NIT pendiente de registro"}
-            </p>
-          </div>
-          {isVerifiedCompany === true && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md whitespace-nowrap">
-              <BadgeCheck
-                className="w-3.5 h-3.5 text-emerald-600 shrink-0"
-                strokeWidth={1.75}
-              />
-              <span>Empresa Verificada</span>
-            </span>
-          )}
-        </div>
-      </aside>
-
-      {/* Contenido Principal del Dashboard */}
-      <div className="flex-1 min-w-0 w-full flex flex-col gap-6">
-        {/* 1. Encabezado del Dashboard */}
+    <div className="w-full flex flex-col gap-6">
+      {/* 1. Encabezado del Dashboard */}
         <header className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -1453,7 +1329,6 @@ export default function EmpresaDashboardPage() {
             </section>
           </div>
         </div>
-      </div>
 
       {/* MODAL ÚLTIMOS MOVIMIENTOS DE UNIDADES B2B */}
       {isTransactionsOpen && (

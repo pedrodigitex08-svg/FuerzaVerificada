@@ -246,7 +246,8 @@ export function Navbar() {
   );
 
   const isVacantesPage =
-    pathname === "/vacantes" || pathname.startsWith("/guarda/vacantes");
+    pathname === "/vacantes" || Boolean(pathname?.startsWith("/guarda/vacantes"));
+  const isCompanyPortal = Boolean(pathname?.startsWith("/empresa"));
 
   // Función para determinar si una ruta está activa
   const isActiveRoute = (href: string) => {
@@ -357,10 +358,16 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 bg-white border-b border-[#E1E4E9] h-16 flex items-center shadow-[0_1px_3px_rgba(11,59,112,0.04)]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex items-center justify-between gap-2">
+      <div
+        className={
+          isCompanyPortal
+            ? "w-full px-4 sm:px-6 flex items-center justify-between gap-3"
+            : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex items-center justify-between gap-2"
+        }
+      >
         
         {/* LADO IZQUIERDO: LOGO FUERZAVERIFICADA (ESTILO COMPUTRABAJO CON AZUL #0B3B70) */}
-        <div className="flex items-center gap-5 xl:gap-6 2xl:gap-8 min-w-0">
+        <div className="flex items-center gap-4 xl:gap-6 2xl:gap-8 min-w-0">
           <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
             <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors shrink-0">
               <Shield className="w-5 h-5 text-white" strokeWidth={2} />
@@ -375,14 +382,15 @@ export function Navbar() {
             </div>
           </Link>
 
-          {/* CENTRO CONDICIONAL 1: EN VISTA DE OFERTAS (/vacantes) PARA VISITANTES -> BUSCADOR EN PÍLDORA COMPACTO */}
-          {isVacantesPage && !isAuthenticated ? (
-            <Suspense fallback={<div className="hidden md:block w-96 h-10" />}>
-              <NavbarSearchPill />
-            </Suspense>
-          ) : (
-            /* CENTRO CONDICIONAL 2: NAVEGACIÓN DESKTOP CON SUBRAYADO ACTIVO DINÁMICO (border-b-[3px] border-[#0B3B70]) */
-            <nav className="hidden lg:flex items-center gap-4 xl:gap-5 2xl:gap-6 text-xs xl:text-[13px] 2xl:text-sm font-medium whitespace-nowrap">
+          {/* CENTRO CONDICIONAL: OCULTO EN /empresa/* (AHORA VIVE EN EL SIDEBAR DE empresa/layout.tsx) */}
+          {!isCompanyPortal &&
+            (isVacantesPage && !isAuthenticated ? (
+              <Suspense fallback={<div className="hidden md:block w-96 h-10" />}>
+                <NavbarSearchPill />
+              </Suspense>
+            ) : (
+              /* CENTRO CONDICIONAL 2: NAVEGACIÓN DESKTOP CON SUBRAYADO ACTIVO DINÁMICO (border-b-[3px] border-[#0B3B70]) */
+              <nav className="hidden lg:flex items-center gap-3.5 xl:gap-4 2xl:gap-6 text-xs xl:text-[13px] 2xl:text-sm font-medium whitespace-nowrap">
               {/* CASO 1: Candidato Autenticado */}
               {isCandidate && (
                 <>
@@ -607,18 +615,20 @@ export function Navbar() {
                   </Link>
                 </>
               )}
-            </nav>
-          )}
+              </nav>
+            ))}
         </div>
 
         {/* LADO DERECHO: NOTIFICACIONES + PÍLDORA DE USUARIO (DESKTOP) Y CONTROLES MÓVIL */}
-        <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+        <div className="flex items-center gap-2 lg:gap-3 shrink-0 whitespace-nowrap">
           {canShowNotifications && user?.id && (
-            <NotificationBell userId={user.id} />
+            <div className="shrink-0">
+              <NotificationBell userId={user.id} />
+            </div>
           )}
 
           {/* DESKTOP: PÍLDORA DE USUARIO CON DROPDOWN O BOTONES PÍLDORA VISITANTE */}
-          <div className="hidden lg:flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-3 shrink-0 whitespace-nowrap">
           {isAuthenticated ? (
             /* USUARIO AUTENTICADO: PÍLDORA ESTILO COMPUTRABAJO CON DROPDOWN FLOTANTE */
             <div className="relative" ref={userDropdownRef}>
