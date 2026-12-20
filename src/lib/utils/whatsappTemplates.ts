@@ -5,7 +5,11 @@ import { createClient } from "@/lib/supabase/client";
  */
 export function formatColombiaPhone(phone: string): string {
   if (!phone) return "";
-  const cleaned = phone.replace(/\D/g, "");
+  let cleaned = phone.replace(/\D/g, "");
+  if (!cleaned) return "";
+  while (cleaned.startsWith("5757") && cleaned.length >= 14) {
+    cleaned = cleaned.slice(2);
+  }
   if (cleaned.startsWith("57") && cleaned.length >= 12) {
     return cleaned;
   }

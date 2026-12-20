@@ -377,21 +377,21 @@ export function ResumeDrawerModal({
                       />
                       Ver Diploma
                     </button>
-                  ) : candidate.has_diploma_pdf === false ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
-                      <AlertTriangle
-                        className="w-3.5 h-3.5 shrink-0"
-                        strokeWidth={1.75}
-                      />
-                      <span>Pendiente</span>
-                    </span>
-                  ) : (
+                  ) : candidate.has_diploma_pdf === true ? (
                     <span className="badge-emerald inline-flex items-center gap-1 text-[11px] font-mono shrink-0">
                       <CheckCircle2
                         className="w-3.5 h-3.5 shrink-0"
                         strokeWidth={1.75}
                       />
                       <span>Registrado</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
+                      <AlertTriangle
+                        className="w-3.5 h-3.5 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>Pendiente</span>
                     </span>
                   )}
                 </div>
@@ -426,21 +426,21 @@ export function ResumeDrawerModal({
                       />
                       Ver Cédula
                     </button>
-                  ) : candidate.has_cedula_pdf === false ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
-                      <AlertTriangle
-                        className="w-3.5 h-3.5 shrink-0"
-                        strokeWidth={1.75}
-                      />
-                      <span>Pendiente</span>
-                    </span>
-                  ) : (
+                  ) : candidate.has_cedula_pdf === true ? (
                     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-medium bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0">
                       <CheckCircle2
                         className="w-3.5 h-3.5 shrink-0"
                         strokeWidth={1.75}
                       />
                       <span>Auditada</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full font-medium shrink-0">
+                      <AlertTriangle
+                        className="w-3.5 h-3.5 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>Pendiente</span>
                     </span>
                   )}
                 </div>

@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import { ShareJobButton } from "@/components/public/ShareJobButton";
 import { calculateMatchScore } from "@/lib/utils/matchCalculator";
+import { parseWorkExperienceJson } from "@/lib/utils/workExperienceJson";
 import {
   normalizeSecurityRole,
   formatSecurityRoleLabel,
@@ -532,11 +533,20 @@ function VacantesContent() {
               candProf?.years_experience !== undefined
                 ? candProf.years_experience
                 : prev.years_experience,
-            work_experiences: Array.isArray(cpAny?.work_experiences)
-              ? cpAny.work_experiences
-              : Array.isArray(candProf?.work_experience_json)
-              ? (candProf.work_experience_json as Array<Record<string, any>>)
-              : prev.work_experiences,
+            work_experiences: (() => {
+              if (
+                Array.isArray(cpAny?.work_experiences) &&
+                cpAny.work_experiences.length > 0
+              ) {
+                return cpAny.work_experiences;
+              }
+              const parsedExperiences = parseWorkExperienceJson(
+                candProf?.work_experience_json
+              ).experiences;
+              return parsedExperiences.length > 0
+                ? parsedExperiences
+                : prev.work_experiences;
+            })(),
             education_level: cpAny?.education_level || prev.education_level,
             has_simetric_course: Boolean(
               cpAny?.has_simetric_course ||

@@ -250,7 +250,9 @@ function LoginForm() {
             defaultDest
           );
         }
-      } catch {}
+      } catch (err) {
+        console.error("Error al verificar sesión activa:", err);
+      }
     }
 
     checkExistingUserSession();
@@ -302,46 +304,73 @@ function LoginForm() {
               session.user.email?.split("@")[0] ||
               (userRole === "company" ? "Empresa de Seguridad" : "Candidato");
 
-            await supabase.from("profiles").upsert(
-              {
-                id: session.user.id,
-                role: userRole,
-                full_name: googleFullName,
-                email: session.user.email ?? "",
-                phone_whatsapp: meta.phone_whatsapp || session.user.phone || "",
-                ...(meta.habeas_data_accepted_at
-                  ? { habeas_data_accepted_at: meta.habeas_data_accepted_at }
-                  : {}),
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: "id", ignoreDuplicates: true }
-            );
+            const { error: upsertProfErr } = await supabase
+              .from("profiles")
+              .upsert(
+                {
+                  id: session.user.id,
+                  role: userRole,
+                  full_name: googleFullName,
+                  email: session.user.email ?? "",
+                  phone_whatsapp:
+                    meta.phone_whatsapp || session.user.phone || "",
+                  ...(meta.habeas_data_accepted_at
+                    ? { habeas_data_accepted_at: meta.habeas_data_accepted_at }
+                    : {}),
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: "id", ignoreDuplicates: true }
+              );
+
+            if (upsertProfErr) {
+              throw new Error(
+                `No se pudo sincronizar tu perfil en la base de datos: ${upsertProfErr.message}`
+              );
+            }
           }
 
           // Si el usuario es empresa y aún no tiene su registro en public.companies, crearlo desde user_metadata
           if (userRole === "company") {
-            const { data: existingComp } = await supabase
+            const { data: existingComp, error: compLookupErr } = await supabase
               .from("companies")
               .select("id")
               .eq("owner_id", session.user.id)
               .maybeSingle();
 
+            if (compLookupErr) {
+              throw new Error(
+                `No se pudo verificar el registro de tu empresa: ${compLookupErr.message}`
+              );
+            }
+
             if (!existingComp) {
-              await supabase.from("companies").insert({
-                owner_id: session.user.id,
-                company_name:
-                  meta.company_name ||
-                  profile?.full_name ||
-                  meta.full_name ||
-                  "Empresa de Seguridad",
-                nit: meta.nit || `NIT-${session.user.id.slice(0, 8)}`,
-                city: meta.city || "Bogotá D.C.",
-                contact_person: profile?.full_name || meta.full_name || "Contacto Principal",
-                contact_phone: meta.phone_whatsapp || session.user.phone || "",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              });
+              const { error: compCreateErr } = await supabase
+                .from("companies")
+                .insert({
+                  owner_id: session.user.id,
+                  company_name:
+                    meta.company_name ||
+                    profile?.full_name ||
+                    meta.full_name ||
+                    "Empresa de Seguridad",
+                  nit: meta.nit || `NIT-${session.user.id.slice(0, 8)}`,
+                  city: meta.city || "Bogotá D.C.",
+                  contact_person:
+                    profile?.full_name ||
+                    meta.full_name ||
+                    "Contacto Principal",
+                  contact_phone:
+                    meta.phone_whatsapp || session.user.phone || "",
+                  is_verified_company: false,
+                  plan_name: "basico",
+                  credits_security_studies: 0,
+                });
+
+              if (compCreateErr) {
+                throw new Error(
+                  `No se pudo inicializar el perfil corporativo: ${compCreateErr.message}`
+                );
+              }
             }
           }
 
@@ -364,8 +393,14 @@ function LoginForm() {
             userRole,
             defaultDest
           );
-        } catch (err) {
+        } catch (err: any) {
           console.error("Error al redirigir tras inicio de sesión:", err);
+          setErrorType("generic");
+          setErrorMsg(
+            err?.message ||
+              "No fue posible completar la sincronización de tu cuenta. Intenta nuevamente."
+          );
+          setLoading(false);
         }
       }
     });
@@ -392,7 +427,16 @@ function LoginForm() {
           ? window.location.origin
           : process.env.NEXT_PUBLIC_SITE_URL || "";
 
-      const redirectUrl = `${origin}/auth/callback?intent=${intent}&role=${selectedRole}`;
+      const rawRedirect = searchParams.get("redirect");
+      const safeRedirectQuery =
+        rawRedirect &&
+        rawRedirect.trim().startsWith("/") &&
+        !rawRedirect.trim().startsWith("//") &&
+        !rawRedirect.trim().startsWith("/\\") &&
+        !rawRedirect.includes("\\")
+          ? `&redirect=${encodeURIComponent(rawRedirect.trim())}`
+          : "";
+      const redirectUrl = `${origin}/auth/callback?intent=${intent}&role=${selectedRole}${safeRedirectQuery}`;
 
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -464,11 +508,21 @@ function LoginForm() {
           ? window.location.origin
           : process.env.NEXT_PUBLIC_SITE_URL || "";
 
+      const rawRedirect = searchParams.get("redirect");
+      const safeRedirectQuery =
+        rawRedirect &&
+        rawRedirect.trim().startsWith("/") &&
+        !rawRedirect.trim().startsWith("//") &&
+        !rawRedirect.trim().startsWith("/\\") &&
+        !rawRedirect.includes("\\")
+          ? `&redirect=${encodeURIComponent(rawRedirect.trim())}`
+          : "";
+
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: targetEmail,
         options: {
-          emailRedirectTo: `${origin}/auth/callback?intent=register&role=${selectedRole}`,
+          emailRedirectTo: `${origin}/auth/callback?intent=register&role=${selectedRole}${safeRedirectQuery}`,
         },
       });
       if (error) throw error;
@@ -529,18 +583,28 @@ function LoginForm() {
 
     if (profileError) {
       console.error("Error guardando en public.profiles:", profileError);
+      throw new Error(
+        `No se pudo guardar tu perfil de usuario: ${profileError.message}`
+      );
     }
 
     // 2. Si es empresa, insertar o actualizar en public.companies
     if (params.role === "company") {
-      const { data: existingComp } = await supabase
+      const { data: existingComp, error: compLookupError } = await supabase
         .from("companies")
         .select("id")
         .eq("owner_id", params.userId)
         .maybeSingle();
 
+      if (compLookupError) {
+        console.error("Error consultando public.companies:", compLookupError);
+        throw new Error(
+          `No se pudo consultar el registro de tu empresa: ${compLookupError.message}`
+        );
+      }
+
       if (existingComp) {
-        await supabase
+        const { error: compUpdateError } = await supabase
           .from("companies")
           .update({
             company_name: params.companyName?.trim() || cleanFullName,
@@ -550,10 +614,18 @@ function LoginForm() {
             contact_phone: cleanPhone,
           })
           .eq("id", existingComp.id);
+
+        if (compUpdateError) {
+          console.error("Error actualizando public.companies:", compUpdateError);
+          throw new Error(
+            `No se pudo actualizar los datos de tu empresa: ${compUpdateError.message}`
+          );
+        }
       } else {
         const { error: compError } = await supabase.from("companies").insert({
           owner_id: params.userId,
-          company_name: params.companyName?.trim() || cleanFullName || "Empresa de Seguridad",
+          company_name:
+            params.companyName?.trim() || cleanFullName || "Empresa de Seguridad",
           nit: params.companyNit?.trim() || `NIT-${params.userId.slice(0, 8)}`,
           city: cleanCity,
           contact_person: cleanFullName,
@@ -564,6 +636,9 @@ function LoginForm() {
         });
         if (compError) {
           console.error("Error guardando en public.companies:", compError);
+          throw new Error(
+            `No se pudo registrar tu empresa en la base de datos: ${compError.message}`
+          );
         }
       }
     }
@@ -574,32 +649,44 @@ function LoginForm() {
       const resolvedSegment: ProfileSegment =
         params.profileSegment || inferProfileSegment(validRole);
 
-      const { data: existingCand } = await supabase
+      const { data: existingCand, error: candLookupError } = await supabase
         .from("candidate_profiles")
         .select("user_id")
         .eq("user_id", params.userId)
         .maybeSingle();
 
-      if (!existingCand) {
-        const { error: candError } = await supabase.from("candidate_profiles").upsert(
-          {
-            user_id: params.userId,
-            national_id: `CC-${params.userId.slice(0, 8)}`,
-            city: cleanCity,
-            primary_role: validRole,
-            profile_segment: resolvedSegment,
-            years_experience: 0,
-            has_military_booklet: false,
-            has_own_motorcycle: false,
-            has_driving_license: false,
-            has_weapon_permit_experience: false,
-            available_immediately: true,
-            updated_at: nowIso,
-          },
-          { onConflict: "user_id" }
+      if (candLookupError) {
+        console.error("Error consultando public.candidate_profiles:", candLookupError);
+        throw new Error(
+          `No se pudo consultar tu perfil de candidato: ${candLookupError.message}`
         );
+      }
+
+      if (!existingCand) {
+        const { error: candError } = await supabase
+          .from("candidate_profiles")
+          .upsert(
+            {
+              user_id: params.userId,
+              national_id: `CC-${params.userId.slice(0, 8)}`,
+              city: cleanCity,
+              primary_role: validRole,
+              profile_segment: resolvedSegment,
+              years_experience: 0,
+              has_military_booklet: false,
+              has_own_motorcycle: false,
+              has_driving_license: false,
+              has_weapon_permit_experience: false,
+              available_immediately: true,
+              updated_at: nowIso,
+            },
+            { onConflict: "user_id" }
+          );
         if (candError) {
           console.error("Error guardando en public.candidate_profiles:", candError);
+          throw new Error(
+            `No se pudo crear tu perfil de candidato: ${candError.message}`
+          );
         }
       } else if (params.profileSegment) {
         const { error: candUpdateError } = await supabase
@@ -614,6 +701,9 @@ function LoginForm() {
           console.error(
             "Error actualizando profile_segment en public.candidate_profiles:",
             candUpdateError
+          );
+          throw new Error(
+            `No se pudo actualizar tu perfil de candidato: ${candUpdateError.message}`
           );
         }
       }
@@ -777,21 +867,37 @@ function LoginForm() {
               .maybeSingle();
 
             if (!existingComp) {
-              await supabase.from("companies").insert({
-                owner_id: data.user.id,
-                company_name:
-                  meta.company_name ||
-                  profile?.full_name ||
-                  meta.full_name ||
-                  "Empresa de Seguridad",
-                nit: meta.nit || `NIT-${data.user.id.slice(0, 8)}`,
-                city: meta.city || "Bogotá D.C.",
-                contact_person: profile?.full_name || meta.full_name || "Contacto Principal",
-                contact_phone: profile?.phone_whatsapp || meta.phone_whatsapp || "",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              });
+              const { error: loginCompErr } = await supabase
+                .from("companies")
+                .insert({
+                  owner_id: data.user.id,
+                  company_name:
+                    meta.company_name ||
+                    profile?.full_name ||
+                    meta.full_name ||
+                    "Empresa de Seguridad",
+                  nit: meta.nit || `NIT-${data.user.id.slice(0, 8)}`,
+                  city: meta.city || "Bogotá D.C.",
+                  contact_person:
+                    profile?.full_name ||
+                    meta.full_name ||
+                    "Contacto Principal",
+                  contact_phone:
+                    profile?.phone_whatsapp || meta.phone_whatsapp || "",
+                  is_verified_company: false,
+                  plan_name: "basico",
+                  credits_security_studies: 0,
+                });
+
+              if (loginCompErr) {
+                console.error(
+                  "Error creando empresa faltante al iniciar sesión:",
+                  loginCompErr
+                );
+                throw new Error(
+                  `No se pudo inicializar el registro de tu empresa: ${loginCompErr.message}`
+                );
+              }
             }
           }
 
@@ -844,11 +950,21 @@ function LoginForm() {
           selectedRole === "candidate" ? profileSegment : "operativo";
         const habeasAcceptedAt = new Date().toISOString();
 
+        const rawRegRedirect = searchParams.get("redirect");
+        const safeRegRedirectQuery =
+          rawRegRedirect &&
+          rawRegRedirect.trim().startsWith("/") &&
+          !rawRegRedirect.trim().startsWith("//") &&
+          !rawRegRedirect.trim().startsWith("/\\") &&
+          !rawRegRedirect.includes("\\")
+            ? `&redirect=${encodeURIComponent(rawRegRedirect.trim())}`
+            : "";
+
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: {
-            emailRedirectTo: `${origin}/auth/callback?intent=register&role=${selectedRole}`,
+            emailRedirectTo: `${origin}/auth/callback?intent=register&role=${selectedRole}${safeRegRedirectQuery}`,
             data: {
               full_name: fullName.trim(),
               phone_whatsapp: phone.trim(),
@@ -863,22 +979,49 @@ function LoginForm() {
           },
         });
 
-        // 1. Intentar ejecutar RPC transaccional SECURITY DEFINER (si fue instalado en Supabase)
-        // Esto auto-confirma el email e inserta public.profiles, public.companies y public.candidate_profiles
+        // 1. Intentar ejecutar RPC transaccional SECURITY DEFINER (conservando fallback seguro ante PGRST202 / 42883 si no existe en BD)
         if (data?.user?.id) {
           try {
-            await supabase.rpc("complete_user_registration", {
-              p_user_id: data.user.id,
-              p_email: cleanEmail,
-              p_role: selectedRole,
-              p_full_name: fullName.trim(),
-              p_phone: phone.trim(),
-              p_city: city || "Bogotá D.C.",
-              p_primary_role: selectedRole === "candidate" ? validPrimaryRole : "vigilante_fijo",
-              p_company_name: selectedRole === "company" ? companyName.trim() : null,
-              p_company_nit: selectedRole === "company" ? companyNit.trim() : null,
-            });
-          } catch {}
+            const { error: rpcError } = await supabase.rpc(
+              "complete_user_registration",
+              {
+                p_user_id: data.user.id,
+                p_email: cleanEmail,
+                p_role: selectedRole,
+                p_full_name: fullName.trim(),
+                p_phone: phone.trim(),
+                p_city: city || "Bogotá D.C.",
+                p_primary_role:
+                  selectedRole === "candidate"
+                    ? validPrimaryRole
+                    : "vigilante_fijo",
+                p_company_name:
+                  selectedRole === "company" ? companyName.trim() : null,
+                p_company_nit:
+                  selectedRole === "company" ? companyNit.trim() : null,
+              }
+            );
+
+            if (rpcError) {
+              const isMissingRpc =
+                rpcError.code === "PGRST202" ||
+                rpcError.code === "42883" ||
+                /could not find the function|does not exist/i.test(
+                  rpcError.message || ""
+                );
+              if (!isMissingRpc) {
+                console.error(
+                  "Error en RPC complete_user_registration:",
+                  rpcError
+                );
+              }
+            }
+          } catch (rpcErr) {
+            console.warn(
+              "Fallback activo tras excepción en complete_user_registration:",
+              rpcErr
+            );
+          }
         }
 
         let activeUser = data?.user ?? null;

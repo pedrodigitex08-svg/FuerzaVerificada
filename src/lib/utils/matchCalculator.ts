@@ -10,6 +10,7 @@ import {
   calculateCandidateMatchScore,
   MatchScoreBreakdown,
 } from "@/lib/utils/matchScore";
+import { parseWorkExperienceJson } from "@/lib/utils/workExperienceJson";
 
 export interface MatchResult {
   score: number; // 0 to 100
@@ -88,11 +89,16 @@ export function calculateMatchScore(
     job.requires_active_course === false ||
     resolvedJobSegment === "administrativo";
 
-  const workExperiences = Array.isArray(candAny.work_experiences)
-    ? candAny.work_experiences
-    : Array.isArray(candAny.work_experience_json)
-    ? (candAny.work_experience_json as CandidateMatchInput["work_experiences"])
-    : null;
+  const parsedWorkExperiences = parseWorkExperienceJson(
+    candAny.work_experience_json
+  ).experiences;
+  const workExperiences =
+    Array.isArray(candAny.work_experiences) &&
+    candAny.work_experiences.length > 0
+      ? candAny.work_experiences
+      : parsedWorkExperiences.length > 0
+      ? parsedWorkExperiences
+      : null;
 
   const baseResult = calculateCandidateMatchScore(
     {

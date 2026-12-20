@@ -689,7 +689,7 @@ export default async function PublicJobDetailPage({
                       </span>
                     </li>
                   )}
-                {job.interview_address && (
+                {job.interview_address && !companyView.isConfidential && (
                   <li className="flex items-start gap-2.5">
                     <MapPin className="w-4 h-4 text-[#005DA4] shrink-0 mt-0.5" strokeWidth={1.75} />
                     <span>

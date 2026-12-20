@@ -16,56 +16,13 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/supabase/useAuth";
-import { generateAcademyRenewalLink } from "@/lib/utils/whatsappTemplates";
+import {
+  DEFAULT_WHATSAPP_SALES_NUMBER,
+  fetchOfficialWhatsAppSalesNumber,
+  formatColombiaPhone,
+  generateAcademyRenewalLink,
+} from "@/lib/utils/whatsappTemplates";
 import { PartnerAcademy } from "@/types/database";
-
-const FALLBACK_ACADEMIES: Partial<PartnerAcademy>[] = [
-  {
-    id: "acad-bog-1",
-    name: "Academia Superior de Seguridad - Ases",
-    city: "Bogotá D.C.",
-    whatsapp_number: "573133778276",
-    referral_code: "FUERZA2026",
-    discount_text: "15% OFF en Reentrenamiento",
-    is_active: true,
-  },
-  {
-    id: "acad-med-1",
-    name: "Instituto de Capacitación en Seguridad Antioquia (Inces)",
-    city: "Medellín",
-    whatsapp_number: "573158901234",
-    referral_code: "FUERZA2026",
-    discount_text: "15% OFF en Cursos y Especializaciones",
-    is_active: true,
-  },
-  {
-    id: "acad-cali-1",
-    name: "Escuela de Seguridad del Valle - Escoval",
-    city: "Cali",
-    whatsapp_number: "573114567890",
-    referral_code: "FUERZA2026",
-    discount_text: "15% OFF Reentrenamiento y CCTV",
-    is_active: true,
-  },
-  {
-    id: "acad-baq-1",
-    name: "Centro de Entrenamiento en Vigilancia del Caribe",
-    city: "Barranquilla",
-    whatsapp_number: "573009876543",
-    referral_code: "FUERZA2026",
-    discount_text: "15% OFF en Todos los Ciclos",
-    is_active: true,
-  },
-  {
-    id: "acad-buc-1",
-    name: "Academia Santandereana de Seguridad Privada",
-    city: "Bucaramanga",
-    whatsapp_number: "573176543210",
-    referral_code: "FUERZA2026",
-    discount_text: "15% OFF Convenio FuerzaVerificada",
-    is_active: true,
-  },
-];
 
 const POPULAR_CITIES = [
   "Todas",
@@ -82,6 +39,9 @@ export default function AcademiasPage() {
   const [loading, setLoading] = useState(true);
   const [candidateName, setCandidateName] = useState(fullName || "");
   const [candidateCity, setCandidateCity] = useState("Bogotá D.C.");
+  const [officialWhatsapp, setOfficialWhatsapp] = useState<string>(
+    DEFAULT_WHATSAPP_SALES_NUMBER
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCity, setSelectedCity] = useState("Todas");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -89,19 +49,26 @@ export default function AcademiasPage() {
   useEffect(() => {
     async function loadData() {
       const supabase = createClient();
+
+      fetchOfficialWhatsAppSalesNumber(supabase)
+        .then((phone) => {
+          if (phone) setOfficialWhatsapp(phone);
+        })
+        .catch(() => {});
+
       try {
         setLoading(true);
-        // 1. Fetch partner academies from Supabase
+        // 1. Fetch partner academies from Supabase (sin inventar academias ni teléfonos ficticios)
         const { data: dbAcademies, error } = await supabase
           .from("partner_academies")
           .select("*")
           .eq("is_active", true)
           .order("name", { ascending: true });
 
-        if (dbAcademies && dbAcademies.length > 0) {
+        if (!error && Array.isArray(dbAcademies) && dbAcademies.length > 0) {
           setAcademies(dbAcademies as PartnerAcademy[]);
         } else {
-          setAcademies(FALLBACK_ACADEMIES as PartnerAcademy[]);
+          setAcademies([]);
         }
 
         // 2. Fetch candidate profile for customized WhatsApp link
@@ -134,7 +101,7 @@ export default function AcademiasPage() {
         }
       } catch (err) {
         console.error("Error loading partner academies:", err);
-        setAcademies(FALLBACK_ACADEMIES as PartnerAcademy[]);
+        setAcademies([]);
       } finally {
         setLoading(false);
       }
@@ -260,7 +227,7 @@ export default function AcademiasPage() {
             const referralCode = acad.referral_code || "FUERZA2026";
             const discountLabel = acad.discount_text || "15% Descuento Convenio";
             const waLink = generateAcademyRenewalLink({
-              academyPhone: acad.whatsapp_number || "573133778276",
+              academyPhone: acad.whatsapp_number || officialWhatsapp,
               academyName: acad.name,
               candidateName: candidateName || "Personal Operativo",
               city: acad.city || candidateCity || "Colombia",
@@ -357,7 +324,7 @@ export default function AcademiasPage() {
                     rel="noopener noreferrer"
                     className="w-full h-10 rounded-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
-                    <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={2} />
+                    <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
                     <span>Contactar y Aplicar Descuento</span>
                   </a>
                 </div>
@@ -365,9 +332,44 @@ export default function AcademiasPage() {
             );
           })}
         </div>
+      ) : academies.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-10 text-center space-y-3.5 shadow-sm">
+          <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center mx-auto">
+            <GraduationCap className="w-6 h-6 text-[#005DA4]" strokeWidth={1.75} />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">
+              No hay academias aliadas publicadas en este momento
+            </h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+              Estamos actualizando el directorio de escuelas avaladas por la SuperVigilancia en convenio. Si necesitas orientación para renovar tu curso, escríbenos por nuestro canal oficial de atención.
+            </p>
+          </div>
+          {officialWhatsapp && (
+            <div className="pt-1">
+              <a
+                href={`https://wa.me/${formatColombiaPhone(
+                  officialWhatsapp
+                )}?text=${encodeURIComponent(
+                  `Hola equipo de FuerzaVerificada, soy ${
+                    candidateName || "Personal Operativo"
+                  } en ${
+                    candidateCity || "Colombia"
+                  } y deseo consultar por academias avaladas para renovar mi curso de vigilancia.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-5 h-10 font-semibold inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>Consultar por WhatsApp Oficial</span>
+              </a>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
-          <Building className="w-10 h-10 text-slate-300 mx-auto" />
+          <Building className="w-10 h-10 text-slate-300 mx-auto" strokeWidth={1.75} />
           <h3 className="text-sm font-bold text-slate-900">
             No se encontraron academias para &ldquo;{searchTerm || selectedCity}&rdquo;
           </h3>

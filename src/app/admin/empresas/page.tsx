@@ -85,6 +85,9 @@ export default function AdminEmpresasPage() {
     useState<Company | null>(null);
   const [isAddCompanyOpen, setIsAddCompanyOpen] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [createCompanyError, setCreateCompanyError] = useState<string | null>(null);
+  const [isCreatingCompany, setIsCreatingCompany] = useState(false);
 
   // Recharge Modal State
   const [selectedPlanId, setSelectedPlanId] = useState<string>(CUSTOM_RECHARGE_VALUE);
@@ -133,6 +136,15 @@ export default function AdminEmpresasPage() {
           setPlans(loadedPlans);
         }
 
+        if (companiesRes.error) {
+          console.error("Error loading companies:", companiesRes.error);
+          setPageError(
+            `No se pudo cargar el listado de empresas: ${companiesRes.error.message}`
+          );
+          setCompanies([]);
+          return;
+        }
+
         const data = companiesRes.data;
         const companyProfiles = profilesRes.data;
         const currentCompanies: Company[] = Array.isArray(data)
@@ -145,7 +157,7 @@ export default function AdminEmpresasPage() {
               (c) => c.owner_id === prof.id
             );
             if (!alreadyInCompanies) {
-              const { data: insertedComp } = await supabase
+              const { data: insertedComp, error: autoInsertErr } = await supabase
                 .from("companies")
                 .insert({
                   owner_id: prof.id,
@@ -161,32 +173,24 @@ export default function AdminEmpresasPage() {
                 .select("*")
                 .maybeSingle();
 
-              if (insertedComp) {
+              if (autoInsertErr) {
+                console.error(
+                  "Error sincronizando registro inicial de empresa:",
+                  autoInsertErr
+                );
+              } else if (insertedComp) {
                 currentCompanies.unshift(insertedComp as Company);
-              } else {
-                currentCompanies.unshift({
-                  id: prof.id,
-                  owner_id: prof.id,
-                  company_name: prof.full_name || "Empresa Registrada",
-                  nit: `NIT-${prof.id.slice(0, 8)}`,
-                  supervigilancia_license: null,
-                  city: "Bogotá D.C.",
-                  address: null,
-                  contact_person: prof.full_name || "Contacto Principal",
-                  contact_phone: prof.phone_whatsapp || "",
-                  logo_url: null,
-                  is_verified_company: false,
-                  plan_name: "basico",
-                  credits_security_studies: 0,
-                  created_at: prof.created_at || new Date().toISOString(),
-                });
               }
             }
           }
         }
 
         setCompanies(currentCompanies);
-      } catch {
+      } catch (err: any) {
+        console.error("Error inesperado cargando empresas:", err);
+        setPageError(
+          `Error al cargar las empresas registradas: ${err?.message || "Intenta recargar la página."}`
+        );
         setCompanies([]);
       }
     }
@@ -328,33 +332,48 @@ export default function AdminEmpresasPage() {
     return Math.max(0, parsed);
   };
 
-  // Toggle Verification Switch
+  // Toggle Verification Switch (validación real en BD sin falsos éxitos)
   const handleToggleVerification = async (companyId: string) => {
-    let nextStatusForDb = false;
-    const updated = companies.map((c) => {
-      if (c.id === companyId) {
-        const nextStatus = !c.is_verified_company;
-        nextStatusForDb = nextStatus;
-        setNotification(
-          nextStatus
-            ? `Empresa "${c.company_name}" verificada ante SuperVigilancia (Sello Dorado Activo).`
-            : `Sello de verificación removido para "${c.company_name}".`
-        );
-        return { ...c, is_verified_company: nextStatus };
-      }
-      return c;
-    });
-    syncCompanies(updated);
+    const target = companies.find((c) => c.id === companyId);
+    if (!target) return;
+
+    const nextStatusForDb = !target.is_verified_company;
+    setPageError(null);
 
     try {
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from("companies")
         .update({ is_verified_company: nextStatusForDb })
         .eq("id", companyId);
-    } catch {}
 
-    setTimeout(() => setNotification(null), 3500);
+      if (error) {
+        console.error("Error updating company verification:", error);
+        setPageError(
+          `No se pudo actualizar la verificación de "${target.company_name}": ${error.message}`
+        );
+        return;
+      }
+
+      const updated = companies.map((c) =>
+        c.id === companyId ? { ...c, is_verified_company: nextStatusForDb } : c
+      );
+      syncCompanies(updated);
+
+      setNotification(
+        nextStatusForDb
+          ? `Empresa "${target.company_name}" verificada ante SuperVigilancia (Sello Verificado Activo).`
+          : `Sello de verificación removido para "${target.company_name}".`
+      );
+      setTimeout(() => setNotification(null), 3500);
+    } catch (err: any) {
+      console.error("Exception updating company verification:", err);
+      setPageError(
+        `Error de conexión al actualizar la verificación de "${target.company_name}": ${
+          err?.message || "Intenta nuevamente."
+        }`
+      );
+    }
   };
 
   // Handle Atomic RPC Recharge Confirmation
@@ -461,67 +480,157 @@ export default function AdminEmpresasPage() {
     }
   };
 
-  // Handle Create Company
+  // Handle Create Company (inserta siempre con 0 créditos y acredita inicial vía RPC del ledger)
   const handleCreateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCompanyName || !newCompanyNit) return;
+    const cleanName = newCompanyName.trim();
+    const cleanNit = newCompanyNit.trim();
+    if (!cleanName || !cleanNit || isCreatingCompany) return;
 
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    const newComp: Company = {
-      id: `comp-${Date.now()}`,
-      owner_id: user?.id || `usr-comp-${Date.now()}`,
-      company_name: newCompanyName,
-      nit: newCompanyNit,
-      supervigilancia_license: newCompanyLicense || "En proceso de validación",
-      city: newCompanyCity,
-      address: null,
-      contact_person: newCompanyContact || "Gerencia de Selección",
-      contact_phone: newCompanyPhone || "3000000000",
-      logo_url: null,
-      is_verified_company: true,
-      plan_name: "pack_operativo",
-      credits_security_studies: newCompanyInitialCredits,
-      created_at: new Date().toISOString(),
-    };
+    setCreateCompanyError(null);
+    setPageError(null);
+    setIsCreatingCompany(true);
 
     try {
-      if (user?.id) {
-        const { data: inserted } = await supabase
-          .from("companies")
-          .insert({
-            owner_id: user.id,
-            company_name: newComp.company_name,
-            nit: newComp.nit,
-            supervigilancia_license: newComp.supervigilancia_license,
-            city: newComp.city,
-            contact_person: newComp.contact_person,
-            contact_phone: newComp.contact_phone,
-            is_verified_company: true,
-            plan_name: "pack_operativo",
-            credits_security_studies: newCompanyInitialCredits,
-          })
-          .select("*")
-          .maybeSingle();
+      const supabase = createClient();
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser();
 
-        if (inserted) {
-          newComp.id = inserted.id;
+      if (userError || !user?.id) {
+        setCreateCompanyError(
+          "No se pudo validar tu sesión de administrador. Recarga la página e intenta nuevamente."
+        );
+        return;
+      }
+
+      const { data: inserted, error: insertError } = await supabase
+        .from("companies")
+        .insert({
+          owner_id: user.id,
+          company_name: cleanName,
+          nit: cleanNit,
+          supervigilancia_license:
+            newCompanyLicense.trim() || "En proceso de validación",
+          city: newCompanyCity,
+          contact_person: newCompanyContact.trim() || "Gerencia de Selección",
+          contact_phone: newCompanyPhone.trim() || "3000000000",
+          is_verified_company: true,
+          plan_name: "basico",
+          credits_security_studies: 0,
+        })
+        .select("*")
+        .single();
+
+      if (insertError || !inserted) {
+        console.error("Error creating company in Supabase:", insertError);
+        setCreateCompanyError(
+          `No se pudo registrar la empresa en Supabase: ${
+            insertError?.message || "Verifica los campos e intenta nuevamente."
+          }`
+        );
+        return;
+      }
+
+      let finalCompany: Company = inserted as Company;
+      const requestedInitialCredits = Math.max(
+        0,
+        Math.floor(Number(newCompanyInitialCredits) || 0)
+      );
+      let rechargeWarning: string | null = null;
+
+      if (requestedInitialCredits > 0) {
+        const { data: rpcData, error: rpcError } = await supabase.rpc(
+          "admin_recharge_company_credits",
+          {
+            p_company_id: inserted.id,
+            p_plan_id: null,
+            p_plan_name: null,
+            p_delta_security_studies: requestedInitialCredits,
+            p_delta_job_posts: 0,
+            p_delta_featured: 0,
+            p_delta_urgent: 0,
+            p_delta_flash: 0,
+            p_delta_confidential: 0,
+            p_duration_days: null,
+            p_notes:
+              "Acreditación inicial trazada al crear empresa desde el panel administrativo.",
+          }
+        );
+
+        const rpcResult = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+        if (rpcError || !rpcResult?.ok) {
+          console.error(
+            "Error crediting initial security studies via RPC:",
+            rpcError || rpcResult
+          );
+          rechargeWarning = `La empresa "${finalCompany.company_name}" fue creada con 0 créditos porque la recarga inicial no pudo aplicarse (${
+            rpcError?.message || rpcResult?.error || "error en ledger"
+          }). Recarga los créditos manualmente desde la tabla.`;
+        } else if (rpcResult?.company) {
+          finalCompany = {
+            ...finalCompany,
+            plan_name: rpcResult.company.plan_name ?? finalCompany.plan_name,
+            credits_security_studies:
+              rpcResult.company.credits_security_studies ??
+              requestedInitialCredits,
+            credits_job_posts:
+              rpcResult.company.credits_job_posts ??
+              finalCompany.credits_job_posts,
+            credits_featured:
+              rpcResult.company.credits_featured ??
+              finalCompany.credits_featured,
+            credits_urgent:
+              rpcResult.company.credits_urgent ?? finalCompany.credits_urgent,
+            credits_flash:
+              rpcResult.company.credits_flash ?? finalCompany.credits_flash,
+            credits_confidential:
+              rpcResult.company.credits_confidential ??
+              finalCompany.credits_confidential,
+            plan_expires_at:
+              rpcResult.company.plan_expires_at !== undefined
+                ? rpcResult.company.plan_expires_at
+                : finalCompany.plan_expires_at,
+          };
+        } else {
+          finalCompany = {
+            ...finalCompany,
+            credits_security_studies: requestedInitialCredits,
+          };
         }
       }
-    } catch {}
 
-    const updated = [newComp, ...companies];
-    syncCompanies(updated);
+      syncCompanies([finalCompany, ...companies]);
 
-    setIsAddCompanyOpen(false);
-    setNewCompanyName("");
-    setNewCompanyNit("");
-    setNewCompanyLicense("");
-    setNotification(`Empresa "${newComp.company_name}" registrada con éxito.`);
-    setTimeout(() => setNotification(null), 3500);
+      setIsAddCompanyOpen(false);
+      setNewCompanyName("");
+      setNewCompanyNit("");
+      setNewCompanyLicense("");
+      setNewCompanyContact("");
+      setNewCompanyPhone("");
+      setNewCompanyInitialCredits(5);
+
+      if (rechargeWarning) {
+        setPageError(rechargeWarning);
+      } else {
+        setNotification(
+          requestedInitialCredits > 0
+            ? `Empresa "${finalCompany.company_name}" registrada con éxito y ${requestedInitialCredits} créditos trazados en el historial.`
+            : `Empresa "${finalCompany.company_name}" registrada con éxito.`
+        );
+        setTimeout(() => setNotification(null), 4000);
+      }
+    } catch (err: any) {
+      console.error("Exception creating company:", err);
+      setCreateCompanyError(
+        `Error de conexión al registrar la empresa: ${
+          err?.message || "Intenta nuevamente."
+        }`
+      );
+    } finally {
+      setIsCreatingCompany(false);
+    }
   };
 
   const filteredCompanies = companies.filter(
@@ -550,6 +659,23 @@ export default function AdminEmpresasPage() {
         </div>
       )}
 
+      {/* Error Banner */}
+      {pageError && (
+        <div className="p-3.5 rounded-lg bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between border border-rose-200 shadow-sm">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+            <span>{pageError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPageError(null)}
+            className="text-rose-600 hover:text-rose-800 text-xs ml-4 shrink-0"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
@@ -563,7 +689,10 @@ export default function AdminEmpresasPage() {
 
         <button
           type="button"
-          onClick={() => setIsAddCompanyOpen(true)}
+          onClick={() => {
+            setCreateCompanyError(null);
+            setIsAddCompanyOpen(true);
+          }}
           className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-[0.99]"
         >
           <Plus className="w-4 h-4" strokeWidth={1.75} />
@@ -1167,6 +1296,7 @@ export default function AdminEmpresasPage() {
               </div>
               <button
                 type="button"
+                disabled={isCreatingCompany}
                 onClick={() => setIsAddCompanyOpen(false)}
                 aria-label="Cerrar modal de registro de empresa"
                 className="text-slate-400 hover:text-slate-600 p-1"
@@ -1174,6 +1304,13 @@ export default function AdminEmpresasPage() {
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
+
+            {createCompanyError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>{createCompanyError}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="sm:col-span-2">
@@ -1277,16 +1414,18 @@ export default function AdminEmpresasPage() {
             <div className="flex gap-2.5 pt-3">
               <button
                 type="button"
+                disabled={isCreatingCompany}
                 onClick={() => setIsAddCompanyOpen(false)}
-                className="btn-secondary w-1/3 h-10 text-xs"
+                className="btn-secondary w-1/3 h-10 text-xs disabled:opacity-60"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="btn-primary w-2/3 h-10 text-xs font-medium"
+                disabled={isCreatingCompany}
+                className="btn-primary w-2/3 h-10 text-xs font-medium disabled:opacity-60"
               >
-                Crear y Activar Empresa
+                {isCreatingCompany ? "Registrando empresa..." : "Crear y Activar Empresa"}
               </button>
             </div>
           </form>

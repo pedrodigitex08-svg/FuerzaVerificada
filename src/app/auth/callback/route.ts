@@ -3,6 +3,54 @@ import { createClient } from "@/lib/supabase/server";
 import { EmailOtpType } from "@supabase/supabase-js";
 import { normalizeSecurityRole } from "@/lib/utils/roleNormalizer";
 
+function sanitizeRelativeRedirect(rawPath: string | null): string | null {
+  if (!rawPath) return null;
+  const trimmed = rawPath.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    trimmed.includes("\\") ||
+    trimmed.includes("://") ||
+    /[\r\n]/.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+function resolveSafePostCallbackRedirect(
+  rawRedirect: string | null,
+  role: string,
+  defaultPath: string
+): string {
+  const safePath = sanitizeRelativeRedirect(rawRedirect);
+  if (!safePath) return defaultPath;
+
+  const pathname = safePath.split("?")[0].split("#")[0];
+  if (pathname === "/login" || pathname.startsWith("/auth")) {
+    return defaultPath;
+  }
+
+  if (pathname.startsWith("/admin")) {
+    return role === "admin" ? safePath : defaultPath;
+  }
+  if (pathname.startsWith("/empresa")) {
+    return role === "company" || role === "admin" ? safePath : defaultPath;
+  }
+  if (pathname.startsWith("/guarda")) {
+    if (
+      pathname === "/guarda/vacantes" ||
+      pathname.startsWith("/guarda/vacantes/")
+    ) {
+      return safePath;
+    }
+    return role === "candidate" || role === "admin" ? safePath : defaultPath;
+  }
+
+  return safePath;
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
@@ -10,7 +58,10 @@ export async function GET(request: Request) {
   const type = requestUrl.searchParams.get("type") as EmailOtpType | null;
   const intent = requestUrl.searchParams.get("intent");
   const roleParam = requestUrl.searchParams.get("role");
-  const next = requestUrl.searchParams.get("next");
+  const safeNext = sanitizeRelativeRedirect(requestUrl.searchParams.get("next"));
+  const safeRedirect = sanitizeRelativeRedirect(
+    requestUrl.searchParams.get("redirect")
+  );
   const origin = requestUrl.origin;
 
   if (code || (token_hash && type)) {
@@ -37,9 +88,9 @@ export async function GET(request: Request) {
       const user = sessionUser;
       const meta = user.user_metadata || {};
 
-      // Si se especificó una ruta de destino directa (ej: /actualizar-password), redirigir de inmediato
-      if (next && next.startsWith("/")) {
-        return NextResponse.redirect(`${origin}${next}`);
+      // Si se especificó una ruta relativa segura en `next` (ej: /actualizar-password), redirigir de inmediato
+      if (safeNext) {
+        return NextResponse.redirect(`${origin}${safeNext}`);
       }
 
       // 1. Verify canonical profile in public.profiles
@@ -52,7 +103,12 @@ export async function GET(request: Request) {
       // Si intent es 'login' por Google OAuth y el usuario no tiene perfil ni metadatos de registro por correo, bloquear ingreso
       if (intent === "login" && !profile && !meta.role) {
         await supabase.auth.signOut();
-        return NextResponse.redirect(`${origin}/login?error=not_registered`);
+        const redirectSuffix = safeRedirect
+          ? `&redirect=${encodeURIComponent(safeRedirect)}`
+          : "";
+        return NextResponse.redirect(
+          `${origin}/login?error=not_registered${redirectSuffix}`
+        );
       }
 
       const targetRole = (profile?.role || roleParam || meta.role || "candidate") as
@@ -78,6 +134,9 @@ export async function GET(request: Request) {
               full_name: resolvedFullName,
               email: user.email ?? "",
               phone_whatsapp: meta.phone_whatsapp || user.phone || "",
+              ...(meta.habeas_data_accepted_at
+                ? { habeas_data_accepted_at: meta.habeas_data_accepted_at }
+                : {}),
               updated_at: new Date().toISOString(),
             },
             { onConflict: "id", ignoreDuplicates: true }
@@ -141,11 +200,21 @@ export async function GET(request: Request) {
         }
       }
 
-      // Role-based destination
+      // Role-based destination respecting safe ?redirect= param
       if (activeRole === "admin") {
-        return NextResponse.redirect(`${origin}/admin/estudios`);
+        const dest = resolveSafePostCallbackRedirect(
+          safeRedirect,
+          "admin",
+          "/admin/estudios"
+        );
+        return NextResponse.redirect(`${origin}${dest}`);
       } else if (activeRole === "company") {
-        return NextResponse.redirect(`${origin}/empresa/dashboard`);
+        const dest = resolveSafePostCallbackRedirect(
+          safeRedirect,
+          "company",
+          "/empresa/dashboard"
+        );
+        return NextResponse.redirect(`${origin}${dest}`);
       }
 
       // Candidate: Check if structured profile exists in candidate_profiles
@@ -164,6 +233,11 @@ export async function GET(request: Request) {
       ) {
         if (!candidateProfile) {
           const validRole = normalizeSecurityRole(meta.primary_role);
+          const resolvedProfileSegment =
+            meta.profile_segment === "administrativo" ||
+            meta.profile_segment === "operativo"
+              ? meta.profile_segment
+              : "operativo";
 
           await supabase.from("candidate_profiles").upsert(
             {
@@ -171,6 +245,7 @@ export async function GET(request: Request) {
               national_id: `CC-${user.id.slice(0, 8)}`,
               city: meta.city || "Bogotá D.C.",
               primary_role: validRole,
+              profile_segment: resolvedProfileSegment,
               years_experience: 0,
               available_immediately: true,
               updated_at: new Date().toISOString(),
@@ -178,14 +253,29 @@ export async function GET(request: Request) {
             { onConflict: "user_id" }
           );
         }
-        return NextResponse.redirect(`${origin}/guarda/onboarding`);
+        const onboardingSuffix = safeRedirect
+          ? `?redirect=${encodeURIComponent(safeRedirect)}`
+          : "";
+        return NextResponse.redirect(
+          `${origin}/guarda/onboarding${onboardingSuffix}`
+        );
       }
 
-      // If profile is already structured and completed, redirect to jobs feed
-      return NextResponse.redirect(`${origin}/guarda/vacantes`);
+      // If profile is already structured and completed, redirect to safe target or jobs feed
+      const candidateDest = resolveSafePostCallbackRedirect(
+        safeRedirect,
+        "candidate",
+        "/guarda/vacantes"
+      );
+      return NextResponse.redirect(`${origin}${candidateDest}`);
     }
   }
 
-  // Fallback if exchange failed
-  return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
+  // Fallback if exchange failed (preserving safe ?redirect=)
+  const fallbackRedirectSuffix = safeRedirect
+    ? `&redirect=${encodeURIComponent(safeRedirect)}`
+    : "";
+  return NextResponse.redirect(
+    `${origin}/login?error=auth_callback_failed${fallbackRedirectSuffix}`
+  );
 }

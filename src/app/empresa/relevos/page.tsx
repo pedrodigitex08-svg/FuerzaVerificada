@@ -32,6 +32,7 @@ import {
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
 import {
+  ProfileSegment,
   SecurityRoleType,
   SecurityStudyOrderSelection,
   SecurityStudyType,
@@ -45,6 +46,7 @@ import {
 import {
   DEFAULT_WHATSAPP_SALES_NUMBER,
   fetchOfficialWhatsAppSalesNumber,
+  formatColombiaPhone,
   generatePackageRechargeLink,
 } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
@@ -52,25 +54,29 @@ import { createClient } from "@/lib/supabase/client";
 export interface AvailableGuard {
   id: string;
   full_name: string;
-  national_id: string;
-  phone_whatsapp: string;
+  national_id: string | null;
+  phone_whatsapp: string | null;
   city: string;
   locality: string;
   primary_role: SecurityRoleType;
+  profile_segment?: ProfileSegment | null;
+  education_level?: string | null;
   years_experience: number;
   has_military_booklet: boolean;
   has_own_motorcycle: boolean;
+  has_vehicle?: boolean;
   motorcycle_cc?: number | null;
   days_remaining: number;
   course_name?: string | null;
   avatar_url?: string | null;
-  resume_pdf_url: string;
+  resume_pdf_url: string | null;
   cedula_pdf_url?: string | null;
   diploma_pdf_url?: string | null;
   has_resume_pdf: boolean;
   has_cedula_pdf: boolean;
   has_diploma_pdf: boolean;
   available_immediately: boolean;
+  documents?: unknown[];
 }
 
 interface CompanyB2BInfo {
@@ -78,7 +84,28 @@ interface CompanyB2BInfo {
   company_name: string;
   credits_security_studies: number;
   plan_name: string;
+  plan_expires_at?: string | null;
   is_verified_company: boolean;
+}
+
+function evaluateCompanyB2BAccess(
+  comp: {
+    credits_security_studies?: number | null;
+    plan_name?: string | null;
+    plan_expires_at?: string | null;
+  } | null
+): boolean {
+  if (!comp) return false;
+  if ((comp.credits_security_studies ?? 0) > 0) return true;
+  const normalizedPlan = (comp.plan_name || "").toLowerCase().trim();
+  if (!normalizedPlan || normalizedPlan === "basico") return false;
+  if (comp.plan_expires_at) {
+    const expiresAtMs = new Date(comp.plan_expires_at).getTime();
+    if (!Number.isNaN(expiresAtMs) && expiresAtMs < Date.now()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const CITY_FILTER_OPTIONS = [
@@ -163,17 +190,33 @@ export default function RadarRelevosPage() {
         .catch(() => {});
 
       try {
-        // 0. Consultar la fila de la empresa autenticada en public.companies
+        // 0. Consultar la fila de la empresa autenticada en public.companies y evaluar acceso B2B ANTES de consultar candidatos
+        let resolvedCompany: CompanyB2BInfo | null = null;
         const {
           data: { user },
         } = await supabase.auth.getUser();
 
         if (user) {
-          let { data: comp } = await supabase
+          let { data: comp, error: compErr } = await supabase
             .from("companies")
-            .select("id, company_name, credits_security_studies, plan_name, is_verified_company")
+            .select(
+              "id, company_name, credits_security_studies, plan_name, plan_expires_at, is_verified_company"
+            )
             .eq("owner_id", user.id)
             .maybeSingle();
+
+          if (compErr) {
+            const fallbackCompRes = await supabase
+              .from("companies")
+              .select(
+                "id, company_name, credits_security_studies, plan_name, is_verified_company"
+              )
+              .eq("owner_id", user.id)
+              .maybeSingle();
+            if (!fallbackCompRes.error && fallbackCompRes.data) {
+              comp = { ...fallbackCompRes.data, plan_expires_at: null };
+            }
+          }
 
           if (!comp) {
             const { data: prof } = await supabase
@@ -194,30 +237,174 @@ export default function RadarRelevosPage() {
                 owner_id: user.id,
                 company_name: compName,
                 nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person: prof?.full_name || user.user_metadata?.full_name || "Contacto Principal",
-                contact_phone: prof?.phone_whatsapp || user.user_metadata?.phone || "3000000000",
+                contact_person:
+                  prof?.full_name ||
+                  user.user_metadata?.full_name ||
+                  "Contacto Principal",
+                contact_phone:
+                  prof?.phone_whatsapp ||
+                  user.user_metadata?.phone ||
+                  "3000000000",
                 city: "Bogotá D.C.",
                 is_verified_company: false,
                 plan_name: "basico",
                 credits_security_studies: 0,
               })
-              .select("id, company_name, credits_security_studies, plan_name, is_verified_company")
+              .select(
+                "id, company_name, credits_security_studies, plan_name, plan_expires_at, is_verified_company"
+              )
               .maybeSingle();
 
             if (createdComp) comp = createdComp;
           }
 
           if (comp) {
-            setCompany({
+            resolvedCompany = {
               id: comp.id,
               company_name: comp.company_name || "Empresa de Seguridad",
-              credits_security_studies: Number(comp.credits_security_studies ?? 0),
+              credits_security_studies: Number(
+                comp.credits_security_studies ?? 0
+              ),
               plan_name: comp.plan_name || "basico",
+              plan_expires_at: (comp as any).plan_expires_at ?? null,
               is_verified_company: Boolean(comp.is_verified_company),
-            });
+            };
+            setCompany(resolvedCompany);
           }
         }
 
+        const resolvedHasB2BAccess = evaluateCompanyB2BAccess(resolvedCompany);
+
+        // =========================================================================
+        // RAMA 1 — SIN ACCESO B2B (PAYWALL ACTIVO):
+        // CERO PII en red ni en DOM: no consultar profiles ni candidate_documents.
+        // =========================================================================
+        if (!resolvedHasB2BAccess) {
+          let previewCandidates: any[] = [];
+          const { data: previewData, error: previewErr } = await supabase
+            .from("candidate_profiles")
+            .select(
+              "user_id, city, locality_neighborhood, primary_role, profile_segment, years_experience, is_verified, verification_status, available_immediately, has_own_motorcycle, has_own_vehicle, motorcycle_cc, has_military_booklet, education_level"
+            )
+            .eq("is_verified", true)
+            .eq("verification_status", "aprobado")
+            .order("updated_at", { ascending: false });
+
+          if (!previewErr && Array.isArray(previewData)) {
+            previewCandidates = previewData;
+          } else {
+            const { data: safeFallbackData } = await supabase
+              .from("candidate_profiles")
+              .select(
+                "user_id, city, locality_neighborhood, primary_role, profile_segment, years_experience, is_verified, verification_status, available_immediately, has_own_motorcycle, motorcycle_cc, has_military_booklet"
+              )
+              .eq("is_verified", true)
+              .eq("verification_status", "aprobado")
+              .order("updated_at", { ascending: false });
+            if (Array.isArray(safeFallbackData)) {
+              previewCandidates = safeFallbackData;
+            }
+          }
+
+          previewCandidates = previewCandidates.filter(
+            (c: any) =>
+              c?.is_verified === true && c?.verification_status === "aprobado"
+          );
+
+          if (previewCandidates.length > 0) {
+            const userIds = previewCandidates
+              .map((c: any) => c.user_id)
+              .filter(Boolean);
+
+            // Solo vigencia no sensible de cursos (sin URLs de certificados/documentos)
+            const { data: coursesPreviewData } =
+              userIds.length > 0
+                ? await supabase
+                    .from("candidate_courses")
+                    .select("candidate_id, expiration_date, course_name")
+                    .in("candidate_id", userIds)
+                : { data: [] as any[] };
+
+            const previewCourseMap = new Map<
+              string,
+              { daysRemaining: number; courseName: string | null }
+            >();
+            (coursesPreviewData || []).forEach((cs: any) => {
+              let diffDays = 0;
+              if (cs.expiration_date) {
+                const diffMs =
+                  new Date(cs.expiration_date).getTime() - Date.now();
+                diffDays = Math.max(
+                  0,
+                  Math.ceil(diffMs / (1000 * 60 * 60 * 24))
+                );
+              }
+              const existing = previewCourseMap.get(cs.candidate_id);
+              if (!existing || diffDays > existing.daysRemaining) {
+                previewCourseMap.set(cs.candidate_id, {
+                  daysRemaining: diffDays,
+                  courseName: cs.course_name || null,
+                });
+              }
+            });
+
+            const anonymizedGuards: AvailableGuard[] = previewCandidates.map(
+              (c: any) => {
+                const uid = c.user_id;
+                const courseInfo = previewCourseMap.get(uid);
+                const resolvedCity = c.city || "Bogotá D.C.";
+                const resolvedLocality =
+                  c.locality_neighborhood || resolvedCity;
+
+                return {
+                  id: uid,
+                  full_name: "Candidato Verificado",
+                  national_id: null,
+                  phone_whatsapp: null,
+                  city: resolvedCity,
+                  locality: resolvedLocality,
+                  primary_role: c.primary_role || "vigilante_fijo",
+                  profile_segment:
+                    c.profile_segment === "operativo" ||
+                    c.profile_segment === "administrativo"
+                      ? c.profile_segment
+                      : null,
+                  education_level: c.education_level || null,
+                  years_experience: Number(c.years_experience ?? 0),
+                  has_military_booklet: Boolean(c.has_military_booklet),
+                  has_own_motorcycle: Boolean(c.has_own_motorcycle),
+                  has_vehicle: Boolean(
+                    c.has_own_vehicle || c.has_own_motorcycle
+                  ),
+                  motorcycle_cc: c.motorcycle_cc || null,
+                  days_remaining: courseInfo?.daysRemaining ?? 0,
+                  course_name: courseInfo?.courseName || null,
+                  avatar_url: null,
+                  resume_pdf_url: null,
+                  cedula_pdf_url: null,
+                  diploma_pdf_url: null,
+                  has_resume_pdf: false,
+                  has_cedula_pdf: false,
+                  has_diploma_pdf: false,
+                  available_immediately:
+                    c.available_immediately !== undefined
+                      ? Boolean(c.available_immediately)
+                      : true,
+                  documents: [],
+                };
+              }
+            );
+
+            setGuards(anonymizedGuards);
+          } else {
+            setGuards([]);
+          }
+          return;
+        }
+
+        // =========================================================================
+        // RAMA 2 — CON ACCESO B2B VIGENTE: comportamiento completo habitual
+        // =========================================================================
         // 1. Consulta resiliente sobre public.candidate_profiles filtrando estrictamente personal verificado y aprobado (Fase B)
         let rawCandidates: any[] = [];
         const { data, error } = await supabase
@@ -291,7 +478,7 @@ export default function RadarRelevosPage() {
             }
           });
 
-          // 4. NUEVO: Consulta resiliente sobre public.candidate_documents
+          // 4. Consulta resiliente sobre public.candidate_documents
           const { data: docsData } =
             userIds.length > 0
               ? await supabase
@@ -383,9 +570,16 @@ export default function RadarRelevosPage() {
                 city: resolvedCity,
                 locality: resolvedLocality,
                 primary_role: c.primary_role || "vigilante_fijo",
+                profile_segment:
+                  c.profile_segment === "operativo" ||
+                  c.profile_segment === "administrativo"
+                    ? c.profile_segment
+                    : null,
+                education_level: c.education_level || null,
                 years_experience: Number(c.years_experience ?? 0),
                 has_military_booklet: hasBooklet,
                 has_own_motorcycle: Boolean(c.has_own_motorcycle),
+                has_vehicle: Boolean(c.has_own_vehicle || c.has_own_motorcycle),
                 motorcycle_cc: c.motorcycle_cc || null,
                 days_remaining: courseInfo?.daysRemaining ?? 0,
                 course_name: courseInfo?.courseName || null,
@@ -416,10 +610,8 @@ export default function RadarRelevosPage() {
     loadCompanyAndGuards();
   }, []);
 
-  // Candado Comercial B2B Modo Computrabajo
-  const hasB2BAccess =
-    (company?.credits_security_studies ?? 0) > 0 ||
-    Boolean(company?.plan_name && company.plan_name.toLowerCase() !== "basico");
+  // Candado Comercial B2B Modo Computrabajo (verifica créditos o plan activo no vencido)
+  const hasB2BAccess = evaluateCompanyB2BAccess(company);
 
   // Filtros Operativos en Vivo al 100%
   const filtered = guards.filter((g) => {
@@ -950,19 +1142,19 @@ export default function RadarRelevosPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((guard) => {
-            const cleanPhone = (guard.phone_whatsapp || "").replace(/\D/g, "");
-            const formattedPhone = cleanPhone.startsWith("57")
-              ? cleanPhone
-              : cleanPhone
-              ? `57${cleanPhone}`
-              : "573000000000";
+            const formattedPhone = hasB2BAccess
+              ? formatColombiaPhone(guard.phone_whatsapp || "")
+              : "";
 
             const roleLabel = formatSecurityRoleLabel(guard.primary_role);
-            const directWhatsappLink = `https://wa.me/${formattedPhone}?text=Hola%20${encodeURIComponent(
-              guard.full_name
-            )},%20te%20escribimos%20a%20través%20de%20FuerzaVerificada.%20Vimos%20tu%20perfil%20operativo%20de%20${encodeURIComponent(
-              roleLabel
-            )}%20y%20nos%20gustaría%20validar%20tu%20disponibilidad%20para%20un%20puesto.`;
+            const directWhatsappLink =
+              hasB2BAccess && formattedPhone
+                ? `https://wa.me/${formattedPhone}?text=Hola%20${encodeURIComponent(
+                    guard.full_name
+                  )},%20te%20escribimos%20a%20través%20de%20FuerzaVerificada.%20Vimos%20tu%20perfil%20operativo%20de%20${encodeURIComponent(
+                    roleLabel
+                  )}%20y%20nos%20gustaría%20validar%20tu%20disponibilidad%20para%20un%20puesto.`
+                : "";
 
             // Badge 1: Estado de verificación / vigencia curso SuperVigilancia
             let courseBadgeClass =
@@ -1006,9 +1198,9 @@ export default function RadarRelevosPage() {
                 className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-sm hover:border-[#005DA4] transition-all flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3.5">
-                  {/* Cabecera: Foto Real o Iniciales + Nombre + Cargo */}
+                  {/* Cabecera: Foto Real o Iniciales + Nombre (anonimizado si paywall activo) + Cargo */}
                   <div className="flex items-start gap-3.5 min-w-0">
-                    {guard.avatar_url ? (
+                    {hasB2BAccess && guard.avatar_url ? (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
                         src={guard.avatar_url}
@@ -1017,13 +1209,15 @@ export default function RadarRelevosPage() {
                       />
                     ) : (
                       <div className="w-12 h-12 rounded-full bg-[#0B3B70] text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm">
-                        {getInitials(guard.full_name)}
+                        {hasB2BAccess ? getInitials(guard.full_name) : "CV"}
                       </div>
                     )}
 
                     <div className="min-w-0 flex-1">
                       <h3 className="text-sm font-bold tracking-tight text-slate-900 leading-snug truncate">
-                        {guard.full_name}
+                        {hasB2BAccess
+                          ? guard.full_name
+                          : `Candidato Verificado · ${guard.city}`}
                       </h3>
                       <div className="text-xs font-semibold text-[#005DA4] mt-0.5 truncate">
                         {roleLabel}
@@ -1072,54 +1266,65 @@ export default function RadarRelevosPage() {
                   {/* Contacto y estado documental en texto plano limpio */}
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-slate-600 pt-2.5 border-t border-slate-100">
                     {hasB2BAccess ? (
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800 tabular-nums">
-                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
-                        +57 {guard.phone_whatsapp || "Registrado"}
-                      </span>
+                      <>
+                        <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-800 tabular-nums">
+                          <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                          +57 {guard.phone_whatsapp || "Registrado"}
+                        </span>
+
+                        <span className="text-slate-300">·</span>
+
+                        <span className="inline-flex items-center gap-1">
+                          {guard.has_resume_pdf ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                          )}
+                          <span>{guard.has_resume_pdf ? "HV PDF" : "HV pendiente"}</span>
+                        </span>
+
+                        <span className="text-slate-300">·</span>
+
+                        <span className="inline-flex items-center gap-1">
+                          {guard.has_cedula_pdf ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                          )}
+                          <span>Cédula</span>
+                        </span>
+
+                        <span className="text-slate-300">·</span>
+
+                        <span className="inline-flex items-center gap-1">
+                          {guard.has_diploma_pdf ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
+                          )}
+                          <span>Diploma</span>
+                        </span>
+                      </>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setIsPaywallModalOpen(true)}
-                        className="inline-flex items-center gap-1 font-mono font-semibold text-slate-600 hover:text-[#005DA4] tabular-nums transition-colors cursor-pointer"
-                        title="Desbloquear teléfono con Plan B2B o Créditos"
-                      >
-                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
-                        <span>+57 3•• ••• ••••</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsPaywallModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 font-semibold text-slate-600 hover:text-[#005DA4] transition-colors cursor-pointer"
+                          title="Desbloquear contacto y expediente con Plan B2B o Créditos"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                          <span>Datos de contacto y soportes protegidos</span>
+                        </button>
+
+                        <span className="text-slate-300">·</span>
+
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                          <span>Expediente auditado</span>
+                        </span>
+                      </>
                     )}
-
-                    <span className="text-slate-300">·</span>
-
-                    <span className="inline-flex items-center gap-1">
-                      {guard.has_resume_pdf ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
-                      )}
-                      <span>{guard.has_resume_pdf ? "HV PDF" : "HV pendiente"}</span>
-                    </span>
-
-                    <span className="text-slate-300">·</span>
-
-                    <span className="inline-flex items-center gap-1">
-                      {guard.has_cedula_pdf ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
-                      )}
-                      <span>Cédula</span>
-                    </span>
-
-                    <span className="text-slate-300">·</span>
-
-                    <span className="inline-flex items-center gap-1">
-                      {guard.has_diploma_pdf ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
-                      )}
-                      <span>Diploma</span>
-                    </span>
                   </div>
                 </div>
 
@@ -1175,9 +1380,17 @@ export default function RadarRelevosPage() {
 
       {/* DRAWER DE EXPEDIENTE Y HOJA DE VIDA PDF */}
       <ResumeDrawerModal
-        isOpen={!!selectedCandidate}
+        isOpen={Boolean(selectedCandidate && hasB2BAccess)}
         onClose={() => setSelectedCandidate(null)}
-        candidate={selectedCandidate}
+        candidate={
+          selectedCandidate && hasB2BAccess
+            ? {
+                ...selectedCandidate,
+                national_id: selectedCandidate.national_id || "En verificación",
+                phone_whatsapp: selectedCandidate.phone_whatsapp || "",
+              }
+            : null
+        }
         onOpenStudyModal={() => {
           if (selectedCandidate) {
             handleOpenStudyModal(selectedCandidate);
@@ -1187,7 +1400,7 @@ export default function RadarRelevosPage() {
 
       {/* MODAL DE ORDEN DE ESTUDIO DE SEGURIDAD & POLIGRAFÍA */}
       <OrderSecurityStudyModal
-        isOpen={!!candidateForStudy}
+        isOpen={Boolean(candidateForStudy && hasB2BAccess)}
         onClose={() => setCandidateForStudy(null)}
         candidateName={candidateForStudy?.full_name || ""}
         candidateNationalId={candidateForStudy?.national_id || ""}

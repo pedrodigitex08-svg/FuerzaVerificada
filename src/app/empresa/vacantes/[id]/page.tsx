@@ -38,6 +38,8 @@ import {
   Lock,
   Save,
   AlertCircle,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
@@ -55,7 +57,10 @@ import {
   SecurityStudyType,
   JobPost,
 } from "@/types/database";
-import { generateInterviewCitationLink } from "@/lib/utils/whatsappTemplates";
+import {
+  formatColombiaPhone,
+  generateInterviewCitationLink,
+} from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
 import {
   formatSecurityRoleLabel,
@@ -66,6 +71,8 @@ import {
   calculateCandidateMatchScore,
   MatchScoreBreakdown,
 } from "@/lib/utils/matchScore";
+import { openSecureDocument } from "@/lib/utils/storageSecurity";
+import { parseWorkExperienceJson } from "@/lib/utils/workExperienceJson";
 import {
   EDUCATION_LEVELS,
   findDepartmentByCity,
@@ -442,13 +449,18 @@ export default function ATSVacantePage() {
                 ? candProf.security_courses
                 : [];
 
+            const parsedWorkExperience = parseWorkExperienceJson(
+              candProf.work_experience_json
+            );
             const workExperiencesRaw: NonNullable<
               ATSCandidate["work_experiences_raw"]
-            > = Array.isArray(candProf.work_experiences)
-              ? candProf.work_experiences
-              : Array.isArray(candProf.work_experience_json)
-              ? candProf.work_experience_json
-              : [];
+            > =
+              Array.isArray(candProf.work_experiences) &&
+              candProf.work_experiences.length > 0
+                ? candProf.work_experiences
+                : (parsedWorkExperience.experiences as NonNullable<
+                    ATSCandidate["work_experiences_raw"]
+                  >);
 
             const hasSimetricCourse = Boolean(
               candProf.has_simetric_course === true ||
@@ -473,9 +485,15 @@ export default function ATSVacantePage() {
             );
 
             const educationLevel = candProf.education_level || "";
+            const resolvedProfileSegment: ProfileSegment =
+              candProf?.profile_segment === "administrativo" ||
+              candProf?.profile_segment === "operativo"
+                ? candProf.profile_segment
+                : inferProfileSegment(candProf?.primary_role);
 
             const matchResult = calculateCandidateMatchScore(loadedJob, {
               primary_role: candProf.primary_role,
+              profile_segment: resolvedProfileSegment,
               selected_roles: selectedRoles,
               city: candCity,
               department: candDepartment,
@@ -487,6 +505,7 @@ export default function ATSVacantePage() {
               education_level: educationLevel,
               has_own_vehicle: hasOwnVehicle,
               has_own_motorcycle: candProf.has_own_motorcycle,
+              motorcycle_cc: candProf.motorcycle_cc,
               vehicle_type: candProf.vehicle_type,
               driver_license_class: driverLicenseClass,
               has_driving_license: hasDrivingLicense,
@@ -523,11 +542,7 @@ export default function ATSVacantePage() {
                 candProf?.is_verified === true &&
                   candProf?.verification_status === "aprobado"
               ),
-              profile_segment:
-                candProf?.profile_segment === "administrativo" ||
-                candProf?.profile_segment === "operativo"
-                  ? candProf.profile_segment
-                  : inferProfileSegment(candProf?.primary_role),
+              profile_segment: resolvedProfileSegment,
               department: candDepartment,
               city: candCity,
               locality: candProf.locality_neighborhood || candProf.locality,
@@ -709,15 +724,28 @@ export default function ATSVacantePage() {
 
     const supabase = createClient();
     try {
+      const nowIso = new Date().toISOString();
       let { error } = await supabase
         .from("applications")
         .update({
           status: nextStatus,
-          updated_at: new Date().toISOString(),
-        })
+          is_read: true,
+          updated_at: nowIso,
+        } as any)
         .eq("id", appId);
 
-      // Respaldo por si la columna updated_at no existiera en algún entorno
+      // Respaldo limpio si alguna columna (is_read o updated_at) fallara en algún entorno
+      if (error) {
+        const retryWithoutRead = await supabase
+          .from("applications")
+          .update({
+            status: nextStatus,
+            updated_at: nowIso,
+          })
+          .eq("id", appId);
+        error = retryWithoutRead.error;
+      }
+
       if (error) {
         const fallbackUpdate = await supabase
           .from("applications")
@@ -886,13 +914,13 @@ export default function ATSVacantePage() {
     [candidates, cvModalCandidateId]
   );
 
-  // Abrir Hoja de Vida en PDF y marcar leído
+  // Abrir Hoja de Vida en PDF con URL firmada segura y marcar leído
   const handleOpenResumePdf = (candidate: ATSCandidate) => {
     if (!candidate.is_read) {
       void markCandidateAsReadSilently(candidate);
     }
     if (candidate.resume_pdf_url) {
-      window.open(candidate.resume_pdf_url, "_blank", "noopener,noreferrer");
+      void openSecureDocument(candidate.resume_pdf_url);
     } else {
       setSelectedCandidateForDrawer(candidate);
     }
@@ -1825,10 +1853,12 @@ export default function ATSVacantePage() {
                         {/* Fila 2: Especialidad + Ubicación */}
                         <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold mt-2">
                           <span className="truncate">{cand.primary_role}</span>
-                          <BadgeCheck
-                            className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
-                            strokeWidth={2.5}
-                          />
+                          {cand.is_verified === true && (
+                            <BadgeCheck
+                              className="w-3.5 h-3.5 text-[#005DA4] shrink-0"
+                              strokeWidth={1.75}
+                            />
+                          )}
                         </div>
 
                         <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
@@ -2161,6 +2191,50 @@ export default function ATSVacantePage() {
                         />
                         <span>WhatsApp</span>
                       </a>
+
+                      {(() => {
+                        const formattedPhone = formatColombiaPhone(
+                          selectedCandidate.phone_whatsapp || ""
+                        );
+                        const hasValidPhone =
+                          Boolean(selectedCandidate.phone_whatsapp) &&
+                          selectedCandidate.phone_whatsapp !== "3000000000" &&
+                          formattedPhone.length >= 10;
+                        const validEmail =
+                          selectedCandidate.email &&
+                          selectedCandidate.email.trim().includes("@")
+                            ? selectedCandidate.email.trim()
+                            : null;
+
+                        return (
+                          <>
+                            {hasValidPhone && (
+                              <a
+                                href={`tel:+${formattedPhone}`}
+                                className="rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                              >
+                                <Phone
+                                  className="w-4 h-4 text-[#005DA4]"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Llamar</span>
+                              </a>
+                            )}
+                            {validEmail && (
+                              <a
+                                href={`mailto:${validEmail}`}
+                                className="rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors"
+                              >
+                                <Mail
+                                  className="w-4 h-4 text-[#005DA4]"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Correo</span>
+                              </a>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       <button
                         type="button"
