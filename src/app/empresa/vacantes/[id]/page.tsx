@@ -47,7 +47,8 @@ import {
 import {
   ApplicationStatus,
   SecurityRoleType,
-  SecurityStudyStatus,
+  SecurityStudyOrderSelection,
+  SecurityStudyType,
   JobPost,
 } from "@/types/database";
 import { generateInterviewCitationLink } from "@/lib/utils/whatsappTemplates";
@@ -275,7 +276,7 @@ export default function ATSVacantePage() {
                 city: "Bogotá D.C.",
                 is_verified_company: false,
                 plan_name: "basico",
-                credits_security_studies: 10,
+                credits_security_studies: 0,
               })
               .select("id, company_name, credits_security_studies")
               .maybeSingle();
@@ -793,153 +794,190 @@ export default function ATSVacantePage() {
     }
   };
 
-  // Confirmar orden de estudio de confiabilidad / poligrafía
-  const handleConfirmStudyOrder = async (orderPayload?: any) => {
+  // Confirmar orden de estudio de confiabilidad / poligrafía (RPC atómica en Supabase)
+  const handleConfirmStudyOrder = async (
+    orderPayload: SecurityStudyOrderSelection
+  ) => {
     const supabase = createClient();
-    try {
-      if (credits <= 0) {
-        setNotificationToast(
-          "No tienes créditos disponibles. Debes recargar créditos para solicitar estudios de seguridad."
-        );
-        setTimeout(() => setNotificationToast(null), 4500);
-        return;
-      }
+    const targetCandidate = selectedCandidateForStudy || selectedCandidate;
 
-      let activeCompanyId = companyId;
+    if (!targetCandidate?.candidate_user_id) {
+      throw new Error(
+        "No se pudo identificar al candidato seleccionado para radicar el estudio."
+      );
+    }
 
-      if (!activeCompanyId) {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (user) {
-          let { data: comp } = await supabase
-            .from("companies")
-            .select("id, credits_security_studies")
-            .eq("owner_id", user.id)
-            .maybeSingle();
+    if (credits <= 0) {
+      throw new Error(
+        "No tienes créditos disponibles. Debes recargar créditos para solicitar estudios de confiabilidad."
+      );
+    }
 
-          if (!comp) {
-            const { data: prof } = await supabase
-              .from("profiles")
-              .select("full_name, phone_whatsapp")
-              .eq("id", user.id)
-              .maybeSingle();
+    let activeCompanyId = companyId;
 
-            const compName =
-              companyName ||
-              user.user_metadata?.company_name ||
-              prof?.full_name ||
-              user.user_metadata?.full_name ||
-              "Empresa de Seguridad";
-
-            const { data: createdComp } = await supabase
-              .from("companies")
-              .insert({
-                owner_id: user.id,
-                company_name: compName,
-                nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person:
-                  prof?.full_name ||
-                  user.user_metadata?.full_name ||
-                  "Contacto Empresa",
-                contact_phone:
-                  prof?.phone_whatsapp ||
-                  user.user_metadata?.phone ||
-                  "3000000000",
-                city: vacancyCity || "Bogotá D.C.",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              })
-              .select("id, credits_security_studies")
-              .maybeSingle();
-
-            if (createdComp) comp = createdComp;
-          }
-
-          if (comp) {
-            activeCompanyId = comp.id;
-            setCompanyId(comp.id);
-            setCredits(Number(comp.credits_security_studies ?? 0));
-          }
-        }
-      }
-
-      if (credits <= 0) return;
-
-      if (activeCompanyId && selectedCandidate?.candidate_user_id) {
-        const studyType = orderPayload?.study_type || "poligrafo_preempleo";
-        const isPolygraph =
-          studyType.includes("poligrafo") || studyType.includes("combo");
-        const isHomeVisit =
-          studyType.includes("visita") || studyType.includes("combo");
-
-        let serviceTitle = "COMBO INTEGRAL (POLÍGRAFO + VISITA)";
-        if (isPolygraph && isHomeVisit) {
-          serviceTitle = "COMBO INTEGRAL (POLÍGRAFO + VISITA)";
-        } else if (isPolygraph) {
-          serviceTitle = "POLIGRAFÍA PREEMPLEO";
-        } else if (isHomeVisit) {
-          serviceTitle = "VISITA DOMICILIARIA CON FOTOS";
-        }
-
-        const candidateSummary = `Solicitud pericial de ${serviceTitle} para ${selectedCandidate.full_name} (C.C. ${selectedCandidate.national_id}, Tel: ${selectedCandidate.phone_whatsapp}, Ciudad: ${selectedCandidate.city}). Obs: ${orderPayload?.notes || "Radicado desde ATS de vacante."}`;
-
-        const orderData: any = {
-          company_id: activeCompanyId,
-          candidate_id: selectedCandidate.candidate_user_id,
-          application_id: selectedCandidate.id,
-          include_polygraph: isPolygraph,
-          include_home_visit: isHomeVisit,
-          include_background_study: true,
-          status: "solicitado" as SecurityStudyStatus,
-          scheduled_date: null,
-          final_concept: candidateSummary,
-          report_pdf_url: null,
-        };
-
-        const { data: insertedOrder, error: insertOrderErr } = await supabase
-          .from("security_study_orders")
-          .insert(orderData)
-          .select("*")
+    if (!activeCompanyId) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        let { data: comp } = await supabase
+          .from("companies")
+          .select("id, credits_security_studies")
+          .eq("owner_id", user.id)
           .maybeSingle();
 
-        if (insertOrderErr || !insertedOrder) {
-          console.error(
-            "Error inserting security_study_orders:",
-            insertOrderErr
-          );
-          setNotificationToast(
-            "No fue posible radicar la orden de estudio en este momento. Intenta nuevamente o contacta soporte."
-          );
-          setTimeout(() => setNotificationToast(null), 5000);
-          return;
+        if (!comp) {
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("full_name, phone_whatsapp")
+            .eq("id", user.id)
+            .maybeSingle();
+
+          const compName =
+            companyName ||
+            user.user_metadata?.company_name ||
+            prof?.full_name ||
+            user.user_metadata?.full_name ||
+            "Empresa de Seguridad";
+
+          const { data: createdComp } = await supabase
+            .from("companies")
+            .insert({
+              owner_id: user.id,
+              company_name: compName,
+              nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
+              contact_person:
+                prof?.full_name ||
+                user.user_metadata?.full_name ||
+                "Contacto Empresa",
+              contact_phone:
+                prof?.phone_whatsapp ||
+                user.user_metadata?.phone ||
+                "3000000000",
+              city: vacancyCity || "Bogotá D.C.",
+              is_verified_company: false,
+              plan_name: "basico",
+              credits_security_studies: 0,
+            })
+            .select("id, credits_security_studies")
+            .maybeSingle();
+
+          if (createdComp) comp = createdComp;
         }
 
-        const nextCredits = Math.max(credits - 1, 0);
-        await supabase
-          .from("companies")
-          .update({
-            credits_security_studies: nextCredits,
-          })
-          .eq("id", activeCompanyId);
-
-        setCredits(nextCredits);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("fv_company_credits", String(nextCredits));
+        if (comp) {
+          activeCompanyId = comp.id;
+          setCompanyId(comp.id);
+          setCredits(Number(comp.credits_security_studies ?? 0));
         }
-
-        handleStatusChange(selectedCandidate.id, "en_estudio_seguridad");
-        setNotificationToast(
-          "¡Orden de Poligrafía radicada con éxito en Supabase y visible en bandeja Admin!"
-        );
-        setTimeout(() => setNotificationToast(null), 4000);
       }
-    } catch (err) {
-      console.error("Error creating security order:", err);
-    } finally {
-      setSelectedCandidateForStudy(null);
     }
+
+    if (!activeCompanyId) {
+      throw new Error(
+        "No se pudo identificar tu empresa autenticada para radicar la orden."
+      );
+    }
+
+    const studyType: SecurityStudyType =
+      orderPayload?.study_type || "combo_integral_poligrafo_visita";
+
+    const { data: rpcRawData, error: rpcError } = await supabase.rpc(
+      "create_security_study_order",
+      {
+        p_company_id: activeCompanyId,
+        p_study_type: studyType,
+        p_candidate_id: targetCandidate.candidate_user_id,
+        p_application_id: targetCandidate.id,
+        p_is_external: false,
+        p_evaluated_name: targetCandidate.full_name || null,
+        p_evaluated_national_id:
+          targetCandidate.national_id &&
+          targetCandidate.national_id !== "En verificación"
+            ? targetCandidate.national_id
+            : null,
+        p_evaluated_phone: targetCandidate.phone_whatsapp || null,
+        p_evaluated_city: targetCandidate.city || vacancyCity || null,
+        p_notes:
+          orderPayload?.notes?.trim() ||
+          `Radicado desde ATS de vacante: ${vacancyTitle}`,
+      }
+    );
+
+    const rpcResult = Array.isArray(rpcRawData) ? rpcRawData[0] : rpcRawData;
+    const rpcFailed =
+      Boolean(rpcError) ||
+      (rpcResult &&
+        typeof rpcResult === "object" &&
+        "ok" in rpcResult &&
+        rpcResult.ok === false);
+
+    if (rpcFailed) {
+      const rawErrMsg =
+        (rpcResult && typeof rpcResult === "object" && "error" in rpcResult
+          ? String(rpcResult.error || "")
+          : "") ||
+        rpcError?.message ||
+        "";
+      console.error(
+        "Error creating security_study_order via RPC:",
+        rpcError || rpcResult
+      );
+      if (/insuficien|cr[eé]dito|saldo|credit/i.test(rawErrMsg)) {
+        setCredits(0);
+      }
+      throw new Error(
+        rawErrMsg ||
+          "No fue posible radicar la orden de estudio en este momento. Intenta nuevamente."
+      );
+    }
+
+    let nextCredits: number | null = null;
+    if (rpcResult && typeof rpcResult === "object") {
+      const candidates = [
+        rpcResult.credits_security_studies,
+        rpcResult.remaining_credits,
+        rpcResult.credits_remaining,
+        rpcResult.new_balance,
+        rpcResult.balances?.credits_security_studies,
+        rpcResult.company?.credits_security_studies,
+      ];
+      for (const val of candidates) {
+        if (typeof val === "number" && Number.isFinite(val)) {
+          nextCredits = val;
+          break;
+        }
+      }
+    }
+
+    if (nextCredits === null) {
+      const { data: refreshedComp } = await supabase
+        .from("companies")
+        .select("credits_security_studies")
+        .eq("id", activeCompanyId)
+        .maybeSingle();
+      nextCredits =
+        refreshedComp &&
+        typeof refreshedComp.credits_security_studies === "number"
+          ? refreshedComp.credits_security_studies
+          : Math.max(credits - 1, 0);
+    }
+
+    setCredits(nextCredits);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("fv_company_credits", String(nextCredits));
+      window.dispatchEvent(
+        new CustomEvent("fv:company-credits-updated", {
+          detail: { credits_security_studies: nextCredits },
+        })
+      );
+    }
+
+    await handleStatusChange(targetCandidate.id, "en_estudio_seguridad");
+    setNotificationToast(
+      `Orden radicada con éxito para ${targetCandidate.full_name}. Créditos restantes: ${nextCredits}.`
+    );
+    setTimeout(() => setNotificationToast(null), 4500);
   };
 
   // Opciones dinámicas de Departamento y Ciudad extraídas de los postulados presentes
@@ -2278,6 +2316,7 @@ export default function ATSVacantePage() {
         candidateNationalId={selectedCandidateForStudy?.national_id || ""}
         candidateRole={selectedCandidateForStudy?.primary_role || ""}
         availableCredits={credits}
+        contextBadge="Postulado en ATS"
         onConfirmOrder={handleConfirmStudyOrder}
       />
     </div>

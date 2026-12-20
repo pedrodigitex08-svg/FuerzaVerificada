@@ -26,12 +26,10 @@ import {
   Calendar,
 } from "lucide-react";
 import {
-  JobPost,
-  ApplicationStatus,
-  SecurityStudyStatus,
   CompanyCreditTransaction,
 } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import {
   DEFAULT_WHATSAPP_SALES_NUMBER,
   fetchOfficialWhatsAppSalesNumber,
@@ -77,6 +75,9 @@ function formatTransactionTypeLabel(type?: string | null): string {
     manual_adjustment: "Ajuste de unidades",
     credit_recharge: "Recarga de unidades",
     security_study: "Estudio de seguridad",
+    security_study_order: "Solicitud de estudio de confiabilidad",
+    security_study_consumption: "Consumo de estudio de confiabilidad",
+    consume_security_study: "Consumo de estudio de confiabilidad",
     study_order: "Solicitud de estudio",
   };
   if (map[key]) return map[key];
@@ -199,7 +200,7 @@ export default function EmpresaDashboardPage() {
                 city: "Bogotá D.C.",
                 is_verified_company: false,
                 plan_name: "basico",
-                credits_security_studies: 10,
+                credits_security_studies: 0,
               })
               .select(
                 "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
@@ -320,85 +321,100 @@ export default function EmpresaDashboardPage() {
 
       // 3. Cargar las 5 órdenes más recientes de la empresa
       try {
-        let rawStudies: any[] = [];
         const { data: studiesData, error: studiesError } = await supabase
           .from("security_study_orders")
-          .select("*, profiles(*)")
+          .select("*")
           .eq("company_id", currentCompanyId)
           .order("created_at", { ascending: false })
           .limit(5);
 
-        if (!studiesError && studiesData && studiesData.length > 0) {
-          rawStudies = studiesData;
-        } else {
-          const { data: directStudies } = await supabase
-            .from("security_study_orders")
-            .select("*")
-            .eq("company_id", currentCompanyId)
-            .order("created_at", { ascending: false })
-            .limit(5);
-
-          if (Array.isArray(directStudies)) {
-            rawStudies = directStudies;
-          }
-        }
+        const rawStudies = !studiesError && Array.isArray(studiesData) ? studiesData : [];
 
         if (rawStudies.length > 0) {
           const candIds = rawStudies.map((s: any) => s.candidate_id).filter(Boolean);
-          const { data: candProfs } =
+          const [{ data: candProfs }, { data: profs }] = await Promise.all([
             candIds.length > 0
-              ? await supabase
+              ? supabase
                   .from("candidate_profiles")
                   .select("user_id, national_id")
                   .in("user_id", candIds)
-              : { data: [] as any[] };
-          const natMap = new Map(
-            (candProfs || []).map((cp: any) => [cp.user_id, cp.national_id])
-          );
-
-          const { data: profs } =
+              : Promise.resolve({ data: [] as any[] }),
             candIds.length > 0
-              ? await supabase
+              ? supabase
                   .from("profiles")
                   .select("id, full_name")
                   .in("id", candIds)
-              : { data: [] as any[] };
+              : Promise.resolve({ data: [] as any[] }),
+          ]);
+
+          const natMap = new Map(
+            (candProfs || []).map((cp: any) => [cp.user_id, cp.national_id])
+          );
           const profMap = new Map((profs || []).map((p: any) => [p.id, p.full_name]));
 
           setRecentStudies(
             rawStudies.map((s: any) => {
-              let candName = "";
-              let candNatId = "";
+              let candName =
+                typeof s.evaluated_name === "string" && s.evaluated_name.trim()
+                  ? s.evaluated_name.trim()
+                  : "";
+              let candNatId =
+                typeof s.evaluated_national_id === "string" &&
+                s.evaluated_national_id.trim()
+                  ? s.evaluated_national_id.trim()
+                  : "";
 
-              if (typeof s.final_concept === "string") {
-                const nameMatch = s.final_concept.match(/para\s+([^(\n]+?)\s*\(/i);
-                if (nameMatch && nameMatch[1]) candName = nameMatch[1].trim();
-
-                const idMatch = s.final_concept.match(/C\.C\.\s*([^,\n]+)/i);
-                if (idMatch && idMatch[1]) candNatId = idMatch[1].trim();
+              if (!candName && s.candidate_id) {
+                candName = profMap.get(s.candidate_id) || "";
+              }
+              if (!candNatId && s.candidate_id) {
+                candNatId = natMap.get(s.candidate_id) || "";
               }
 
-              if (!candName) candName = s.profiles?.full_name || profMap.get(s.candidate_id) || "Aspirante";
-              if (!candNatId) candNatId = natMap.get(s.candidate_id) || "En verificación";
+              if ((!candName || !candNatId) && typeof s.final_concept === "string") {
+                if (!candName) {
+                  const nameMatch = s.final_concept.match(/para\s+([^(\n]+?)\s*\(/i);
+                  if (nameMatch?.[1]) candName = nameMatch[1].trim();
+                }
+                if (!candNatId) {
+                  const idMatch = s.final_concept.match(/C\.C\.\s*([^,\n)]+)/i);
+                  if (idMatch?.[1]) candNatId = idMatch[1].trim();
+                }
+              }
 
-              let serviceTitle = "Estudio Solicitado";
-              if (s.include_polygraph && s.include_home_visit) {
-                serviceTitle = "COMBO INTEGRAL (POLÍGRAFO + VISITA)";
+              if (!candName) candName = "Evaluado";
+              if (!candNatId) candNatId = "Por confirmar";
+
+              let serviceTitle = "Estudio de Confiabilidad";
+              if (s.study_type === "combo_integral_poligrafo_visita") {
+                serviceTitle = "Combo Integral (Polígrafo + Visita + Antecedentes)";
+              } else if (s.study_type === "poligrafia_preempleo") {
+                serviceTitle = "Poligrafía Pre-empleo";
+              } else if (s.study_type === "visita_domiciliaria") {
+                serviceTitle = "Visita Domiciliaria con Fotos";
+              } else if (s.study_type === "verificacion_antecedentes") {
+                serviceTitle = "Verificación de Antecedentes y Credencial";
+              } else if (s.include_polygraph && s.include_home_visit) {
+                serviceTitle = "Combo Integral (Polígrafo + Visita + Antecedentes)";
               } else if (s.include_polygraph) {
-                serviceTitle = "POLIGRAFÍA PREEMPLEO";
+                serviceTitle = "Poligrafía Pre-empleo";
               } else if (s.include_home_visit) {
-                serviceTitle = "VISITA DOMICILIARIA CON FOTOS";
-              } else if (s.study_type) {
-                serviceTitle = s.study_type.replace(/_/g, " ").toUpperCase();
+                serviceTitle = "Visita Domiciliaria con Fotos";
+              } else if (s.include_background_check ?? s.include_background_study) {
+                serviceTitle = "Verificación de Antecedentes y Credencial";
               }
 
               return {
                 id: s.id,
                 candidate_name: candName,
                 national_id: candNatId,
+                is_external: Boolean(s.is_external_candidate || !s.candidate_id),
                 job_title: serviceTitle,
                 status: s.status,
-                concept: s.final_concept || "En proceso de validación",
+                concept:
+                  (typeof s.final_concept === "string" && s.final_concept.trim()) ||
+                  (typeof s.notes === "string" && s.notes.trim()) ||
+                  "En proceso de validación pericial",
                 report_url: s.report_pdf_url,
                 date: new Date(s.created_at).toLocaleDateString("es-CO"),
               };
@@ -845,36 +861,48 @@ export default function EmpresaDashboardPage() {
                       {study.candidate_name}
                     </strong>
                     <span className="text-slate-500 font-mono text-xs tabular-nums">C.C. {study.national_id}</span>
+                    {study.is_external && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                        Externo
+                      </span>
+                    )}
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                         study.status === "aprobado"
                           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : study.status === "rechazado_riesgo"
+                          ? "bg-rose-50 text-rose-800 border-rose-200"
                           : "bg-amber-50 text-amber-800 border-amber-200"
                       }`}
                     >
-                      {study.status === "aprobado" ? "Aprobado Sin Riesgo" : "En Proceso"}
+                      {study.status === "aprobado"
+                        ? "Aprobado Sin Riesgo"
+                        : study.status === "rechazado_riesgo"
+                        ? "Riesgo Detectado"
+                        : study.status === "agendado"
+                        ? "Agendado"
+                        : "En Proceso"}
                     </span>
                   </div>
                   <p className="text-slate-600 text-xs font-medium">{study.concept}</p>
                   <div className="text-[11px] text-slate-500 tabular-nums">
-                    Vacante: {study.job_title} • Radicado el {study.date}
+                    Servicio: {study.job_title} · Radicado el {study.date}
                   </div>
                 </div>
 
                 <div>
                   {study.report_url ? (
-                    <a
-                      href={study.report_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => openSecureDocument(study.report_url)}
                       className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs h-8 px-3.5 font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all"
                     >
                       <FileCheck className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
-                      Descargar Dictamen (PDF)
-                    </a>
+                      <span>Descargar Dictamen (PDF)</span>
+                    </button>
                   ) : (
                     <span className="text-xs text-slate-500 italic">
-                      Informe disponible en 24h
+                      Informe en elaboración
                     </span>
                   )}
                 </div>

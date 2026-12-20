@@ -6,23 +6,18 @@ import {
   FileCheck2,
   Clock,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
   Search,
-  Filter,
-  Calendar,
   Building2,
   User,
-  ExternalLink,
   Download,
-  Plus,
   RefreshCw,
   BadgeCheck,
   FileText,
   Award,
   Check,
   X,
-  Eye,
+  UserCheck,
+  AlertTriangle,
 } from "lucide-react";
 import { SecurityStudyStatus, AdminSecurityStudyOrderItem as DemoSecurityOrder } from "@/types/database";
 import { AdminStudyDrawerModal } from "@/components/admin/AdminStudyDrawerModal";
@@ -56,6 +51,7 @@ export default function AdminEstudiosPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedOrderForDrawer, setSelectedOrderForDrawer] = useState<DemoSecurityOrder | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
+  const [errorNotification, setErrorNotification] = useState<string | null>(null);
 
   // Candidate validation state
   const [candidateList, setCandidateList] = useState<CandidateVerificationItem[]>([]);
@@ -214,128 +210,197 @@ export default function AdminEstudiosPage() {
   const loadOrdersFromSupabase = async () => {
     const supabase = createClient();
     try {
-      // 1. Intentar consulta relacional JOIN
-      let rawOrders: any[] = [];
-      const { data, error } = await supabase
+      // Consulta directa resiliente: candidate_id es nullable para evaluados externos
+      const { data: directOrders, error: directErr } = await supabase
         .from("security_study_orders")
-        .select("*, companies(*), profiles(*)")
+        .select("*")
         .order("created_at", { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
-        rawOrders = data;
-      } else {
-        // 2. Respaldo anti-join resiliente: consulta directa sin JOIN
-        const { data: directOrders, error: directErr } = await supabase
-          .from("security_study_orders")
-          .select("*")
-          .order("created_at", { ascending: false });
-
-        if (!directErr && Array.isArray(directOrders)) {
-          rawOrders = directOrders;
-        }
-      }
+      const rawOrders =
+        !directErr && Array.isArray(directOrders) ? directOrders : [];
 
       if (rawOrders.length > 0) {
-        // Resolver nombres de empresas por ID
         const compIds = rawOrders.map((s: any) => s.company_id).filter(Boolean);
-        const { data: rawComps } =
+        const candIds = rawOrders
+          .map((s: any) => s.candidate_id)
+          .filter(Boolean);
+
+        const [
+          { data: rawComps },
+          { data: candProfs },
+          { data: rawProfiles },
+          { data: candCourses },
+        ] = await Promise.all([
           compIds.length > 0
-            ? await supabase
+            ? supabase
                 .from("companies")
                 .select("id, company_name, contact_phone")
                 .in("id", compIds)
-            : { data: [] as any[] };
-        const compMap = new Map((rawComps || []).map((c: any) => [c.id, c]));
-
-        // Resolver perfiles de candidatos
-        const candIds = rawOrders.map((s: any) => s.candidate_id).filter(Boolean);
-        const { data: candProfs } =
+            : Promise.resolve({ data: [] as any[] }),
           candIds.length > 0
-            ? await supabase
+            ? supabase
                 .from("candidate_profiles")
-                .select("user_id, national_id, city, locality_neighborhood, resume_pdf_url")
+                .select(
+                  "user_id, national_id, city, locality_neighborhood, address, resume_pdf_url"
+                )
                 .in("user_id", candIds)
-            : { data: [] as any[] };
-        const candMap = new Map((candProfs || []).map((cp: any) => [cp.user_id, cp]));
-
-        const { data: rawProfiles } =
+            : Promise.resolve({ data: [] as any[] }),
           candIds.length > 0
-            ? await supabase
+            ? supabase
                 .from("profiles")
                 .select("id, full_name, phone_whatsapp")
                 .in("id", candIds)
-            : { data: [] as any[] };
+            : Promise.resolve({ data: [] as any[] }),
+          candIds.length > 0
+            ? supabase
+                .from("candidate_courses")
+                .select("candidate_id, certificate_file_url")
+                .in("candidate_id", candIds)
+            : Promise.resolve({ data: [] as any[] }),
+        ]);
+
+        const compMap = new Map((rawComps || []).map((c: any) => [c.id, c]));
+        const candMap = new Map(
+          (candProfs || []).map((cp: any) => [cp.user_id, cp])
+        );
         const profMap = new Map((rawProfiles || []).map((p: any) => [p.id, p]));
+        const diplomaMap = new Map<string, string>();
+        (candCourses || []).forEach((cs: any) => {
+          if (cs.candidate_id && cs.certificate_file_url && !diplomaMap.has(cs.candidate_id)) {
+            diplomaMap.set(cs.candidate_id, cs.certificate_file_url);
+          }
+        });
 
         const mapped: DemoSecurityOrder[] = rawOrders.map((s: any) => {
-          const comp = compMap.get(s.company_id) || s.companies;
-          const cp = candMap.get(s.candidate_id);
-          const p = profMap.get(s.candidate_id) || s.profiles;
+          const comp = compMap.get(s.company_id);
+          const cp = s.candidate_id ? candMap.get(s.candidate_id) : null;
+          const p = s.candidate_id ? profMap.get(s.candidate_id) : null;
 
-          // 1. Priorizar extracción de datos embebidos en el dictamen pericial
-          let candName = "";
-          let candNatId = "";
-          let candPhone = "";
+          // 1. Priorizar nuevas columnas explícitas evaluated_*
+          let candName =
+            typeof s.evaluated_name === "string" && s.evaluated_name.trim()
+              ? s.evaluated_name.trim()
+              : "";
+          let candNatId =
+            typeof s.evaluated_national_id === "string" &&
+            s.evaluated_national_id.trim()
+              ? s.evaluated_national_id.trim()
+              : "";
+          let candPhone =
+            typeof s.evaluated_phone === "string" && s.evaluated_phone.trim()
+              ? s.evaluated_phone.trim()
+              : "";
 
-          if (typeof s.final_concept === "string") {
-            const nameMatch = s.final_concept.match(/para\s+([^(\n]+?)\s*\(/i);
-            if (nameMatch && nameMatch[1]) candName = nameMatch[1].trim();
+          // 2. Fallback a perfiles de candidato registrado
+          if (!candName && p?.full_name) candName = p.full_name;
+          if (!candNatId && cp?.national_id) candNatId = cp.national_id;
+          if (!candPhone && p?.phone_whatsapp) candPhone = p.phone_whatsapp;
 
-            const idMatch = s.final_concept.match(/C\.C\.\s*([^,\n]+)/i);
-            if (idMatch && idMatch[1]) candNatId = idMatch[1].trim();
-
-            const phoneMatch = s.final_concept.match(/Tel:\s*([^,\n]+)/i);
-            if (phoneMatch && phoneMatch[1]) candPhone = phoneMatch[1].trim();
+          // 3. Fallback retrocompatible para órdenes heredadas
+          if (
+            (!candName || !candNatId || !candPhone) &&
+            typeof s.final_concept === "string"
+          ) {
+            if (!candName) {
+              const nameMatch = s.final_concept.match(/para\s+([^(\n]+?)\s*\(/i);
+              if (nameMatch?.[1]) candName = nameMatch[1].trim();
+            }
+            if (!candNatId) {
+              const idMatch = s.final_concept.match(/C\.C\.\s*([^,\n)]+)/i);
+              if (idMatch?.[1]) candNatId = idMatch[1].trim();
+            }
+            if (!candPhone) {
+              const phoneMatch = s.final_concept.match(/Tel:\s*([^,\n)]+)/i);
+              if (phoneMatch?.[1]) candPhone = phoneMatch[1].trim();
+            }
           }
 
-          // 2. Fallback a perfiles si no estaban en el concepto
-          if (!candName) candName = p?.full_name || "Aspirante Registrado";
-          if (!candNatId) candNatId = cp?.national_id || "En verificación";
-          if (!candPhone) candPhone = p?.phone_whatsapp || "Sin registrar";
+          if (!candName) candName = "Aspirante Registrado";
+          if (!candNatId) candNatId = "En verificación";
+          if (!candPhone) candPhone = "Sin registrar";
 
-          let studyLabel = "Estudio de Seguridad";
-          if (s.include_polygraph && s.include_home_visit) {
-            studyLabel = "COMBO INTEGRAL (POLÍGRAFO + VISITA)";
-          } else if (s.include_polygraph) {
-            studyLabel = "POLIGRAFÍA PREEMPLEO";
-          } else if (s.include_home_visit) {
-            studyLabel = "VISITA DOMICILIARIA CON FOTOS";
-          } else if (s.study_type) {
-            studyLabel = s.study_type.replace(/_/g, " ").toUpperCase();
+          const includePolygraph = Boolean(s.include_polygraph);
+          const includeHomeVisit = Boolean(s.include_home_visit);
+          const includeBackgroundCheck = Boolean(
+            s.include_background_check ?? s.include_background_study
+          );
+
+          let studyLabel = "Estudio de Confiabilidad";
+          if (s.study_type === "combo_integral_poligrafo_visita") {
+            studyLabel = "Combo Integral (Polígrafo + Visita + Antecedentes)";
+          } else if (s.study_type === "poligrafia_preempleo") {
+            studyLabel = "Poligrafía Pre-empleo";
+          } else if (s.study_type === "visita_domiciliaria") {
+            studyLabel = "Visita Domiciliaria con Fotos";
+          } else if (s.study_type === "verificacion_antecedentes") {
+            studyLabel = "Verificación de Antecedentes";
+          } else if (includePolygraph && includeHomeVisit) {
+            studyLabel = "Combo Integral (Polígrafo + Visita + Antecedentes)";
+          } else if (includePolygraph) {
+            studyLabel = "Poligrafía Pre-empleo";
+          } else if (includeHomeVisit) {
+            studyLabel = "Visita Domiciliaria con Fotos";
+          } else if (includeBackgroundCheck) {
+            studyLabel = "Verificación de Antecedentes";
           }
 
-          const scheduledDateLabel = s.scheduled_date
-            ? new Date(s.scheduled_date).toLocaleDateString("es-CO", {
+          const scheduledDateRaw = s.scheduled_date || null;
+          const scheduledDateLabel = scheduledDateRaw
+            ? new Date(scheduledDateRaw).toLocaleString("es-CO", {
                 year: "numeric",
                 month: "short",
                 day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
               })
             : "Por agendar";
+
+          const evaluatedCity =
+            (typeof s.evaluated_city === "string" && s.evaluated_city.trim()) ||
+            cp?.city ||
+            null;
+
+          const addressParts = [
+            cp?.address,
+            cp?.locality_neighborhood,
+            evaluatedCity,
+          ].filter(Boolean);
 
           return {
             id: s.id,
             company_id: s.company_id,
             company_name: comp?.company_name || "Empresa Solicitante",
-            company_phone: comp?.contact_phone || "3150000000",
-            candidate_id: s.candidate_id,
+            company_phone: comp?.contact_phone || "",
+            candidate_id: s.candidate_id || null,
+            application_id: s.application_id || null,
+            is_external_candidate: Boolean(
+              s.is_external_candidate || !s.candidate_id
+            ),
             candidate_name: candName,
             candidate_phone: candPhone,
+            evaluated_city: evaluatedCity,
             candidate_address:
-              cp?.locality_neighborhood && cp?.city
-                ? `${cp.locality_neighborhood}, ${cp.city}`
-                : cp?.city || "Por confirmar",
+              addressParts.length > 0 ? addressParts.join(", ") : "Por confirmar",
+            notes:
+              typeof s.notes === "string" && s.notes.trim()
+                ? s.notes.trim()
+                : null,
             national_id: candNatId,
             job_title: studyLabel,
             study_type: s.study_type || "combo_integral_poligrafo_visita",
             status: (s.status as SecurityStudyStatus) || "solicitado",
             scheduled_date: scheduledDateLabel,
+            scheduled_date_raw: scheduledDateRaw,
             final_concept: s.final_concept || "",
             report_pdf_url: s.report_pdf_url || null,
             resume_pdf_url: cp?.resume_pdf_url || null,
-            course_diploma_url: null,
-            include_polygraph: s.include_polygraph ?? true,
-            include_home_visit: s.include_home_visit ?? true,
-            include_background_study: s.include_background_study ?? true,
+            course_diploma_url: s.candidate_id
+              ? diplomaMap.get(s.candidate_id) || null
+              : null,
+            include_polygraph: includePolygraph,
+            include_home_visit: includeHomeVisit,
+            include_background_check: includeBackgroundCheck,
+            include_background_study: includeBackgroundCheck,
             created_at: s.created_at,
           };
         });
@@ -354,37 +419,62 @@ export default function AdminEstudiosPage() {
     loadCandidatesFromSupabase();
   }, []);
 
-  // Save updated order to Supabase
+  // Save updated order to Supabase (con validación de error real y fecha ISO segura)
   const handleSaveOrder = async (updated: DemoSecurityOrder) => {
-    const updatedList = orders.map((o) => (o.id === updated.id ? updated : o));
-    setOrders(updatedList);
+    setErrorNotification(null);
+    const supabase = createClient();
 
-    try {
-      const supabase = createClient();
-      let cleanScheduledDate: string | null = null;
-      if (updated.scheduled_date && updated.scheduled_date.trim()) {
-        const parsed = Date.parse(updated.scheduled_date);
-        if (!isNaN(parsed)) {
-          cleanScheduledDate = new Date(parsed).toISOString();
-        }
+    let cleanScheduledDate: string | null = null;
+    if (updated.scheduled_date_raw) {
+      const parsed = new Date(updated.scheduled_date_raw);
+      if (!Number.isNaN(parsed.getTime())) {
+        cleanScheduledDate = parsed.toISOString();
       }
-
-      await supabase
-        .from("security_study_orders")
-        .update({
-          status: updated.status,
-          scheduled_date: cleanScheduledDate,
-          final_concept: updated.final_concept,
-          report_pdf_url: updated.report_pdf_url,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", updated.id);
-    } catch (err) {
-      console.error("Error saving updated order in Supabase:", err);
     }
 
+    const { error } = await supabase
+      .from("security_study_orders")
+      .update({
+        status: updated.status,
+        scheduled_date: cleanScheduledDate,
+        final_concept: updated.final_concept || null,
+        report_pdf_url: updated.report_pdf_url || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", updated.id);
+
+    if (error) {
+      console.error("Error saving updated order in Supabase:", error);
+      const errMsg =
+        error.message ||
+        "No se pudo guardar el dictamen en Supabase. Verifica permisos e intenta nuevamente.";
+      setErrorNotification(errMsg);
+      setTimeout(() => setErrorNotification(null), 5000);
+      throw new Error(errMsg);
+    }
+
+    const formattedDisplay = cleanScheduledDate
+      ? new Date(cleanScheduledDate).toLocaleString("es-CO", {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "Por agendar";
+
+    const normalizedUpdated: DemoSecurityOrder = {
+      ...updated,
+      scheduled_date_raw: cleanScheduledDate,
+      scheduled_date: formattedDisplay,
+    };
+
+    setOrders((prev) =>
+      prev.map((o) => (o.id === normalizedUpdated.id ? normalizedUpdated : o))
+    );
+
     setNotification(
-      `¡Orden #${updated.id} actualizada en Supabase! El dictamen ya está disponible para ${updated.company_name}.`
+      `Orden #${updated.id.slice(0, 8)} actualizada en Supabase. El dictamen ya está disponible para ${updated.company_name}.`
     );
     setTimeout(() => setNotification(null), 4000);
   };
@@ -485,13 +575,29 @@ export default function AdminEstudiosPage() {
       {notification && (
         <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
             <span>{notification}</span>
           </div>
           <button
             type="button"
             onClick={() => setNotification(null)}
             className="text-slate-400 hover:text-white text-xs ml-4"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {errorNotification && (
+        <div className="p-3.5 rounded-lg bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between border border-rose-200 shadow-sm">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
+            <span>{errorNotification}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setErrorNotification(null)}
+            className="text-rose-600 hover:text-rose-800 text-xs ml-4"
           >
             Cerrar
           </button>
@@ -537,7 +643,7 @@ export default function AdminEstudiosPage() {
               : "border-transparent text-slate-500 hover:text-[#0B3B70]"
           }`}
         >
-          <Shield className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={2} />
+          <Shield className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
           <span>Órdenes de Poligrafía & Visitas</span>
           <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] font-bold">
             {totalOrders}
@@ -553,7 +659,7 @@ export default function AdminEstudiosPage() {
               : "border-transparent text-slate-500 hover:text-[#0B3B70]"
           }`}
         >
-          <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={2} />
+          <BadgeCheck className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
           <span>Validación de Candidatos & Documentos</span>
           <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-[#EAF3FA] text-[#0B3B70] font-bold">
             {totalCandidates}
@@ -570,7 +676,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Total Órdenes</span>
                 <span className="p-1.5 rounded-xl bg-[#EAF3FA] text-[#0B3B70]">
-                  <FileCheck2 className="w-4 h-4" strokeWidth={2} />
+                  <FileCheck2 className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-[#0B3B70] tracking-tight tabular-nums">
@@ -583,7 +689,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Por Agendar</span>
                 <span className="p-1.5 rounded-xl bg-blue-50 text-blue-600">
-                  <Clock className="w-4 h-4" strokeWidth={2} />
+                  <Clock className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-blue-600 tracking-tight tabular-nums">
@@ -596,7 +702,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">En Evaluación</span>
                 <span className="p-1.5 rounded-xl bg-amber-50 text-amber-600">
-                  <Shield className="w-4 h-4" strokeWidth={2} />
+                  <Shield className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-amber-600 tracking-tight tabular-nums">
@@ -609,7 +715,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Dictámenes Listos</span>
                 <span className="p-1.5 rounded-xl bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 className="w-4 h-4" strokeWidth={2} />
+                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-emerald-600 tracking-tight tabular-nums">
@@ -627,7 +733,7 @@ export default function AdminEstudiosPage() {
               <div className="relative flex-1 max-w-md">
                 <Search
                   className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-                  strokeWidth={2}
+                  strokeWidth={1.75}
                 />
                 <input
                   type="text"
@@ -705,34 +811,47 @@ export default function AdminEstudiosPage() {
                       >
                         {/* Candidate */}
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors">
-                            {order.candidate_name}
+                          <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors flex items-center gap-1.5 flex-wrap">
+                            <span>{order.candidate_name}</span>
+                            {order.is_external_candidate && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                                <UserCheck className="w-2.5 h-2.5 text-slate-500" strokeWidth={1.75} />
+                                Externo
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                            CC. {order.national_id} • {order.job_title}
+                            C.C. {order.national_id} · {order.job_title}
                           </div>
                         </td>
 
                         {/* Company */}
                         <td className="py-3 px-4">
                           <div className="font-medium text-slate-800 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                            {order.company_name}
+                            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+                            <span>{order.company_name}</span>
                           </div>
                         </td>
 
-                        {/* Scope */}
+                        {/* Scope (Dynamic) */}
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                              Antecedentes
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                              Visita
-                            </span>
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-50/80 text-amber-800 font-medium border border-amber-200/70">
-                              Polígrafo
-                            </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(order.include_background_check ??
+                              order.include_background_study) && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                                Antecedentes
+                              </span>
+                            )}
+                            {order.include_home_visit && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                                Visita
+                              </span>
+                            )}
+                            {order.include_polygraph && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-50/80 text-amber-800 font-medium border border-amber-200/70">
+                                Polígrafo
+                              </span>
+                            )}
                           </div>
                         </td>
 
@@ -759,7 +878,7 @@ export default function AdminEstudiosPage() {
                               }}
                               className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline"
                             >
-                              <Download className="w-3.5 h-3.5" />
+                              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                               <span>Descargar PDF</span>
                             </button>
                           ) : (
@@ -800,7 +919,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Total Candidatos</span>
                 <span className="p-1.5 rounded-xl bg-[#EAF3FA] text-[#0B3B70]">
-                  <User className="w-4 h-4" strokeWidth={2} />
+                  <User className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-[#0B3B70] tracking-tight tabular-nums">
@@ -813,7 +932,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Perfiles Verificados</span>
                 <span className="p-1.5 rounded-xl bg-emerald-50 text-emerald-600">
-                  <BadgeCheck className="w-4 h-4" strokeWidth={2} />
+                  <BadgeCheck className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-emerald-600 tracking-tight tabular-nums">
@@ -826,7 +945,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Sin Validar</span>
                 <span className="p-1.5 rounded-xl bg-amber-50 text-amber-600">
-                  <Clock className="w-4 h-4" strokeWidth={2} />
+                  <Clock className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-amber-600 tracking-tight tabular-nums">
@@ -839,7 +958,7 @@ export default function AdminEstudiosPage() {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Con Documentos</span>
                 <span className="p-1.5 rounded-xl bg-blue-50 text-blue-600">
-                  <FileText className="w-4 h-4" strokeWidth={2} />
+                  <FileText className="w-4 h-4" strokeWidth={1.75} />
                 </span>
               </div>
               <div className="mt-2 text-2xl font-bold text-blue-600 tracking-tight tabular-nums">
@@ -856,7 +975,7 @@ export default function AdminEstudiosPage() {
               <div className="relative flex-1 max-w-md">
                 <Search
                   className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-                  strokeWidth={2}
+                  strokeWidth={1.75}
                 />
                 <input
                   type="text"
@@ -933,7 +1052,7 @@ export default function AdminEstudiosPage() {
                           <div className="font-semibold text-slate-900 flex items-center gap-1.5">
                             <span>{cand.full_name}</span>
                             {cand.is_verified_by_admin && (
-                              <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
@@ -967,7 +1086,7 @@ export default function AdminEstudiosPage() {
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-blue-50/80 text-blue-700 hover:bg-blue-100 transition-colors border border-blue-200/60"
                                 title="Ver documento de identidad"
                               >
-                                <FileText className="w-3 h-3" />
+                                <FileText className="w-3 h-3" strokeWidth={1.75} />
                                 <span>Cédula</span>
                               </button>
                             ) : (
@@ -983,7 +1102,7 @@ export default function AdminEstudiosPage() {
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 transition-colors border border-indigo-200/60"
                                 title="Ver hoja de vida"
                               >
-                                <Download className="w-3 h-3" />
+                                <Download className="w-3 h-3" strokeWidth={1.75} />
                                 <span>Hoja de Vida</span>
                               </button>
                             ) : (
@@ -999,7 +1118,7 @@ export default function AdminEstudiosPage() {
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-amber-50/80 text-amber-800 hover:bg-amber-100 transition-colors border border-amber-200/60"
                                 title="Ver diploma de curso"
                               >
-                                <Award className="w-3 h-3" />
+                                <Award className="w-3 h-3" strokeWidth={1.75} />
                                 <span>Diploma</span>
                               </button>
                             ) : (
@@ -1015,7 +1134,7 @@ export default function AdminEstudiosPage() {
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 transition-colors border border-emerald-200/60"
                                 title="Ver antecedentes judiciales"
                               >
-                                <Shield className="w-3 h-3" />
+                                <Shield className="w-3 h-3" strokeWidth={1.75} />
                                 <span>Judicial</span>
                               </button>
                             )}
@@ -1027,7 +1146,7 @@ export default function AdminEstudiosPage() {
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-rose-50/80 text-rose-700 hover:bg-rose-100 transition-colors border border-rose-200/60"
                                 title="Ver examen médico"
                               >
-                                <FileCheck2 className="w-3 h-3" />
+                                <FileCheck2 className="w-3 h-3" strokeWidth={1.75} />
                                 <span>Médico</span>
                               </button>
                             )}
@@ -1038,12 +1157,12 @@ export default function AdminEstudiosPage() {
                         <td className="py-3 px-4 whitespace-nowrap">
                           {cand.is_verified_by_admin ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50/80 text-emerald-700 border border-emerald-200/60">
-                              <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
+                              <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
                               Perfil Verificado
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200/80">
-                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              <Clock className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
                               Sin Validar
                             </span>
                           )}
@@ -1058,7 +1177,7 @@ export default function AdminEstudiosPage() {
                               className="btn-secondary text-[11px] h-8 px-3 text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition-colors inline-flex items-center gap-1"
                               title="Revocar sello de verificación"
                             >
-                              <X className="w-3.5 h-3.5" />
+                              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                               <span>Revocar Sello</span>
                             </button>
                           ) : (

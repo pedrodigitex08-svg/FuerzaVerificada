@@ -31,7 +31,11 @@ import {
 } from "lucide-react";
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
-import { SecurityRoleType, SecurityStudyStatus } from "@/types/database";
+import {
+  SecurityRoleType,
+  SecurityStudyOrderSelection,
+  SecurityStudyType,
+} from "@/types/database";
 import {
   OFFICIAL_SECURITY_PROFILES,
   normalizeSecurityRole,
@@ -496,85 +500,138 @@ export default function RadarRelevosPage() {
     setCandidateForStudy(guard);
   };
 
-  // Confirmar orden de estudio de seguridad / poligrafía e insertar en public.security_study_orders
-  const handleConfirmStudyOrder = async () => {
-    if (!candidateForStudy) return;
+  useEffect(() => {
+    if (!isPaywallModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsPaywallModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isPaywallModalOpen]);
+
+  // Confirmar orden de estudio de seguridad / poligrafía mediante RPC atómica en Supabase
+  const handleConfirmStudyOrder = async (
+    orderPayload: SecurityStudyOrderSelection
+  ) => {
+    if (!candidateForStudy) {
+      throw new Error("No se encontró el candidato seleccionado.");
+    }
     const availableCredits = company?.credits_security_studies ?? 0;
     if (availableCredits <= 0) {
-      showToast("No tienes créditos disponibles. Recarga créditos para solicitar estudios de poligrafía.");
-      return;
+      throw new Error(
+        "No tienes créditos disponibles. Recarga créditos para solicitar estudios de confiabilidad."
+      );
     }
 
     const supabase = createClient();
     const activeCompanyId = company?.id;
     if (!activeCompanyId) {
-      showToast("No se pudo identificar el registro de tu empresa.");
-      return;
+      throw new Error("No se pudo identificar el registro de tu empresa.");
     }
 
-    const candidateSummary = `Solicitud pericial de COMBO INTEGRAL (POLÍGRAFO + VISITA) desde Radar de Personal Verificado para ${candidateForStudy.full_name} (C.C. ${candidateForStudy.national_id}, Tel: ${candidateForStudy.phone_whatsapp || "Registrado"}, Ciudad: ${candidateForStudy.city}).`;
+    const studyType: SecurityStudyType =
+      orderPayload?.study_type || "combo_integral_poligrafo_visita";
 
-    const basePayload = {
-      company_id: activeCompanyId,
-      candidate_id: candidateForStudy.id,
-      application_id: null,
-      include_polygraph: true,
-      include_home_visit: true,
-      include_background_study: true,
-      scheduled_date: null,
-      final_concept: candidateSummary,
-      report_pdf_url: null,
-    };
+    const { data: rpcRawData, error: rpcError } = await supabase.rpc(
+      "create_security_study_order",
+      {
+        p_company_id: activeCompanyId,
+        p_study_type: studyType,
+        p_candidate_id: candidateForStudy.id,
+        p_application_id: null,
+        p_is_external: false,
+        p_evaluated_name: candidateForStudy.full_name || null,
+        p_evaluated_national_id:
+          candidateForStudy.national_id &&
+          candidateForStudy.national_id !== "En verificación"
+            ? candidateForStudy.national_id
+            : null,
+        p_evaluated_phone: candidateForStudy.phone_whatsapp || null,
+        p_evaluated_city: candidateForStudy.city || null,
+        p_notes:
+          orderPayload?.notes?.trim() ||
+          "Radicado desde Directorio de Personal Verificado y Radar de Relevos.",
+      }
+    );
 
-    // Intentar con estado 'pendiente'; si el enum en BD aún espera 'solicitado', hacer fallback inmediato
-    let { data: insertedOrder, error: insertErr } = await supabase
-      .from("security_study_orders")
-      .insert({
-        ...basePayload,
-        status: "pendiente" as SecurityStudyStatus,
-      })
-      .select("*")
-      .maybeSingle();
+    const rpcResult = Array.isArray(rpcRawData) ? rpcRawData[0] : rpcRawData;
+    const rpcFailed =
+      Boolean(rpcError) ||
+      (rpcResult &&
+        typeof rpcResult === "object" &&
+        "ok" in rpcResult &&
+        rpcResult.ok === false);
 
-    if (insertErr) {
-      const retry = await supabase
-        .from("security_study_orders")
-        .insert({
-          ...basePayload,
-          status: "solicitado" as SecurityStudyStatus,
-        })
-        .select("*")
-        .maybeSingle();
-
-      insertedOrder = retry.data;
-      insertErr = retry.error;
-    }
-
-    if (insertErr || !insertedOrder) {
-      console.error("Error inserting security_study_orders:", insertErr);
-      showToast(
-        "No fue posible radicar la solicitud de estudio en este momento. Intenta nuevamente o contacta soporte."
+    if (rpcFailed) {
+      const rawErrMsg =
+        (rpcResult && typeof rpcResult === "object" && "error" in rpcResult
+          ? String(rpcResult.error || "")
+          : "") ||
+        rpcError?.message ||
+        "";
+      console.error(
+        "Error creating security_study_order via RPC:",
+        rpcError || rpcResult
       );
-      throw new Error(insertErr?.message || "Error al insertar orden");
+      if (/insuficien|cr[eé]dito|saldo|credit/i.test(rawErrMsg)) {
+        setCompany((prev) =>
+          prev ? { ...prev, credits_security_studies: 0 } : prev
+        );
+      }
+      throw new Error(
+        rawErrMsg ||
+          "No fue posible radicar la solicitud de estudio en este momento. Intenta nuevamente."
+      );
     }
 
-    // Descontar atómicamente 1 crédito en public.companies
-    const nextCredits = Math.max(availableCredits - 1, 0);
-    await supabase
-      .from("companies")
-      .update({ credits_security_studies: nextCredits })
-      .eq("id", activeCompanyId);
+    let nextCredits: number | null = null;
+    if (rpcResult && typeof rpcResult === "object") {
+      const candidates = [
+        rpcResult.credits_security_studies,
+        rpcResult.remaining_credits,
+        rpcResult.credits_remaining,
+        rpcResult.new_balance,
+        rpcResult.balances?.credits_security_studies,
+        rpcResult.company?.credits_security_studies,
+      ];
+      for (const val of candidates) {
+        if (typeof val === "number" && Number.isFinite(val)) {
+          nextCredits = val;
+          break;
+        }
+      }
+    }
+
+    if (nextCredits === null) {
+      const { data: refreshedComp } = await supabase
+        .from("companies")
+        .select("credits_security_studies")
+        .eq("id", activeCompanyId)
+        .maybeSingle();
+      nextCredits =
+        refreshedComp &&
+        typeof refreshedComp.credits_security_studies === "number"
+          ? refreshedComp.credits_security_studies
+          : Math.max(availableCredits - 1, 0);
+    }
 
     setCompany((prev) =>
-      prev ? { ...prev, credits_security_studies: nextCredits } : prev
+      prev ? { ...prev, credits_security_studies: nextCredits as number } : prev
     );
 
     if (typeof window !== "undefined") {
       localStorage.setItem("fv_company_credits", String(nextCredits));
+      window.dispatchEvent(
+        new CustomEvent("fv:company-credits-updated", {
+          detail: { credits_security_studies: nextCredits },
+        })
+      );
     }
 
     showToast(
-      `¡Orden de poligrafía y estudio radicada con éxito para ${candidateForStudy.full_name}! Créditos restantes: ${nextCredits}.`
+      `Orden radicada con éxito para ${candidateForStudy.full_name}. Créditos restantes: ${nextCredits}.`
     );
   };
 
@@ -1140,13 +1197,23 @@ export default function RadarRelevosPage() {
             : ""
         }
         availableCredits={company?.credits_security_studies ?? 0}
+        contextBadge="Personal Verificado"
         onConfirmOrder={handleConfirmStudyOrder}
       />
 
       {/* MODAL COMERCIAL B2B (PAYWALL POR CRÉDITOS O PLAN) */}
       {isPaywallModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-6">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Desbloquear directorio de personal verificado"
+          onClick={() => setIsPaywallModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
@@ -1159,6 +1226,7 @@ export default function RadarRelevosPage() {
               <button
                 type="button"
                 onClick={() => setIsPaywallModalOpen(false)}
+                aria-label="Cerrar modal de desbloqueo B2B"
                 className="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
               >
                 <X className="w-5 h-5" strokeWidth={1.75} />

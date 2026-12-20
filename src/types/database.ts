@@ -25,6 +25,17 @@ export type SecurityStudyStatus =
   | "rechazado_riesgo"
   | "pendiente";
 
+export type SecurityStudyType =
+  | "combo_integral_poligrafo_visita"
+  | "poligrafia_preempleo"
+  | "visita_domiciliaria"
+  | "verificacion_antecedentes";
+
+export interface SecurityStudyOrderSelection {
+  study_type: SecurityStudyType;
+  notes?: string;
+}
+
 export type CourseSemaphore =
   | "SIN_CURSO"
   | "VIGENTE"
@@ -242,12 +253,19 @@ export interface Application {
 export interface SecurityStudyOrder {
   id: string;
   company_id: string;
-  candidate_id: string;
+  candidate_id: string | null;
   application_id: string | null;
-  study_type?: string | null;
+  study_type: SecurityStudyType | string | null;
   include_polygraph: boolean;
   include_home_visit: boolean;
-  include_background_study: boolean;
+  include_background_check: boolean;
+  include_background_study?: boolean;
+  is_external_candidate: boolean;
+  evaluated_name: string | null;
+  evaluated_national_id: string | null;
+  evaluated_phone: string | null;
+  evaluated_city: string | null;
+  notes: string | null;
   status: SecurityStudyStatus;
   scheduled_date: string | null;
   final_concept: string | null;
@@ -258,23 +276,29 @@ export interface SecurityStudyOrder {
 
 export interface AdminSecurityStudyOrderItem {
   id: string;
-  candidate_id?: string;
+  candidate_id?: string | null;
+  application_id?: string | null;
+  is_external_candidate?: boolean;
   candidate_name: string;
   national_id: string;
   candidate_phone: string;
   candidate_address: string;
+  evaluated_city?: string | null;
+  notes?: string | null;
   company_id?: string;
   company_name: string;
   company_phone: string;
   job_title: string;
-  study_type?: string;
+  study_type?: SecurityStudyType | string;
   status: SecurityStudyStatus;
   scheduled_date: string;
+  scheduled_date_raw?: string | null;
   final_concept: string;
   report_pdf_url: string | null;
   include_polygraph: boolean;
   include_home_visit: boolean;
-  include_background_study: boolean;
+  include_background_check: boolean;
+  include_background_study?: boolean;
   resume_pdf_url: string | null;
   course_diploma_url: string | null;
   created_at: string;
@@ -396,7 +420,7 @@ export interface Database {
       };
       security_study_orders: {
         Row: SecurityStudyOrder;
-        Insert: Partial<SecurityStudyOrder> & { company_id: string; candidate_id: string };
+        Insert: Partial<SecurityStudyOrder> & { company_id: string };
         Update: Partial<SecurityStudyOrder>;
       };
       partner_academies: {
@@ -423,6 +447,23 @@ export interface Database {
     Views: {
       v_candidates_with_course_status: {
         Row: CandidateWithCourseStatusView;
+      };
+    };
+    Functions: {
+      create_security_study_order: {
+        Args: {
+          p_company_id: string;
+          p_study_type: SecurityStudyType;
+          p_candidate_id: string | null;
+          p_application_id: string | null;
+          p_is_external: boolean;
+          p_evaluated_name: string | null;
+          p_evaluated_national_id: string | null;
+          p_evaluated_phone: string | null;
+          p_evaluated_city: string | null;
+          p_notes: string | null;
+        };
+        Returns: Json;
       };
     };
   };

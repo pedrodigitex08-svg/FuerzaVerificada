@@ -30,16 +30,16 @@ export interface InterviewCitationParams {
  */
 export function generateInterviewCitationLink(params: InterviewCitationParams): string {
   const phone = formatColombiaPhone(params.phone);
-  const text = `Hola *${params.candidateName.trim()}*, te escribimos de *${params.companyName.trim()}* a través de *FuerzaVerificada*. 
+  const text = `Hola *${params.candidateName.trim()}*, te escribimos de *${params.companyName.trim()}* a través de *FuerzaVerificada*.
 
 Hemos revisado tu perfil y quedamos muy interesados en tu postulación para la vacante de *${params.jobTitle.trim()}*${params.shift ? ` (Turno ${params.shift})` : ""}.
 
 Nos gustaría citarte a entrevista presencial:
-📍 *Lugar:* ${params.interviewAddress ? params.interviewAddress.trim() : "Nuestra sede principal"}
-📅 *Fecha/Hora:* ${params.interviewDateText ? params.interviewDateText.trim() : "Por favor indícanos tu disponibilidad para hoy o mañana"}
-📄 *Documentos requeridos:* Cédula original, Hoja de vida y Diploma/Credencial de Curso de Vigilancia vigente.
+- *Lugar:* ${params.interviewAddress ? params.interviewAddress.trim() : "Nuestra sede principal"}
+- *Fecha/Hora:* ${params.interviewDateText ? params.interviewDateText.trim() : "Por favor indícanos tu disponibilidad para hoy o mañana"}
+- *Documentos requeridos:* Cédula original, Hoja de vida y Diploma/Credencial de Curso de Vigilancia vigente.
 
-Por favor confírmanos si puedes asistir. ¡Te esperamos!`;
+Por favor confírmanos si puedes asistir. Te esperamos.`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
@@ -185,30 +185,64 @@ export interface CandidatePolygraphCitationParams {
   candidateName: string;
   companyName: string;
   scheduledDateText: string;
+  studyType?: string;
   appointmentType?: string;
   locationAddress?: string;
 }
 
+function resolveStudyScopeLabel(studyType?: string): string {
+  switch (studyType) {
+    case "combo_integral_poligrafo_visita":
+      return "Estudio Integral de Confiabilidad (Poligrafía, Visita Domiciliaria y Antecedentes)";
+    case "poligrafia_preempleo":
+      return "Examen de Poligrafía Pre-empleo";
+    case "visita_domiciliaria":
+      return "Visita Domiciliaria con Registro Fotográfico";
+    case "verificacion_antecedentes":
+      return "Verificación de Antecedentes y Credencial SuperVigilancia";
+    default:
+      return "Estudio de Confiabilidad y Seguridad";
+  }
+}
+
 /**
- * Generates WhatsApp citation link for candidates regarding their polygraph or home visit evaluation.
+ * Generates WhatsApp citation link for candidates regarding their polygraph, home visit, or background evaluation.
  */
 export function generateCandidatePolygraphCitationLink(
   params: CandidatePolygraphCitationParams
 ): string {
   const phone = formatColombiaPhone(params.candidatePhone);
-  const type = params.appointmentType || "Examen de Poligrafía y Estudio de Seguridad";
-  const location = params.locationAddress || "Laboratorio Central de Poligrafía FuerzaVerificada";
+  const studyType = params.studyType || "";
+  const type =
+    params.appointmentType?.trim() || resolveStudyScopeLabel(studyType);
 
-  const text = `Hola *${params.candidateName.trim()}*, te contactamos del Departamento de Seguridad y Poligrafía de *FuerzaVerificada*.
+  let defaultLocation = "Laboratorio Central de Poligrafía FuerzaVerificada";
+  let requirementsBlock = `1. Cédula de ciudadanía física original.
+2. Presentarse con 15 minutos de anticipación.
+3. Dormir mínimo 6 horas y evitar consumir energizantes o medicamentos sedantes.`;
+
+  if (studyType === "visita_domiciliaria") {
+    defaultLocation = "Dirección de residencia registrada";
+    requirementsBlock = `1. Cédula de ciudadanía física original.
+2. Permanecer disponible en la dirección acordada en el horario indicado.
+3. Tener a mano un recibo de servicio público reciente y soportes laborales.`;
+  } else if (studyType === "verificacion_antecedentes") {
+    defaultLocation = "Validación documental y pericial (remota / presencial)";
+    requirementsBlock = `1. Cédula de ciudadanía legible (ambas caras).
+2. Diploma y credencial vigente de curso SuperVigilancia.
+3. Confirmación de datos de contacto y referencias laborales.`;
+  }
+
+  const location = params.locationAddress?.trim() || defaultLocation;
+
+  const text = `Hola *${params.candidateName.trim()}*, te contactamos del Departamento de Confiabilidad y Seguridad de *FuerzaVerificada*.
 
 Has sido programado para tu *${type}* dentro del proceso de selección con *${params.companyName.trim()}*.
 
-📅 *Fecha y Hora:* ${params.scheduledDateText.trim()}
-📍 *Lugar / Modalidad:* ${location.trim()}
-📋 *Requisitos:*
-1. Cédula de ciudadanía física original.
-2. Presentarse con 15 minutos de anticipación.
-3. Dormir mínimo 6 horas y evitar consumir energizantes o medicamentos sedantes.
+- *Fecha y Hora:* ${params.scheduledDateText.trim()}
+- *Lugar / Modalidad:* ${location}
+- *Requisitos:*
+${requirementsBlock}
 
 Por favor confírmanos recibido y asistencia respondiendo a este mensaje.`;
 
@@ -221,6 +255,8 @@ export interface CompanyReportDeliveryParams {
   candidateName: string;
   candidateNationalId: string;
   status: "aprobado" | "rechazado_riesgo" | string;
+  studyType?: string;
+  studyLabel?: string;
   finalConceptSummary?: string;
 }
 
@@ -231,17 +267,21 @@ export function generateCompanyReportDeliveryLink(
   params: CompanyReportDeliveryParams
 ): string {
   const phone = formatColombiaPhone(params.companyPhone);
+  const serviceLabel =
+    params.studyLabel?.trim() || resolveStudyScopeLabel(params.studyType);
   const statusLabel =
     params.status === "aprobado"
       ? "APROBADO SIN RIESGO (Favorable)"
-      : "NO FAVORABLE (Riesgo Identificado)";
+      : params.status === "rechazado_riesgo"
+      ? "NO FAVORABLE (Riesgo Identificado)"
+      : "ACTUALIZACIÓN DE AVANCE EN PROCESO";
 
   const text = `Estimado equipo de Selección de *${params.companyName.trim()}*,
 
-Les notificamos que el proceso de *Estudio de Seguridad, Visita Domiciliaria y Poligrafía* para el candidato *${params.candidateName.trim()}* (CC. ${params.candidateNationalId}) ha culminado.
+Les notificamos que el proceso de *${serviceLabel}* para *${params.candidateName.trim()}* (C.C. ${params.candidateNationalId}) ha sido actualizado.
 
-🛡️ *Concepto Final:* *${statusLabel}*
-${params.finalConceptSummary ? `📝 *Observación:* ${params.finalConceptSummary}\n` : ""}
+- *Concepto / Estado:* *${statusLabel}*
+${params.finalConceptSummary ? `- *Observación:* ${params.finalConceptSummary}\n` : ""}
 Pueden consultar el dictamen y descargar el informe confidencial en PDF ingresando a su panel corporativo en *FuerzaVerificada* (/empresa/estudios).`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;

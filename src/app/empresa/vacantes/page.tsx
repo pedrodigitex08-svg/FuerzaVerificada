@@ -77,7 +77,7 @@ export default function EmpresaVacantesListPage() {
                 city: "Bogotá D.C.",
                 is_verified_company: false,
                 plan_name: "basico",
-                credits_security_studies: 10,
+                credits_security_studies: 0,
               })
               .select("id")
               .maybeSingle();
@@ -324,7 +324,7 @@ export default function EmpresaVacantesListPage() {
               ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-400">
-                    <Briefcase className="w-9 h-9 mx-auto mb-3 text-slate-300" strokeWidth={1.5} />
+                    <Briefcase className="w-9 h-9 mx-auto mb-3 text-slate-300" strokeWidth={1.75} />
                     <p className="text-sm font-bold text-slate-800">
                       {searchTerm ? "No se encontraron vacantes con ese criterio" : "Aún no tienes vacantes publicadas"}
                     </p>
@@ -359,14 +359,14 @@ export default function EmpresaVacantesListPage() {
                         </Link>
                         {vac.is_urgent && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                            <Zap className="w-2.5 h-2.5 fill-amber-500 text-amber-600" />
+                            <Zap className="w-2.5 h-2.5 fill-amber-500 text-amber-600" strokeWidth={1.75} />
                             Relevo Urgente
                           </span>
                         )}
                       </div>
                       <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 tabular-nums">
-                        <MapPin className="w-3 h-3 text-slate-400" />
-                        {vac.zone} • Publicada el {vac.date}
+                        <MapPin className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
+                        {vac.zone} · Publicada el {vac.date}
                       </div>
                     </td>
                     <td className="py-4 px-3 font-mono text-slate-700 text-xs tabular-nums font-medium">
@@ -380,7 +380,7 @@ export default function EmpresaVacantesListPage() {
                         href={`/empresa/vacantes/${vac.id}`}
                         className="inline-flex items-center gap-1.5 font-bold text-[#0B3B70] bg-[#EAF3FA] hover:bg-[#D5E6F5] border border-[#D5E6F5] px-3 py-1 rounded-full tabular-nums transition-colors"
                       >
-                        <Users className="w-3.5 h-3.5 text-[#005DA4]" />
+                        <Users className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
                         <span>{vac.applicants_count} postulados</span>
                       </Link>
                     </td>
@@ -403,7 +403,7 @@ export default function EmpresaVacantesListPage() {
                           </>
                         ) : (
                           <>
-                            <PauseCircle className="w-3 h-3 text-slate-500" />
+                            <PauseCircle className="w-3 h-3 text-slate-500" strokeWidth={1.75} />
                             <span>Pausada (Activar)</span>
                           </>
                         )}
