@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Building2,
-  Shield,
+  ShieldCheck,
   CheckCircle2,
   Plus,
   Coins,
@@ -13,6 +13,9 @@ import {
   History,
   Calendar,
   FileText,
+  Mail,
+  Layers,
+  CreditCard,
 } from "lucide-react";
 import {
   Company,
@@ -24,8 +27,11 @@ import {
   DEFAULT_PLANS,
   fetchSubscriptionPlans,
 } from "@/lib/utils/subscriptionPlans";
+import { NotificationBell } from "@/components/public/NotificationBell";
 
 const CUSTOM_RECHARGE_VALUE = "__custom__";
+
+type CompanyTabKey = "todas" | "verificadas" | "sin_verificar" | "plan_activo";
 
 function formatShortDate(isoDate?: string | null): string | null {
   if (!isoDate) return null;
@@ -58,6 +64,60 @@ function isExpiredDate(isoDate?: string | null): boolean {
   return date.getTime() < Date.now();
 }
 
+function hasActiveCorporatePlan(comp: Company): boolean {
+  return Boolean(comp.plan_expires_at && !isExpiredDate(comp.plan_expires_at));
+}
+
+function toDateInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate()
+  )}`;
+}
+
+function getEffectiveBaseDate(currentExpiresAt?: string | null): Date {
+  const now = new Date();
+  if (currentExpiresAt) {
+    const parsed = new Date(currentExpiresAt);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > now.getTime()) {
+      return parsed;
+    }
+  }
+  return now;
+}
+
+function addDaysToInputDate(
+  currentExpiresAt: string | null | undefined,
+  days: number
+): string {
+  if (days <= 0) {
+    if (currentExpiresAt && !isExpiredDate(currentExpiresAt)) {
+      const parsed = new Date(currentExpiresAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        return toDateInputValue(parsed);
+      }
+    }
+    return "";
+  }
+  const base = getEffectiveBaseDate(currentExpiresAt);
+  const next = new Date(base.getTime() + days * 86400000);
+  return toDateInputValue(next);
+}
+
+function computeDurationDaysFromDateInput(
+  dateStr: string,
+  currentExpiresAt?: string | null
+): number {
+  if (!dateStr) return 0;
+  const parts = dateStr.split("-").map((v) => parseInt(v, 10));
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return 0;
+  const target = new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59);
+  const base = getEffectiveBaseDate(currentExpiresAt);
+  const diffMs = target.getTime() - base.getTime();
+  if (diffMs <= 0) return 0;
+  return Math.max(1, Math.ceil(diffMs / 86400000));
+}
+
 function formatTransactionType(type: string): string {
   const normalized = (type || "").toLowerCase();
   const labels: Record<string, string> = {
@@ -67,30 +127,54 @@ function formatTransactionType(type: string): string {
     admin_adjustment: "Ajuste administrativo",
     job_post_publish: "Consumo por publicación",
     job_post_consume: "Consumo por publicación",
-    security_study_order: "Consumo por estudio de seguridad",
-    study_consume: "Consumo por estudio de seguridad",
+    security_study_order: "Consumo por estudio",
+    study_consume: "Consumo por estudio",
     boost_consume: "Consumo de potenciador",
   };
   if (labels[normalized]) return labels[normalized];
   return type.replace(/_/g, " ");
 }
 
+function getBoostersTotal(comp: Company): number {
+  return (
+    (comp.credits_featured ?? 0) +
+    (comp.credits_urgent ?? 0) +
+    (comp.credits_flash ?? 0) +
+    (comp.credits_confidential ?? 0)
+  );
+}
+
 export default function AdminEmpresasPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [ownerEmailById, setOwnerEmailById] = useState<Record<string, string>>(
+    {}
+  );
   const [plans, setPlans] = useState<SubscriptionPlan[]>(DEFAULT_PLANS);
+  const [isLoading, setIsLoading] = useState(true);
+  const [adminUserId, setAdminUserId] = useState<string | null>(null);
+
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCompanyForRecharge, setSelectedCompanyForRecharge] =
-    useState<Company | null>(null);
-  const [selectedCompanyForHistory, setSelectedCompanyForHistory] =
-    useState<Company | null>(null);
+  const [activeTab, setActiveTab] = useState<CompanyTabKey>("todas");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(
+    null
+  );
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [isAddCompanyOpen, setIsAddCompanyOpen] = useState(false);
+
   const [notification, setNotification] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
-  const [createCompanyError, setCreateCompanyError] = useState<string | null>(null);
+  const [createCompanyError, setCreateCompanyError] = useState<string | null>(
+    null
+  );
   const [isCreatingCompany, setIsCreatingCompany] = useState(false);
+  const [togglingCompanyId, setTogglingCompanyId] = useState<string | null>(
+    null
+  );
 
-  // Recharge Modal State
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(CUSTOM_RECHARGE_VALUE);
+  // Recharge Panel State
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(
+    CUSTOM_RECHARGE_VALUE
+  );
   const [deltaSecurityStudies, setDeltaSecurityStudies] = useState<number>(0);
   const [deltaJobPosts, setDeltaJobPosts] = useState<number>(0);
   const [deltaFeatured, setDeltaFeatured] = useState<number>(0);
@@ -98,12 +182,15 @@ export default function AdminEmpresasPage() {
   const [deltaFlash, setDeltaFlash] = useState<number>(0);
   const [deltaConfidential, setDeltaConfidential] = useState<number>(0);
   const [durationDays, setDurationDays] = useState<number>(0);
+  const [expiryDateInput, setExpiryDateInput] = useState<string>("");
   const [rechargeNotes, setRechargeNotes] = useState<string>("");
   const [rechargeError, setRechargeError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // History Modal State
-  const [historyRows, setHistoryRows] = useState<CompanyCreditTransaction[]>([]);
+  // Ledger State (company_credit_transactions)
+  const [historyRows, setHistoryRows] = useState<CompanyCreditTransaction[]>(
+    []
+  );
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
@@ -116,24 +203,49 @@ export default function AdminEmpresasPage() {
   const [newCompanyPhone, setNewCompanyPhone] = useState("");
   const [newCompanyInitialCredits, setNewCompanyInitialCredits] = useState(5);
 
-  const activePlans = plans.filter((p) => p.is_active !== false);
+  const activePlans = useMemo(
+    () => plans.filter((p) => p.is_active !== false),
+    [plans]
+  );
 
   useEffect(() => {
+    let isMounted = true;
+
     async function loadData() {
+      setIsLoading(true);
       try {
         const supabase = createClient();
 
-        const [companiesRes, profilesRes, loadedPlans] = await Promise.all([
-          supabase
-            .from("companies")
-            .select("*")
-            .order("created_at", { ascending: false }),
-          supabase.from("profiles").select("*").eq("role", "company"),
-          fetchSubscriptionPlans(supabase),
-        ]);
+        const [sessionRes, companiesRes, profilesRes, loadedPlans] =
+          await Promise.all([
+            supabase.auth.getSession(),
+            supabase
+              .from("companies")
+              .select("*")
+              .order("created_at", { ascending: false }),
+            supabase.from("profiles").select("*").eq("role", "company"),
+            fetchSubscriptionPlans(supabase),
+          ]);
+
+        if (!isMounted) return;
+
+        if (sessionRes.data?.session?.user?.id) {
+          setAdminUserId(sessionRes.data.session.user.id);
+        }
 
         if (loadedPlans && loadedPlans.length > 0) {
           setPlans(loadedPlans);
+        }
+
+        const companyProfiles = profilesRes.data;
+        if (Array.isArray(companyProfiles)) {
+          const emailMap: Record<string, string> = {};
+          companyProfiles.forEach((p: any) => {
+            if (p?.id && p?.email) {
+              emailMap[p.id] = p.email;
+            }
+          });
+          setOwnerEmailById(emailMap);
         }
 
         if (companiesRes.error) {
@@ -146,7 +258,6 @@ export default function AdminEmpresasPage() {
         }
 
         const data = companiesRes.data;
-        const companyProfiles = profilesRes.data;
         const currentCompanies: Company[] = Array.isArray(data)
           ? [...(data as Company[])]
           : [];
@@ -157,21 +268,22 @@ export default function AdminEmpresasPage() {
               (c) => c.owner_id === prof.id
             );
             if (!alreadyInCompanies) {
-              const { data: insertedComp, error: autoInsertErr } = await supabase
-                .from("companies")
-                .insert({
-                  owner_id: prof.id,
-                  company_name: prof.full_name || "Empresa Registrada",
-                  nit: `NIT-${prof.id.slice(0, 8)}`,
-                  city: "Bogotá D.C.",
-                  contact_person: prof.full_name || "Contacto Principal",
-                  contact_phone: prof.phone_whatsapp || "3000000000",
-                  is_verified_company: false,
-                  plan_name: "basico",
-                  credits_security_studies: 0,
-                })
-                .select("*")
-                .maybeSingle();
+              const { data: insertedComp, error: autoInsertErr } =
+                await supabase
+                  .from("companies")
+                  .insert({
+                    owner_id: prof.id,
+                    company_name: prof.full_name || "Empresa Registrada",
+                    nit: `NIT-${prof.id.slice(0, 8)}`,
+                    city: "Bogotá D.C.",
+                    contact_person: prof.full_name || "Contacto Principal",
+                    contact_phone: prof.phone_whatsapp || "3000000000",
+                    is_verified_company: false,
+                    plan_name: "basico",
+                    credits_security_studies: 0,
+                  })
+                  .select("*")
+                  .maybeSingle();
 
               if (autoInsertErr) {
                 console.error(
@@ -185,118 +297,155 @@ export default function AdminEmpresasPage() {
           }
         }
 
-        setCompanies(currentCompanies);
+        if (isMounted) {
+          setCompanies(currentCompanies);
+        }
       } catch (err: any) {
         console.error("Error inesperado cargando empresas:", err);
-        setPageError(
-          `Error al cargar las empresas registradas: ${err?.message || "Intenta recargar la página."}`
-        );
-        setCompanies([]);
+        if (isMounted) {
+          setPageError(
+            `Error al cargar las empresas registradas: ${
+              err?.message || "Intenta recargar la página."
+            }`
+          );
+          setCompanies([]);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
     }
 
     loadData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
+  // Escape handler for modals
   useEffect(() => {
-    if (
-      !selectedCompanyForRecharge &&
-      !selectedCompanyForHistory &&
-      !isAddCompanyOpen
-    ) {
-      return;
-    }
+    if (!mobilePanelOpen && !isAddCompanyOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (selectedCompanyForRecharge && !isProcessing) {
-          setSelectedCompanyForRecharge(null);
+        if (mobilePanelOpen && !isProcessing) {
+          setMobilePanelOpen(false);
         }
-        if (selectedCompanyForHistory) {
-          setSelectedCompanyForHistory(null);
-        }
-        if (isAddCompanyOpen) {
+        if (isAddCompanyOpen && !isCreatingCompany) {
           setIsAddCompanyOpen(false);
         }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    selectedCompanyForRecharge,
-    selectedCompanyForHistory,
-    isAddCompanyOpen,
-    isProcessing,
-  ]);
+  }, [mobilePanelOpen, isAddCompanyOpen, isProcessing, isCreatingCompany]);
 
   const syncCompanies = (updated: Company[]) => {
     setCompanies(updated);
   };
 
-  const resolvePlanDisplayName = (planKey: string): string => {
-    const matched = plans.find(
-      (p) =>
-        p.id === planKey ||
-        p.name.toLowerCase() === (planKey || "").toLowerCase()
+  const resolvePlanDisplayName = useCallback(
+    (planKey: string): string => {
+      const matched = plans.find(
+        (p) =>
+          p.id === planKey ||
+          p.name.toLowerCase() === (planKey || "").toLowerCase()
+      );
+      if (matched) return matched.name;
+      return (planKey || "Sin plan").replace(/_/g, " ");
+    },
+    [plans]
+  );
+
+  // KPIs B2B reales
+  const kpis = useMemo(() => {
+    const total = companies.length;
+    const verified = companies.filter((c) => c.is_verified_company).length;
+    const verifiedPct = total > 0 ? Math.round((verified / total) * 100) : 0;
+    const activeStudyCredits = companies.reduce(
+      (acc, c) => acc + Math.max(0, Number(c.credits_security_studies ?? 0)),
+      0
     );
-    if (matched) return matched.name;
-    return (planKey || "Sin plan").replace(/_/g, " ");
-  };
+    const activeCorporatePlans = companies.filter((c) =>
+      hasActiveCorporatePlan(c)
+    ).length;
 
-  const applyPlanSelection = (planIdValue: string) => {
-    setSelectedPlanId(planIdValue);
-    setRechargeError(null);
+    return {
+      total,
+      verified,
+      verifiedPct,
+      activeStudyCredits,
+      activeCorporatePlans,
+    };
+  }, [companies]);
 
-    if (planIdValue === CUSTOM_RECHARGE_VALUE) {
-      setDurationDays(0);
-      return;
+  // Empresas filtradas por buscador (para conteo de pestañas)
+  const searchFilteredCompanies = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return companies;
+    return companies.filter(
+      (c) =>
+        c.company_name.toLowerCase().includes(term) ||
+        c.nit.toLowerCase().includes(term) ||
+        c.city.toLowerCase().includes(term)
+    );
+  }, [companies, searchTerm]);
+
+  const tabCounts = useMemo(
+    () => ({
+      todas: searchFilteredCompanies.length,
+      verificadas: searchFilteredCompanies.filter((c) => c.is_verified_company)
+        .length,
+      sin_verificar: searchFilteredCompanies.filter(
+        (c) => !c.is_verified_company
+      ).length,
+      plan_activo: searchFilteredCompanies.filter((c) =>
+        hasActiveCorporatePlan(c)
+      ).length,
+    }),
+    [searchFilteredCompanies]
+  );
+
+  const filteredCompanies = useMemo(() => {
+    return searchFilteredCompanies.filter((c) => {
+      if (activeTab === "verificadas") return c.is_verified_company;
+      if (activeTab === "sin_verificar") return !c.is_verified_company;
+      if (activeTab === "plan_activo") return hasActiveCorporatePlan(c);
+      return true;
+    });
+  }, [searchFilteredCompanies, activeTab]);
+
+  // Empresa activa (preselecciona la primera visible en escritorio xl:)
+  const activeCompany = useMemo(() => {
+    if (filteredCompanies.length === 0) return null;
+    if (selectedCompanyId) {
+      const found = filteredCompanies.find((c) => c.id === selectedCompanyId);
+      if (found) return found;
     }
+    return filteredCompanies[0];
+  }, [filteredCompanies, selectedCompanyId]);
 
-    const plan = activePlans.find((p) => p.id === planIdValue);
-    if (plan) {
-      setDeltaSecurityStudies(plan.credits ?? 0);
-      setDeltaJobPosts(plan.job_posts_credits ?? 0);
-      setDeltaFeatured(plan.featured_credits ?? 0);
-      setDeltaUrgent(plan.urgent_credits ?? 0);
-      setDeltaFlash(plan.flash_credits ?? 0);
-      setDeltaConfidential(plan.confidential_credits ?? 0);
-      setDurationDays(plan.duration_days ?? 30);
-    }
-  };
-
-  const openRechargeModal = (comp: Company) => {
-    setSelectedCompanyForRecharge(comp);
-    setRechargeError(null);
+  // Inicializar formulario de recarga limpio al cambiar de empresa
+  const resetRechargeFormForCompany = useCallback((comp: Company | null) => {
+    setSelectedPlanId(CUSTOM_RECHARGE_VALUE);
+    setDeltaSecurityStudies(0);
+    setDeltaJobPosts(0);
+    setDeltaFeatured(0);
+    setDeltaUrgent(0);
+    setDeltaFlash(0);
+    setDeltaConfidential(0);
+    setDurationDays(0);
+    setExpiryDateInput(
+      comp?.plan_expires_at && !isExpiredDate(comp.plan_expires_at)
+        ? toDateInputValue(new Date(comp.plan_expires_at))
+        : ""
+    );
     setRechargeNotes("");
+    setRechargeError(null);
+  }, []);
 
-    const matchedPlan = activePlans.find(
-      (p) =>
-        p.id === comp.plan_name ||
-        p.name.toLowerCase() === (comp.plan_name || "").toLowerCase()
-    );
-
-    if (matchedPlan) {
-      setSelectedPlanId(matchedPlan.id);
-      setDeltaSecurityStudies(matchedPlan.credits ?? 0);
-      setDeltaJobPosts(matchedPlan.job_posts_credits ?? 0);
-      setDeltaFeatured(matchedPlan.featured_credits ?? 0);
-      setDeltaUrgent(matchedPlan.urgent_credits ?? 0);
-      setDeltaFlash(matchedPlan.flash_credits ?? 0);
-      setDeltaConfidential(matchedPlan.confidential_credits ?? 0);
-      setDurationDays(matchedPlan.duration_days ?? 30);
-    } else {
-      setSelectedPlanId(CUSTOM_RECHARGE_VALUE);
-      setDeltaSecurityStudies(0);
-      setDeltaJobPosts(0);
-      setDeltaFeatured(0);
-      setDeltaUrgent(0);
-      setDeltaFlash(0);
-      setDeltaConfidential(0);
-      setDurationDays(0);
-    }
-  };
-
-  const openHistoryModal = async (comp: Company) => {
-    setSelectedCompanyForHistory(comp);
+  // Cargar historial real del ledger para una empresa
+  const loadCompanyHistory = useCallback(async (companyId: string) => {
     setHistoryRows([]);
     setHistoryError(null);
     setLoadingHistory(true);
@@ -306,7 +455,7 @@ export default function AdminEmpresasPage() {
       const { data, error } = await supabase
         .from("company_credit_transactions")
         .select("*")
-        .eq("company_id", comp.id)
+        .eq("company_id", companyId)
         .order("created_at", { ascending: false })
         .limit(20);
 
@@ -315,14 +464,123 @@ export default function AdminEmpresasPage() {
           `No se pudo cargar el historial financiero: ${error.message}`
         );
       } else {
-        setHistoryRows(Array.isArray(data) ? (data as CompanyCreditTransaction[]) : []);
+        setHistoryRows(
+          Array.isArray(data) ? (data as CompanyCreditTransaction[]) : []
+        );
       }
     } catch (err: any) {
       setHistoryError(
-        `Error de red al consultar movimientos: ${err?.message || "Intenta nuevamente."}`
+        `Error de red al consultar movimientos: ${
+          err?.message || "Intenta nuevamente."
+        }`
       );
     } finally {
       setLoadingHistory(false);
+    }
+  }, []);
+
+  // Sincronizar formulario + ledger cuando cambia la empresa seleccionada
+  useEffect(() => {
+    if (!activeCompany) {
+      setHistoryRows([]);
+      setHistoryError(null);
+      setLoadingHistory(false);
+      return;
+    }
+
+    resetRechargeFormForCompany(activeCompany);
+
+    let cancelled = false;
+    async function fetchLedger() {
+      if (!activeCompany) return;
+      setHistoryRows([]);
+      setHistoryError(null);
+      setLoadingHistory(true);
+
+      try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+          .from("company_credit_transactions")
+          .select("*")
+          .eq("company_id", activeCompany.id)
+          .order("created_at", { ascending: false })
+          .limit(20);
+
+        if (cancelled) return;
+        if (error) {
+          setHistoryError(
+            `No se pudo cargar el historial financiero: ${error.message}`
+          );
+        } else {
+          setHistoryRows(
+            Array.isArray(data) ? (data as CompanyCreditTransaction[]) : []
+          );
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        setHistoryError(
+          `Error de red al consultar movimientos: ${
+            err?.message || "Intenta nuevamente."
+          }`
+        );
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    }
+
+    fetchLedger();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCompany?.id, resetRechargeFormForCompany]);
+
+  const applyPlanSelection = (planIdValue: string, comp: Company | null) => {
+    setSelectedPlanId(planIdValue);
+    setRechargeError(null);
+
+    if (planIdValue === CUSTOM_RECHARGE_VALUE) {
+      setDurationDays(0);
+      setExpiryDateInput(
+        comp?.plan_expires_at && !isExpiredDate(comp.plan_expires_at)
+          ? toDateInputValue(new Date(comp.plan_expires_at))
+          : ""
+      );
+      return;
+    }
+
+    const plan = activePlans.find((p) => p.id === planIdValue);
+    if (plan) {
+      const days = plan.duration_days ?? 30;
+      setDeltaSecurityStudies(plan.credits ?? 0);
+      setDeltaJobPosts(plan.job_posts_credits ?? 0);
+      setDeltaFeatured(plan.featured_credits ?? 0);
+      setDeltaUrgent(plan.urgent_credits ?? 0);
+      setDeltaFlash(plan.flash_credits ?? 0);
+      setDeltaConfidential(plan.confidential_credits ?? 0);
+      setDurationDays(days);
+      setExpiryDateInput(addDaysToInputDate(comp?.plan_expires_at, days));
+    }
+  };
+
+  const handleExpiryDateChange = (rawDate: string, comp: Company | null) => {
+    setExpiryDateInput(rawDate);
+    setRechargeError(null);
+    if (!rawDate) {
+      setDurationDays(0);
+      return;
+    }
+    const calculatedDays = computeDurationDaysFromDateInput(
+      rawDate,
+      comp?.plan_expires_at
+    );
+    setDurationDays(calculatedDays);
+  };
+
+  const handleSelectCompany = (comp: Company, openMobileModal: boolean) => {
+    setSelectedCompanyId(comp.id);
+    if (openMobileModal) {
+      setMobilePanelOpen(true);
     }
   };
 
@@ -335,10 +593,11 @@ export default function AdminEmpresasPage() {
   // Toggle Verification Switch (validación real en BD sin falsos éxitos)
   const handleToggleVerification = async (companyId: string) => {
     const target = companies.find((c) => c.id === companyId);
-    if (!target) return;
+    if (!target || togglingCompanyId === companyId) return;
 
     const nextStatusForDb = !target.is_verified_company;
     setPageError(null);
+    setTogglingCompanyId(companyId);
 
     try {
       const supabase = createClient();
@@ -373,12 +632,14 @@ export default function AdminEmpresasPage() {
           err?.message || "Intenta nuevamente."
         }`
       );
+    } finally {
+      setTogglingCompanyId(null);
     }
   };
 
   // Handle Atomic RPC Recharge Confirmation
   const handleConfirmRecharge = async () => {
-    if (!selectedCompanyForRecharge) return;
+    if (!activeCompany) return;
 
     const selectedPlanObj =
       selectedPlanId !== CUSTOM_RECHARGE_VALUE
@@ -395,7 +656,7 @@ export default function AdminEmpresasPage() {
 
     if (!selectedPlanObj && totalDelta <= 0 && durationDays <= 0) {
       setRechargeError(
-        "Ingresa al menos una cuota mayor a 0 o selecciona un plan comercial antes de confirmar."
+        "Ingresa al menos una cuota mayor a 0, selecciona un plan comercial o define una nueva fecha de vigencia."
       );
       return;
     }
@@ -403,7 +664,7 @@ export default function AdminEmpresasPage() {
     setIsProcessing(true);
     setRechargeError(null);
 
-    const targetCompany = selectedCompanyForRecharge;
+    const targetCompany = activeCompany;
 
     try {
       const supabase = createClient();
@@ -436,9 +697,10 @@ export default function AdminEmpresasPage() {
       }
 
       const returnedCompany = rpcResult.company || {};
+      let updatedTarget: Company = targetCompany;
       const updated = companies.map((c) => {
         if (c.id === targetCompany.id) {
-          return {
+          updatedTarget = {
             ...c,
             plan_name: returnedCompany.plan_name ?? c.plan_name,
             credits_security_studies:
@@ -457,11 +719,14 @@ export default function AdminEmpresasPage() {
                 ? returnedCompany.plan_expires_at
                 : c.plan_expires_at,
           };
+          return updatedTarget;
         }
         return c;
       });
 
       syncCompanies(updated);
+      resetRechargeFormForCompany(updatedTarget);
+      await loadCompanyHistory(targetCompany.id);
 
       const appliedLabel = selectedPlanObj
         ? `plan "${selectedPlanObj.name}"`
@@ -469,11 +734,13 @@ export default function AdminEmpresasPage() {
       setNotification(
         `Operación aplicada con éxito para "${targetCompany.company_name}" (${appliedLabel}). Saldos actualizados en base de datos.`
       );
-      setSelectedCompanyForRecharge(null);
+      setMobilePanelOpen(false);
       setTimeout(() => setNotification(null), 4500);
     } catch (err: any) {
       setRechargeError(
-        `Error de conexión al ejecutar la recarga: ${err?.message || "Intenta nuevamente."}`
+        `Error de conexión al ejecutar la recarga: ${
+          err?.message || "Intenta nuevamente."
+        }`
       );
     } finally {
       setIsProcessing(false);
@@ -602,6 +869,7 @@ export default function AdminEmpresasPage() {
       }
 
       syncCompanies([finalCompany, ...companies]);
+      setSelectedCompanyId(finalCompany.id);
 
       setIsAddCompanyOpen(false);
       setNewCompanyName("");
@@ -633,364 +901,190 @@ export default function AdminEmpresasPage() {
     }
   };
 
-  const filteredCompanies = companies.filter(
-    (c) =>
-      c.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.nit.includes(searchTerm) ||
-      c.city.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  return (
-    <div className="space-y-6">
-      {/* Toast Notification */}
-      {notification && (
-        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-sm">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
-            <span>{notification}</span>
+  // Render reusable management & ledger panel (used inline on xl: and inside modal on < xl)
+  const renderManagementPanel = (isModal: boolean) => {
+    if (!activeCompany) {
+      return (
+        <div className="p-10 text-center space-y-2.5">
+          <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+            <Coins className="w-5 h-5" strokeWidth={1.75} />
           </div>
-          <button
-            type="button"
-            onClick={() => setNotification(null)}
-            className="text-slate-400 hover:text-white text-xs ml-4 shrink-0"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {/* Error Banner */}
-      {pageError && (
-        <div className="p-3.5 rounded-lg bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between border border-rose-200 shadow-sm">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
-            <span>{pageError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPageError(null)}
-            className="text-rose-600 hover:text-rose-800 text-xs ml-4 shrink-0"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Empresas Clientes & Recarga de Créditos B2B
-          </h1>
-          <p className="text-xs text-slate-500 font-normal">
-            Validación de personería jurídica ante SuperVigilancia, activación del Sello Verificado y asignación de saldos de poligrafía.
+          <h2 className="text-sm font-semibold text-slate-900">
+            Selecciona una empresa para gestionar
+          </h2>
+          <p className="text-xs text-slate-500 leading-relaxed">
+            Haz clic en cualquier empresa de la tabla para asignar un plan
+            corporativo, recargar créditos y auditar el ledger.
           </p>
         </div>
+      );
+    }
 
-        <button
-          type="button"
-          onClick={() => {
-            setCreateCompanyError(null);
-            setIsAddCompanyOpen(true);
-          }}
-          className="h-9 px-4 rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-[0.99]"
-        >
-          <Plus className="w-4 h-4" strokeWidth={1.75} />
-          <span>Registrar Empresa Cliente</span>
-        </button>
-      </div>
+    const contactEmail = ownerEmailById[activeCompany.owner_id] || null;
+    const boostersTotal = getBoostersTotal(activeCompany);
+    const idPrefix = isModal ? "modal-emp" : "inline-emp";
+    const isToggling = togglingCompanyId === activeCompany.id;
 
-      {/* SEARCH AND FILTERS */}
-      <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between">
-        <div className="relative flex-1 w-full max-w-md">
-          <Search
-            className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-            strokeWidth={1.75}
-          />
-          <input
-            type="text"
-            placeholder="Buscar por Razón Social, NIT o Ciudad..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-10 pl-9 pr-3 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
-          />
-        </div>
-
-        <div className="text-xs text-slate-500 font-medium tabular-nums">
-          Mostrando <strong className="text-slate-800 font-semibold">{filteredCompanies.length}</strong> de{" "}
-          {companies.length} empresas registradas
-        </div>
-      </div>
-
-      {/* COMPANIES TABLE */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-xs">
-            <thead className="bg-slate-50/80 border-b border-slate-200/90 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-              <tr>
-                <th className="py-3 px-4">Empresa / Razón Social</th>
-                <th className="py-3 px-4">NIT & Licencia SuperVigilancia</th>
-                <th className="py-3 px-4">Ciudad Principal</th>
-                <th className="py-3 px-4">Sello Verificado</th>
-                <th className="py-3 px-4">Plan y Vigencia</th>
-                <th className="py-3 px-4">Saldos Disponibles</th>
-                <th className="py-3 px-4 text-right">Acción B2B</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredCompanies.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    No se encontraron empresas con ese criterio de búsqueda.
-                  </td>
-                </tr>
-              ) : (
-                filteredCompanies.map((comp) => {
-                  const formattedExpiry = formatShortDate(comp.plan_expires_at);
-                  const expired = isExpiredDate(comp.plan_expires_at);
-                  const jobPostsBalance = comp.credits_job_posts ?? 0;
-                  const featuredBalance = comp.credits_featured ?? 0;
-                  const urgentBalance = comp.credits_urgent ?? 0;
-                  const flashBalance = comp.credits_flash ?? 0;
-                  const confidentialBalance = comp.credits_confidential ?? 0;
-
-                  return (
-                    <tr key={comp.id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* Company Name */}
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                          <span>{comp.company_name}</span>
-                          {comp.is_verified_company && (
-                            <span
-                              title="Empresa Verificada SuperVigilancia"
-                              className="inline-flex items-center text-emerald-600"
-                            >
-                              <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
-                          Contacto: {comp.contact_person} ({comp.contact_phone})
-                        </div>
-                      </td>
-
-                      {/* NIT & License */}
-                      <td className="py-3 px-4">
-                        <div className="font-mono text-xs font-semibold text-slate-800 tabular-nums">
-                          {comp.nit}
-                        </div>
-                        <div className="text-[10px] text-slate-500 tabular-nums">
-                          {comp.supervigilancia_license || "Sin licencia cargada"}
-                        </div>
-                      </td>
-
-                      {/* City */}
-                      <td className="py-3 px-4 text-slate-700 font-medium">
-                        {comp.city}
-                      </td>
-
-                      {/* Control 1: Verification Switch */}
-                      <td className="py-3 px-4">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleVerification(comp.id)}
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors border ${
-                            comp.is_verified_company
-                              ? "bg-emerald-50/80 text-emerald-700 border-emerald-200/70 hover:bg-emerald-100/80"
-                              : "bg-slate-100 text-slate-500 border-slate-200/80 hover:bg-slate-200"
-                          }`}
-                          title="Clic para cambiar estado de verificación oficial"
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              comp.is_verified_company ? "bg-emerald-500" : "bg-slate-400"
-                            }`}
-                          />
-                          <span>{comp.is_verified_company ? "Verificada" : "Sin Validar"}</span>
-                        </button>
-                      </td>
-
-                      {/* Plan Name & Expiry */}
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-800 text-xs leading-tight">
-                          {resolvePlanDisplayName(comp.plan_name)}
-                        </div>
-                        {formattedExpiry ? (
-                          <div
-                            className={`mt-1 inline-flex items-center gap-1 text-[10px] font-medium tabular-nums ${
-                              expired ? "text-rose-600" : "text-slate-500"
-                            }`}
-                          >
-                            <Calendar className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                            <span>
-                              {expired ? "Vencido:" : "Vigente hasta:"} {formattedExpiry}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-0.5 text-[10px] text-slate-400">
-                            Sin vigencia definida
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Credits Summary */}
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
-                            <span
-                              className={`font-semibold ${
-                                (comp.credits_security_studies ?? 0) > 0
-                                  ? "text-emerald-700"
-                                  : "text-rose-700"
-                              }`}
-                            >
-                              Estudios: {comp.credits_security_studies ?? 0}
-                            </span>
-                            <span className="text-slate-300">|</span>
-                            <span className="font-semibold text-slate-800">
-                              Vacantes: {jobPostsBalance}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 font-mono tabular-nums">
-                            <span>Dest: {featuredBalance}</span>
-                            <span>Urg: {urgentBalance}</span>
-                            <span>Flash: {flashBalance}</span>
-                            <span>Conf: {confidentialBalance}</span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Control 2: History & Recharge Buttons */}
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openHistoryModal(comp)}
-                            className="h-8 px-2.5 rounded-md border border-slate-200/90 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-                          >
-                            <History className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                            <span>Historial</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openRechargeModal(comp)}
-                            className="btn-primary text-xs h-8 px-3 inline-flex items-center gap-1.5 font-medium"
-                          >
-                            <Coins className="w-3.5 h-3.5" strokeWidth={1.75} />
-                            <span>Recargar</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* RECHARGE CREDITS MODAL */}
-      {selectedCompanyForRecharge && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Recarga de paquete B2B"
-        >
-          <div className="bg-white border border-slate-200/90 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-5">
-            {/* Header */}
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 flex items-center justify-center text-[#0B3B70]">
-                  <Coins className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                    Recarga de Créditos y Asignación de Plan B2B
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {selectedCompanyForRecharge.company_name} (NIT: {selectedCompanyForRecharge.nit})
-                  </p>
-                </div>
+    return (
+      <>
+        {/* CABECERA DEL PANEL */}
+        <div className="p-5 border-b border-slate-200 space-y-3 bg-white">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#005DA4] block">
+                Gestionar Créditos y Plan
+              </span>
+              <h2 className="text-base font-semibold text-slate-900 tracking-tight truncate mt-0.5">
+                {activeCompany.company_name}
+              </h2>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500 mt-1">
+                <span className="font-mono tabular-nums font-medium text-slate-700">
+                  NIT {activeCompany.nit}
+                </span>
+                <span className="text-slate-300">·</span>
+                <span>{activeCompany.city}</span>
               </div>
+            </div>
+
+            {isModal && (
               <button
                 type="button"
                 disabled={isProcessing}
-                onClick={() => setSelectedCompanyForRecharge(null)}
-                aria-label="Cerrar modal de recarga"
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                onClick={() => setMobilePanelOpen(false)}
+                aria-label="Cerrar panel de gestión"
+                className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
-            </div>
-
-            {rechargeError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
-                <span>{rechargeError}</span>
-              </div>
             )}
+          </div>
 
-            {/* Current Balance */}
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Saldos actuales
-                </span>
-                <span className="text-[11px] text-slate-600 font-medium">
-                  Plan: {resolvePlanDisplayName(selectedCompanyForRecharge.plan_name)}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Estudios</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_security_studies ?? 0}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Vacantes</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_job_posts ?? 0}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Destacadas</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_featured ?? 0}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Urgentes</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_urgent ?? 0}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Flash</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_flash ?? 0}
-                  </strong>
-                </div>
-                <div className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-200/70">
-                  <span className="text-slate-500 font-sans">Confidenciales</span>
-                  <strong className="text-slate-900">
-                    {selectedCompanyForRecharge.credits_confidential ?? 0}
-                  </strong>
-                </div>
-              </div>
+          <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <Mail
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span className="truncate">
+                {contactEmail || activeCompany.contact_person || "Sin correo registrado"}
+              </span>
+            </span>
+            {activeCompany.contact_phone && (
+              <span className="font-mono tabular-nums text-slate-500">
+                {activeCompany.contact_phone}
+              </span>
+            )}
+          </div>
+
+          {/* Toggle real de Verificación NIT */}
+          <label
+            htmlFor={`${idPrefix}-verified-toggle`}
+            className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+              activeCompany.is_verified_company
+                ? "bg-emerald-50 border-emerald-200/70"
+                : "bg-slate-50 border-slate-200 hover:bg-slate-100/70"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck
+                className={`w-4 h-4 shrink-0 ${
+                  activeCompany.is_verified_company
+                    ? "text-emerald-700"
+                    : "text-slate-400"
+                }`}
+                strokeWidth={1.75}
+              />
+              <span className="text-xs font-semibold text-slate-900 truncate">
+                Empresa Verificada (NIT)
+              </span>
+            </div>
+            <input
+              id={`${idPrefix}-verified-toggle`}
+              type="checkbox"
+              checked={Boolean(activeCompany.is_verified_company)}
+              disabled={isToggling}
+              onChange={() => handleToggleVerification(activeCompany.id)}
+              className="w-4 h-4 rounded border-slate-300 text-[#005DA4] focus:ring-[#005DA4] cursor-pointer disabled:opacity-50"
+            />
+          </label>
+        </div>
+
+        {/* CUERPO DEL PANEL */}
+        <div className="p-5 space-y-5 overflow-y-auto flex-1">
+          {rechargeError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200/70 text-xs text-rose-800 flex items-start gap-2">
+              <AlertCircle
+                className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <span>{rechargeError}</span>
+            </div>
+          )}
+
+          {/* MINI-GRID DE 3 COLUMNAS: SALDOS ACTUALES REALES */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Saldos Actuales
+              </span>
+              <span className="text-[11px] font-medium text-slate-600">
+                Plan: {resolvePlanDisplayName(activeCompany.plan_name)}
+              </span>
             </div>
 
-            {/* Plan Selection */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">
+                  Vacantes
+                </span>
+                <strong className="mt-1 text-lg font-bold text-slate-900 font-mono tabular-nums block leading-none">
+                  {activeCompany.credits_job_posts ?? 0}
+                </strong>
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">
+                  Estudios
+                </span>
+                <strong className="mt-1 text-lg font-bold text-[#005DA4] font-mono tabular-nums block leading-none">
+                  {activeCompany.credits_security_studies ?? 0}
+                </strong>
+              </div>
+
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                <span className="text-[11px] text-slate-500 block">
+                  Potenciadores
+                </span>
+                <strong className="mt-1 text-lg font-bold text-slate-900 font-mono tabular-nums block leading-none">
+                  {boostersTotal}
+                </strong>
+                <span className="mt-1 text-[10px] font-mono tabular-nums text-slate-500 block">
+                  D:{activeCompany.credits_featured ?? 0} U:
+                  {activeCompany.credits_urgent ?? 0} F:
+                  {activeCompany.credits_flash ?? 0} C:
+                  {activeCompany.credits_confidential ?? 0}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* FORMULARIO DE RECARGA AUDITABLE */}
+          <div className="space-y-4 pt-4 border-t border-slate-200">
+            {/* Selector de Plan Corporativo */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 block">
-                Plan Comercial Facturado
+              <label
+                htmlFor={`${idPrefix}-plan-select`}
+                className="text-xs font-semibold text-slate-900 block"
+              >
+                Plan Corporativo
               </label>
               <select
+                id={`${idPrefix}-plan-select`}
                 value={selectedPlanId}
-                onChange={(e) => applyPlanSelection(e.target.value)}
-                className="w-full h-10 text-xs px-3 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] font-medium"
+                onChange={(e) =>
+                  applyPlanSelection(e.target.value, activeCompany)
+                }
+                className="w-full h-9 text-xs px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-medium"
               >
                 <option value={CUSTOM_RECHARGE_VALUE}>
                   Recarga personalizada (sin cambiar plan)
@@ -1001,243 +1095,260 @@ export default function AdminEmpresasPage() {
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-slate-500">
-                Al elegir un plan se precargan automáticamente sus cuotas y vigencia. Puedes ajustar cualquier campo antes de confirmar.
-              </p>
             </div>
 
-            {/* Deltas Grid */}
-            <div className="space-y-2">
-              <span className="text-xs font-semibold text-slate-700 block">
-                Créditos a Acreditar (Deltas) y Vigencia
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Estudios / Poligrafía
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000}
-                    value={deltaSecurityStudies}
-                    onChange={(e) => setDeltaSecurityStudies(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
-                  />
-                </div>
+            {/* Fecha de vencimiento */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={`${idPrefix}-expiry-date`}
+                  className="text-xs font-semibold text-slate-900"
+                >
+                  Fecha de Vencimiento del Plan
+                </label>
+                {durationDays > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums font-medium text-[#005DA4] bg-[#EFF6FF] border border-blue-200/70 px-2 py-0.5 rounded-md whitespace-nowrap">
+                    +{durationDays} días
+                  </span>
+                )}
+              </div>
+              <input
+                id={`${idPrefix}-expiry-date`}
+                type="date"
+                value={expiryDateInput}
+                onChange={(e) =>
+                  handleExpiryDateChange(e.target.value, activeCompany)
+                }
+                className="w-full h-9 text-xs font-mono tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+              />
+            </div>
 
+            {/* Grid de 2 columnas para sumar las 6 bolsas */}
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-slate-900 block">
+                Sumar Créditos por Bolsa (Deltas)
+              </span>
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Vacantes Estándar
+                  <label
+                    htmlFor={`${idPrefix}-delta-jobs`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Vacantes
                   </label>
                   <input
+                    id={`${idPrefix}-delta-jobs`}
                     type="number"
                     min={0}
                     max={5000}
                     value={deltaJobPosts}
-                    onChange={(e) => setDeltaJobPosts(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                    onChange={(e) =>
+                      setDeltaJobPosts(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Ofertas Destacadas
+                  <label
+                    htmlFor={`${idPrefix}-delta-studies`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Estudios de Confiabilidad
                   </label>
                   <input
+                    id={`${idPrefix}-delta-studies`}
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={deltaSecurityStudies}
+                    onChange={(e) =>
+                      setDeltaSecurityStudies(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`${idPrefix}-delta-featured`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Destacadas
+                  </label>
+                  <input
+                    id={`${idPrefix}-delta-featured`}
                     type="number"
                     min={0}
                     max={1000}
                     value={deltaFeatured}
-                    onChange={(e) => setDeltaFeatured(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                    onChange={(e) =>
+                      setDeltaFeatured(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Se Precisa Urgente
+                  <label
+                    htmlFor={`${idPrefix}-delta-urgent`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Urgentes
                   </label>
                   <input
+                    id={`${idPrefix}-delta-urgent`}
                     type="number"
                     min={0}
                     max={1000}
                     value={deltaUrgent}
-                    onChange={(e) => setDeltaUrgent(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                    onChange={(e) =>
+                      setDeltaUrgent(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Publicación Flash
+                  <label
+                    htmlFor={`${idPrefix}-delta-flash`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Flash
                   </label>
                   <input
+                    id={`${idPrefix}-delta-flash`}
                     type="number"
                     min={0}
                     max={1000}
                     value={deltaFlash}
-                    onChange={(e) => setDeltaFlash(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                    onChange={(e) =>
+                      setDeltaFlash(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Vacantes Confidenciales
+                  <label
+                    htmlFor={`${idPrefix}-delta-confidential`}
+                    className="text-[11px] font-medium text-slate-600 block mb-1"
+                  >
+                    Confidenciales
                   </label>
                   <input
+                    id={`${idPrefix}-delta-confidential`}
                     type="number"
                     min={0}
                     max={1000}
                     value={deltaConfidential}
-                    onChange={(e) => setDeltaConfidential(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                    Vigencia a sumar (días)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={3650}
-                    value={durationDays}
-                    onChange={(e) => setDurationDays(parseIntSafe(e.target.value))}
-                    className="w-full h-9 text-xs font-mono font-semibold px-3 rounded-lg border border-slate-300 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                    onChange={(e) =>
+                      setDeltaConfidential(parseIntSafe(e.target.value))
+                    }
+                    className="w-full h-9 text-xs font-mono font-semibold tabular-nums px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Payment Reference / Notes */}
+            {/* Referencia de pago / Nota contable */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700 block">
-                Nota o Referencia de Pago (Auditoría Financiera)
+              <label
+                htmlFor={`${idPrefix}-notes`}
+                className="text-xs font-semibold text-slate-900 block"
+              >
+                Referencia de pago / Nota contable
               </label>
               <input
+                id={`${idPrefix}-notes`}
                 type="text"
                 value={rechargeNotes}
                 onChange={(e) => setRechargeNotes(e.target.value)}
                 placeholder="Ej: Factura #1042 / Transferencia Bancolombia"
-                className="w-full h-10 text-xs px-3.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4]"
+                className="w-full h-9 text-xs px-3 rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
               />
             </div>
-
-            {/* Action Buttons */}
-            <div className="flex gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={() => setSelectedCompanyForRecharge(null)}
-                className="w-1/3 h-10 text-xs rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-all active:scale-[0.99]"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isProcessing}
-                onClick={handleConfirmRecharge}
-                className="w-2/3 h-10 text-xs font-semibold rounded-full bg-[#0B3B70] hover:bg-[#082B54] disabled:opacity-60 text-white shadow-sm transition-all active:scale-[0.99]"
-              >
-                {isProcessing ? "Procesando acreditación..." : "Confirmar Recarga Atómica"}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
 
-      {/* FINANCIAL HISTORY MODAL */}
-      {selectedCompanyForHistory && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Historial de movimientos de ${selectedCompanyForHistory.company_name}`}
-        >
-          <div className="bg-white border border-slate-200/90 rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-5">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
-                  <History className="w-5 h-5 text-slate-700" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 tracking-tight">
-                    Historial Financiero de Créditos
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {selectedCompanyForHistory.company_name} (Últimos 20 movimientos)
-                  </p>
-                </div>
+          {/* BLOQUE COMPACTO: ÚLTIMOS MOVIMIENTOS (LEDGER) */}
+          <div className="space-y-2.5 pt-4 border-t border-slate-200">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <History
+                  className="w-3.5 h-3.5 text-slate-500"
+                  strokeWidth={1.75}
+                />
+                <h3 className="text-xs font-semibold text-slate-900">
+                  Últimos Movimientos (Ledger)
+                </h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCompanyForHistory(null)}
-                aria-label="Cerrar historial de créditos"
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
-              >
-                <X className="w-4 h-4" strokeWidth={1.75} />
-              </button>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                {historyRows.length} reg.
+              </span>
             </div>
 
             {loadingHistory ? (
-              <div className="py-10 text-center text-xs text-slate-500">
+              <div className="py-5 text-center text-xs text-slate-500 bg-slate-50 rounded-lg border border-slate-200/80">
                 Consultando movimientos en Supabase...
               </div>
             ) : historyError ? (
-              <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200/70 text-xs text-rose-800 flex items-start gap-2">
+                <AlertCircle
+                  className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                  strokeWidth={1.75}
+                />
                 <span>{historyError}</span>
               </div>
             ) : historyRows.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <FileText className="w-8 h-8 text-slate-300 mx-auto" strokeWidth={1.75} />
+              <div className="py-5 px-4 text-center space-y-1 bg-slate-50 rounded-lg border border-slate-200/80">
+                <FileText
+                  className="w-5 h-5 text-slate-400 mx-auto"
+                  strokeWidth={1.75}
+                />
                 <p className="text-xs text-slate-500">
-                  Esta empresa aún no registra movimientos de créditos o asignaciones de plan.
+                  Esta empresa aún no registra movimientos en el ledger.
                 </p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden max-h-56 overflow-y-auto">
                 {historyRows.map((tx) => {
                   const deltas = [
-                    { label: "Estudios", value: tx.delta_security_studies },
-                    { label: "Vacantes", value: tx.delta_job_posts },
-                    { label: "Destacadas", value: tx.delta_featured },
-                    { label: "Urgentes", value: tx.delta_urgent },
+                    { label: "Vac.", value: tx.delta_job_posts },
+                    { label: "Est.", value: tx.delta_security_studies },
+                    { label: "Dest.", value: tx.delta_featured },
+                    { label: "Urg.", value: tx.delta_urgent },
                     { label: "Flash", value: tx.delta_flash },
-                    { label: "Confidenciales", value: tx.delta_confidential },
+                    { label: "Conf.", value: tx.delta_confidential },
                   ].filter((d) => Number(d.value || 0) !== 0);
 
                   return (
                     <div
                       key={tx.id}
-                      className="p-3.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2 text-xs"
+                      className="p-3 bg-white space-y-1.5 text-xs"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900 truncate">
                           {formatTransactionType(tx.transaction_type)}
                         </span>
-                        <span className="text-[11px] text-slate-500 font-mono tabular-nums">
+                        <span className="text-[10px] text-slate-500 font-mono tabular-nums whitespace-nowrap shrink-0">
                           {formatDateTime(tx.created_at)}
                         </span>
                       </div>
 
                       {deltas.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-1.5">
                           {deltas.map((d) => {
                             const isPositive = d.value > 0;
                             return (
                               <span
                                 key={d.label}
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[11px] font-semibold tabular-nums border ${
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold tabular-nums border whitespace-nowrap ${
                                   isPositive
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200/70"
-                                    : "bg-rose-50 text-rose-700 border-rose-200/70"
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200/70"
+                                    : "bg-rose-50 text-rose-800 border-rose-200/70"
                                 }`}
                               >
-                                {d.label}: {isPositive ? `+${d.value}` : d.value}
+                                {d.label} {isPositive ? `+${d.value}` : d.value}
                               </span>
                             );
                           })}
@@ -1245,8 +1356,8 @@ export default function AdminEmpresasPage() {
                       )}
 
                       {tx.notes && (
-                        <p className="text-[11px] text-slate-600 pt-1 border-t border-slate-200/60">
-                          Nota: {tx.notes}
+                        <p className="text-[11px] text-slate-500 leading-snug">
+                          {tx.notes}
                         </p>
                       )}
                     </div>
@@ -1254,42 +1365,499 @@ export default function AdminEmpresasPage() {
                 })}
               </div>
             )}
+          </div>
+        </div>
 
-            <div className="pt-2 flex justify-end">
+        {/* PIE FIJO */}
+        <div className="bg-slate-50 border-t border-slate-200 p-5 flex items-center justify-end gap-3 mt-auto shrink-0">
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={() => {
+              resetRechargeFormForCompany(activeCompany);
+              if (isModal) setMobilePanelOpen(false);
+            }}
+            className="h-9 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50"
+          >
+            {isModal ? "Cancelar" : "Limpiar"}
+          </button>
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={handleConfirmRecharge}
+            className="h-9 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+          >
+            <Coins className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>
+              {isProcessing ? "Procesando..." : "Aplicar Recarga"}
+            </span>
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <div className="min-w-0 flex flex-col">
+      {/* HEADER SUPERIOR BLANCO STICKY */}
+      <header className="sticky top-0 z-20 min-h-16 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 leading-tight">
+            Empresas y Créditos B2B
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Verificación NIT, control de planes corporativos y recargas auditables
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {/* Buscador compacto */}
+          <div className="relative flex-1 sm:flex-initial sm:w-64 min-w-[200px]">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              placeholder="Razón social o NIT..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Buscar empresas por razón social o NIT"
+              className="w-full h-9 pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] transition-colors"
+            />
+            {searchTerm && (
               <button
                 type="button"
-                onClick={() => setSelectedCompanyForHistory(null)}
-                className="h-9 px-4 text-xs rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition-colors"
+                onClick={() => setSearchTerm("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
-                Cerrar Historial
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
               </button>
+            )}
+          </div>
+
+          {/* NotificationBell real en escritorio */}
+          {adminUserId && (
+            <div className="hidden lg:flex items-center shrink-0">
+              <NotificationBell userId={adminUserId} />
             </div>
+          )}
+
+          {/* Botón Primario Registrar Empresa */}
+          <button
+            type="button"
+            onClick={() => {
+              setCreateCompanyError(null);
+              setIsAddCompanyOpen(true);
+            }}
+            className="h-9 px-3.5 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <Plus className="w-4 h-4" strokeWidth={1.75} />
+            <span>Registrar Empresa</span>
+          </button>
+        </div>
+      </header>
+
+      {/* CONTENEDOR INTERNO */}
+      <div className="p-4 sm:p-6 flex flex-col gap-6 min-w-0">
+        {/* Toast Notification */}
+        {notification && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-medium flex items-center justify-between gap-3 border border-emerald-200/70">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2
+                className="w-4 h-4 text-emerald-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>{notification}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotification(null)}
+              className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold whitespace-nowrap"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {/* Error Banner */}
+        {pageError && (
+          <div className="p-3.5 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between gap-3 border border-rose-200/70">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle
+                className="w-4 h-4 text-rose-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>{pageError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPageError(null)}
+              className="text-rose-700 hover:text-rose-900 text-xs font-semibold whitespace-nowrap"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {/* FILA DE 4 KPIs B2B REALES */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {/* KPI 1: Empresas Registradas */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Empresas Registradas
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                <Building2 className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.total}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Cuentas corporativas en plataforma
+            </p>
+          </div>
+
+          {/* KPI 2: Empresas Verificadas (NIT) */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Empresas Verificadas (NIT)
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.verified}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              <span className="text-emerald-700 font-medium">
+                {kpis.verifiedPct}%
+              </span>{" "}
+              del total registrado
+            </p>
+          </div>
+
+          {/* KPI 3: Créditos de Estudios Activos */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Créditos de Estudios Activos
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.activeStudyCredits}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Saldo consolidado disponible
+            </p>
+          </div>
+
+          {/* KPI 4: Planes Corporativos Vigentes */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Planes Corporativos Vigentes
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/70 text-amber-700 flex items-center justify-center shrink-0">
+                <Layers className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.activeCorporatePlans}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Suscripciones con vigencia activa
+            </p>
+          </div>
+        </div>
+
+        {/* ÁREA PRINCIPAL: TABLA B2B + PANEL LATERAL */}
+        <div className="flex flex-col xl:flex-row items-start gap-6 min-w-0">
+          {/* IZQUIERDA: PESTAÑAS Y TABLA RESPONSIVA */}
+          <section className="w-full xl:flex-1 min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            {/* Barra superior de pestañas + contador */}
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="tablist"
+                aria-label="Filtrar empresas"
+              >
+                {(
+                  [
+                    { key: "todas", label: "Todas", count: tabCounts.todas },
+                    {
+                      key: "verificadas",
+                      label: "Verificadas",
+                      count: tabCounts.verificadas,
+                    },
+                    {
+                      key: "sin_verificar",
+                      label: "Sin Verificar",
+                      count: tabCounts.sin_verificar,
+                    },
+                    {
+                      key: "plan_activo",
+                      label: "Con Plan Activo",
+                      count: tabCounts.plan_activo,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(tab.key)}
+                      className={`h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors border ${
+                        active
+                          ? "bg-[#EFF6FF] text-[#005DA4] border-blue-200/70 font-semibold"
+                          : "bg-white text-slate-600 border-transparent hover:bg-slate-50 hover:text-slate-900 font-medium"
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                          active
+                            ? "bg-white text-[#005DA4]"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                {filteredCompanies.length}{" "}
+                {filteredCompanies.length === 1 ? "empresa" : "empresas"}
+              </span>
+            </div>
+
+            {/* Tabla Responsiva */}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Empresa</th>
+                    <th className="py-3 px-4">Verificación</th>
+                    <th className="py-3 px-4">Plan y Vigencia</th>
+                    <th className="py-3 px-4">Saldos</th>
+                    <th className="py-3 px-4 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {isLoading ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-12 px-4 text-center text-slate-500 text-xs"
+                      >
+                        Cargando empresas registradas desde Supabase...
+                      </td>
+                    </tr>
+                  ) : filteredCompanies.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-12 px-4 text-center text-slate-500 text-xs"
+                      >
+                        No se encontraron empresas con este filtro o criterio de
+                        búsqueda.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCompanies.map((comp) => {
+                      const isRowActive = activeCompany?.id === comp.id;
+                      const formattedExpiry = formatShortDate(
+                        comp.plan_expires_at
+                      );
+                      const expired = isExpiredDate(comp.plan_expires_at);
+                      const jobPostsBalance = comp.credits_job_posts ?? 0;
+                      const studiesBalance = comp.credits_security_studies ?? 0;
+                      const boostersTotal = getBoostersTotal(comp);
+
+                      return (
+                        <tr
+                          key={comp.id}
+                          onClick={() => handleSelectCompany(comp, true)}
+                          className={`transition-colors cursor-pointer ${
+                            isRowActive
+                              ? "bg-slate-50"
+                              : "bg-white hover:bg-slate-50/70"
+                          }`}
+                        >
+                          {/* Empresa (Razón social, NIT y ciudad) */}
+                          <td
+                            className={`py-3.5 px-4 border-l-2 ${
+                              isRowActive
+                                ? "border-l-[#005DA4]"
+                                : "border-l-transparent"
+                            }`}
+                          >
+                            <div className="font-semibold text-slate-900">
+                              {comp.company_name}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 flex flex-wrap items-center gap-x-2">
+                              <span>NIT {comp.nit}</span>
+                              <span className="text-slate-300 font-sans">·</span>
+                              <span className="font-sans">{comp.city}</span>
+                            </div>
+                          </td>
+
+                          {/* Verificación */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {comp.is_verified_company ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/70 whitespace-nowrap">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                Verificada
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                                Pendiente
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Plan y Vigencia */}
+                          <td className="py-3.5 px-4">
+                            <div className="font-semibold text-slate-800 leading-tight">
+                              {resolvePlanDisplayName(comp.plan_name)}
+                            </div>
+                            {formattedExpiry ? (
+                              <div
+                                className={`mt-1 inline-flex items-center gap-1 text-[11px] font-mono tabular-nums whitespace-nowrap ${
+                                  expired ? "text-rose-700" : "text-slate-500"
+                                }`}
+                              >
+                                <Calendar
+                                  className="w-3 h-3 shrink-0"
+                                  strokeWidth={1.75}
+                                />
+                                <span>
+                                  {expired ? "Vencido" : "Hasta"}{" "}
+                                  {formattedExpiry}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="mt-0.5 text-[11px] text-slate-400">
+                                Sin vigencia
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Saldos (Vac., Est. y Potenciadores) */}
+                          <td className="py-3.5 px-4">
+                            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-medium whitespace-nowrap">
+                                Vac. {jobPostsBalance}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-semibold whitespace-nowrap ${
+                                  studiesBalance > 0
+                                    ? "bg-[#EFF6FF] text-[#005DA4]"
+                                    : "bg-rose-50 text-rose-800"
+                                }`}
+                              >
+                                Est. {studiesBalance}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap">
+                                Pot. {boostersTotal}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Acciones */}
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSelectCompany(comp, true);
+                              }}
+                              className={`h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
+                                isRowActive
+                                  ? "bg-[#EFF6FF] text-[#005DA4] border-blue-200/70 font-semibold"
+                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300"
+                              }`}
+                            >
+                              Recargar / Gestionar
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* DERECHA: PANEL LATERAL EN ESCRITORIO (xl:) */}
+          <aside className="hidden xl:flex w-[440px] shrink-0 bg-white border border-slate-200 rounded-xl overflow-hidden flex-col sticky top-20 max-h-[calc(100vh-6rem)]">
+            {renderManagementPanel(false)}
+          </aside>
+        </div>
+      </div>
+
+      {/* DRAWER / MODAL ACCESIBLE EN PANTALLAS < xl */}
+      {mobilePanelOpen && activeCompany && (
+        <div
+          className="xl:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Gestionar créditos y plan de ${activeCompany.company_name}`}
+        >
+          <div
+            className="fixed inset-0"
+            onClick={() => !isProcessing && setMobilePanelOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-lg max-h-[90vh] bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col">
+            {renderManagementPanel(true)}
           </div>
         </div>
       )}
 
-      {/* ADD COMPANY MODAL */}
+      {/* MODAL REGISTRAR NUEVA EMPRESA */}
       {isAddCompanyOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Registrar nueva empresa de seguridad"
         >
+          <div
+            className="fixed inset-0"
+            onClick={() => !isCreatingCompany && setIsAddCompanyOpen(false)}
+            aria-hidden="true"
+          />
           <form
             onSubmit={handleCreateCompany}
-            className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 space-y-4"
+            className="relative z-10 bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl flex flex-col"
           >
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#005DA4]/20 text-[#0B3B70] flex items-center justify-center">
-                  <Building2 className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
+            <div className="p-5 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" strokeWidth={1.75} />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
                     Registrar Nueva Empresa de Seguridad
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     Apertura de cuenta corporativa en FuerzaVerificada
                   </p>
                 </div>
@@ -1299,133 +1867,148 @@ export default function AdminEmpresasPage() {
                 disabled={isCreatingCompany}
                 onClick={() => setIsAddCompanyOpen(false)}
                 aria-label="Cerrar modal de registro de empresa"
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" strokeWidth={1.75} />
               </button>
             </div>
 
-            {createCompanyError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
-                <span>{createCompanyError}</span>
-              </div>
-            )}
+            <div className="p-5 space-y-4">
+              {createCompanyError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200/70 text-xs text-rose-800 flex items-start gap-2">
+                  <AlertCircle
+                    className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                    strokeWidth={1.75}
+                  />
+                  <span>{createCompanyError}</span>
+                </div>
+              )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="sm:col-span-2">
-                <label className="font-medium text-slate-700 block mb-1">
-                  Razón Social / Nombre Comercial *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej. Seguridad Nacional Proteger Ltda."
-                  value={newCompanyName}
-                  onChange={(e) => setNewCompanyName(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="sm:col-span-2">
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Razón Social / Nombre Comercial *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ej. Seguridad Nacional Proteger Ltda."
+                    value={newCompanyName}
+                    onChange={(e) => setNewCompanyName(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+                  />
+                </div>
 
-              <div>
-                <label className="font-medium text-slate-700 block mb-1">
-                  NIT (Con dígito de verificación) *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="860.123.456-7"
-                  value={newCompanyNit}
-                  onChange={(e) => setNewCompanyNit(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono tabular-nums"
-                />
-              </div>
+                <div>
+                  <label className="font-medium text-slate-700 block mb-1">
+                    NIT (Con dígito de verificación) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="860.123.456-7"
+                    value={newCompanyNit}
+                    onChange={(e) => setNewCompanyNit(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-mono tabular-nums"
+                  />
+                </div>
 
-              <div>
-                <label className="font-medium text-slate-700 block mb-1">
-                  Ciudad Principal
-                </label>
-                <select
-                  value={newCompanyCity}
-                  onChange={(e) => setNewCompanyCity(e.target.value)}
-                  className="w-full h-10 px-3 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-medium"
-                >
-                  <option value="Bogotá D.C.">Bogotá D.C.</option>
-                  <option value="Medellín">Medellín</option>
-                  <option value="Cali">Cali</option>
-                  <option value="Barranquilla">Barranquilla</option>
-                  <option value="Bucaramanga">Bucaramanga</option>
-                </select>
-              </div>
+                <div>
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Ciudad Principal
+                  </label>
+                  <select
+                    value={newCompanyCity}
+                    onChange={(e) => setNewCompanyCity(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-medium"
+                  >
+                    <option value="Bogotá D.C.">Bogotá D.C.</option>
+                    <option value="Medellín">Medellín</option>
+                    <option value="Cali">Cali</option>
+                    <option value="Barranquilla">Barranquilla</option>
+                    <option value="Bucaramanga">Bucaramanga</option>
+                  </select>
+                </div>
 
-              <div className="sm:col-span-2">
-                <label className="font-medium text-slate-700 block mb-1">
-                  Resolución / Licencia SuperVigilancia
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej. Licencia SV-01452 de 2023"
-                  value={newCompanyLicense}
-                  onChange={(e) => setNewCompanyLicense(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 tabular-nums"
-                />
-              </div>
+                <div className="sm:col-span-2">
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Resolución / Licencia SuperVigilancia
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Licencia SV-01452 de 2023"
+                    value={newCompanyLicense}
+                    onChange={(e) => setNewCompanyLicense(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] tabular-nums"
+                  />
+                </div>
 
-              <div>
-                <label className="font-medium text-slate-700 block mb-1">
-                  Persona de Contacto (RRHH / Operaciones)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej. Dra. Natalia Gómez"
-                  value={newCompanyContact}
-                  onChange={(e) => setNewCompanyContact(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
-                />
-              </div>
+                <div>
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Persona de Contacto (RRHH / Operaciones)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Dra. Natalia Gómez"
+                    value={newCompanyContact}
+                    onChange={(e) => setNewCompanyContact(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+                  />
+                </div>
 
-              <div>
-                <label className="font-medium text-slate-700 block mb-1">
-                  Teléfono / WhatsApp Corporativo
-                </label>
-                <input
-                  type="text"
-                  placeholder="3150000000"
-                  value={newCompanyPhone}
-                  onChange={(e) => setNewCompanyPhone(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono tabular-nums"
-                />
-              </div>
+                <div>
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Teléfono / WhatsApp Corporativo
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="3150000000"
+                    value={newCompanyPhone}
+                    onChange={(e) => setNewCompanyPhone(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-mono tabular-nums"
+                  />
+                </div>
 
-              <div>
-                <label className="font-medium text-slate-700 block mb-1">
-                  Créditos Iniciales de Poligrafía/Visita
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={newCompanyInitialCredits}
-                  onChange={(e) => setNewCompanyInitialCredits(parseInt(e.target.value, 10) || 0)}
-                  className="w-full h-10 px-3.5 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono font-semibold tabular-nums"
-                />
+                <div className="sm:col-span-2">
+                  <label className="font-medium text-slate-700 block mb-1">
+                    Créditos Iniciales de Estudios de Confiabilidad
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={newCompanyInitialCredits}
+                    onChange={(e) =>
+                      setNewCompanyInitialCredits(
+                        parseInt(e.target.value, 10) || 0
+                      )
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-mono font-semibold tabular-nums"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    La empresa se crea con 0 créditos base y cualquier saldo
+                    inicial se acredita mediante la RPC auditable del ledger.
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="flex gap-2.5 pt-3">
+            <div className="bg-slate-50 border-t border-slate-200 p-4 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={isCreatingCompany}
                 onClick={() => setIsAddCompanyOpen(false)}
-                className="btn-secondary w-1/3 h-10 text-xs disabled:opacity-60"
+                className="h-9 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap disabled:opacity-60"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={isCreatingCompany}
-                className="btn-primary w-2/3 h-10 text-xs font-medium disabled:opacity-60"
+                className="h-9 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold whitespace-nowrap disabled:opacity-60"
               >
-                {isCreatingCompany ? "Registrando empresa..." : "Crear y Activar Empresa"}
+                {isCreatingCompany
+                  ? "Registrando empresa..."
+                  : "Crear y Activar Empresa"}
               </button>
             </div>
           </form>

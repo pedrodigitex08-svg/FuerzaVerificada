@@ -337,8 +337,9 @@ export default function AdminLayout({
     pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 
   const isFullBleedPage =
-    pathname === "/admin/estudios" ||
-    Boolean(pathname?.startsWith("/admin/estudios/"));
+    isActiveRoute("/admin/estudios") ||
+    isActiveRoute("/admin/verificacion") ||
+    isActiveRoute("/admin/empresas");
 
   const renderSidebarNavigation = (onNavigate?: () => void) => (
     <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Módulos Super Admin">

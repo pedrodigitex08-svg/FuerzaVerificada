@@ -1,14 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   ShieldCheck,
   ShieldAlert,
   Clock,
-  Users,
-  Search,
-  Copy,
-  Check,
   CheckCircle2,
   XCircle,
   RotateCcw,
@@ -25,15 +21,27 @@ import {
   AlertTriangle,
   RefreshCw,
   Scale,
+  Search,
+  Copy,
+  Check,
   X,
+  FolderOpen,
+  Briefcase,
+  UserCheck,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
+import {
+  formatSecurityRoleLabel,
+  inferProfileSegment,
+} from "@/lib/utils/roleNormalizer";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import { findDepartmentByCity } from "@/lib/constants/colombiaSecurityCatalog";
+import { NotificationBell } from "@/components/public/NotificationBell";
+import type { ProfileSegment } from "@/types/database";
 
 type VerificationStatusKey = "pendiente" | "aprobado" | "rechazado";
-type TabFilterKey = "pendiente" | "aprobado" | "rechazado" | "todos";
+type TabFilterKey = "pendiente" | "aprobado" | "rechazado";
+type SegmentFilterKey = "todos" | "operativo" | "administrativo";
 
 interface SecurityCourseEntry {
   id?: string;
@@ -42,12 +50,21 @@ interface SecurityCourseEntry {
   completionDate?: string;
   hasSimetric: boolean;
   simetricNumber?: string;
+  certificateUrl?: string | null;
 }
 
 interface DiplomaEntry {
   id?: string;
   name: string;
   url: string;
+}
+
+interface ExtraDocumentEntry {
+  id: string;
+  docType: string;
+  label: string;
+  url: string;
+  uploadedAt?: string | null;
 }
 
 interface CandidateAuditRecord {
@@ -57,10 +74,12 @@ interface CandidateAuditRecord {
   phone: string;
   avatar_url: string | null;
   created_at: string | null;
+  updated_at: string | null;
   national_id: string;
   department: string;
   city: string;
   locality: string;
+  profile_segment: ProfileSegment;
   primary_role: string;
   selected_roles: string[];
   years_experience: number;
@@ -75,6 +94,8 @@ interface CandidateAuditRecord {
   document_cv_url: string | null;
   document_libreta_url: string | null;
   diplomas: DiplomaEntry[];
+  extra_documents: ExtraDocumentEntry[];
+  supports_count: number;
   // Estado de verificación
   is_verified: boolean;
   verification_status: VerificationStatusKey;
@@ -125,7 +146,7 @@ function formatDateEs(isoDate?: string | null): string {
   const d = new Date(isoDate);
   if (Number.isNaN(d.getTime())) return isoDate;
   return d.toLocaleDateString("es-CO", {
-    day: "numeric",
+    day: "2-digit",
     month: "short",
     year: "numeric",
   });
@@ -140,27 +161,37 @@ function normalizeStr(val?: string | null): string {
     .trim();
 }
 
+function formatDocTypeLabel(docType?: string | null): string {
+  const clean = String(docType || "").trim();
+  if (!clean) return "Documento adjunto";
+  return clean
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 export default function AdminVerificacionPage() {
   const [candidates, setCandidates] = useState<CandidateAuditRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [currentAdminId, setCurrentAdminId] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabFilterKey>("pendiente");
+  const [segmentFilter, setSegmentFilter] = useState<SegmentFilterKey>("todos");
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
   const [processingUserId, setProcessingUserId] = useState<string | null>(null);
+
+  // Notas / motivo de corrección en el pie fijo del dictamen
+  const [decisionNotes, setDecisionNotes] = useState("");
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Toast de feedback
   const [toast, setToast] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
-
-  // Modal de rechazo / solicitud de corrección
-  const [rejectModalCandidate, setRejectModalCandidate] =
-    useState<CandidateAuditRecord | null>(null);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [rejectionError, setRejectionError] = useState<string | null>(null);
 
   const showToast = useCallback((type: "success" | "error", message: string) => {
     setToast({ type, message });
@@ -175,8 +206,15 @@ export default function AdminVerificacionPage() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (user) {
+      if (user?.id) {
         setCurrentAdminId(user.id);
+      } else {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session?.user?.id) {
+          setCurrentAdminId(session.user.id);
+        }
       }
 
       // 1. Consultar public.candidate_profiles
@@ -205,10 +243,7 @@ export default function AdminVerificacionPage() {
       // 2. Cruzar con public.profiles
       const { data: profRows } =
         userIds.length > 0
-          ? await supabase
-              .from("profiles")
-              .select("*")
-              .in("id", userIds)
+          ? await supabase.from("profiles").select("*").in("id", userIds)
           : { data: [] as any[] };
       const profMap = new Map((profRows || []).map((p: any) => [p.id, p]));
 
@@ -249,32 +284,39 @@ export default function AdminVerificacionPage() {
         const legacyCourses = coursesByUser.get(uid) || [];
         const legacyDocs = docsByUser.get(uid) || [];
 
+        const isCvType = (t: string) =>
+          ["hoja_de_vida_pdf", "hoja_de_vida", "resume"].includes(t);
+        const isCedulaType = (t: string) =>
+          ["cedula_ciudadania", "cedula"].includes(t);
+        const isLibretaType = (t: string) =>
+          ["libreta_militar", "libreta"].includes(t);
+        const isDiplomaType = (t: string) =>
+          ["diploma_curso", "diploma", "curso"].includes(t);
+
         const legacyCv = legacyDocs.find((d: any) =>
-          ["hoja_de_vida_pdf", "hoja_de_vida", "resume"].includes(
-            String(d.doc_type || d.document_type || "").toLowerCase()
-          )
+          isCvType(String(d.doc_type || d.document_type || "").toLowerCase())
         );
         const legacyCedula = legacyDocs.find((d: any) =>
-          ["cedula_ciudadania", "cedula"].includes(
-            String(d.doc_type || d.document_type || "").toLowerCase()
-          )
+          isCedulaType(String(d.doc_type || d.document_type || "").toLowerCase())
         );
         const legacyLibreta = legacyDocs.find((d: any) =>
-          ["libreta_militar", "libreta"].includes(
-            String(d.doc_type || d.document_type || "").toLowerCase()
-          )
+          isLibretaType(String(d.doc_type || d.document_type || "").toLowerCase())
         );
         const legacyDiplomas = legacyDocs.filter((d: any) =>
-          ["diploma_curso", "diploma", "curso"].includes(
-            String(d.doc_type || d.document_type || "").toLowerCase()
-          )
+          isDiplomaType(String(d.doc_type || d.document_type || "").toLowerCase())
         );
 
         // Diplomas consolidados
         const diplomas: DiplomaEntry[] = [];
-        if (Array.isArray(cp.document_diplomas_list) && cp.document_diplomas_list.length > 0) {
+        const seenUrls = new Set<string>();
+
+        if (
+          Array.isArray(cp.document_diplomas_list) &&
+          cp.document_diplomas_list.length > 0
+        ) {
           cp.document_diplomas_list.forEach((d: any, idx: number) => {
-            if (d?.url) {
+            if (d?.url && !seenUrls.has(d.url)) {
+              seenUrls.add(d.url);
               diplomas.push({
                 id: d.id || `dip_${idx}`,
                 name: d.name || `Diploma / Certificado #${idx + 1}`,
@@ -283,6 +325,7 @@ export default function AdminVerificacionPage() {
             }
           });
         } else if (cp.document_diplomas_url) {
+          seenUrls.add(cp.document_diplomas_url);
           diplomas.push({
             id: "dip_main",
             name: "Diploma / Certificado Principal",
@@ -290,7 +333,8 @@ export default function AdminVerificacionPage() {
           });
         } else {
           legacyDiplomas.forEach((d: any, idx: number) => {
-            if (d?.file_url) {
+            if (d?.file_url && !seenUrls.has(d.file_url)) {
+              seenUrls.add(d.file_url);
               diplomas.push({
                 id: d.id || `legacy_dip_${idx}`,
                 name: d.file_name || `Diploma #${idx + 1}`,
@@ -309,13 +353,21 @@ export default function AdminVerificacionPage() {
               courseName:
                 sc.courseName || sc.course_name || sc.name || "Curso de Seguridad",
               academyName:
-                sc.academyName || sc.academy_name || sc.academy || "Academia acreditada",
+                sc.academyName ||
+                sc.academy_name ||
+                sc.academy ||
+                "Academia acreditada",
               completionDate: sc.completionDate || sc.completion_date || "",
               hasSimetric: Boolean(
-                sc.hasSimetricCourse ?? sc.has_simetric_course ?? sc.has_simetric ?? false
+                sc.hasSimetricCourse ??
+                  sc.has_simetric_course ??
+                  sc.has_simetric ??
+                  false
               ),
               simetricNumber:
                 sc.simetricCourseNumber || sc.simetric_course_number || "",
+              certificateUrl:
+                sc.certificateUrl || sc.certificate_file_url || null,
             });
           });
         } else if (legacyCourses.length > 0) {
@@ -327,9 +379,48 @@ export default function AdminVerificacionPage() {
               completionDate: lc.completion_date || "",
               hasSimetric: Boolean(lc.nro_credencial_supervigilancia),
               simetricNumber: lc.nro_credencial_supervigilancia || "",
+              certificateUrl: lc.certificate_file_url || null,
             });
+            if (lc.certificate_file_url && !seenUrls.has(lc.certificate_file_url)) {
+              seenUrls.add(lc.certificate_file_url);
+              diplomas.push({
+                id: `course_cert_${lc.id || idx}`,
+                name: lc.course_name || `Certificado Curso #${idx + 1}`,
+                url: lc.certificate_file_url,
+              });
+            }
           });
         }
+
+        const documentCedulaUrl =
+          cp.document_cedula_url || legacyCedula?.file_url || null;
+        const documentCvUrl =
+          cp.document_cv_url ||
+          cp.resume_pdf_url ||
+          legacyCv?.file_url ||
+          null;
+        const documentLibretaUrl =
+          cp.document_libreta_url || legacyLibreta?.file_url || null;
+
+        if (documentCedulaUrl) seenUrls.add(documentCedulaUrl);
+        if (documentCvUrl) seenUrls.add(documentCvUrl);
+        if (documentLibretaUrl) seenUrls.add(documentLibretaUrl);
+
+        // Soportes adicionales en candidate_documents que no estén ya mapeados
+        const extraDocuments: ExtraDocumentEntry[] = [];
+        legacyDocs.forEach((d: any, idx: number) => {
+          const url = d?.file_url;
+          if (!url || seenUrls.has(url)) return;
+          seenUrls.add(url);
+          const rawType = String(d.doc_type || d.document_type || "");
+          extraDocuments.push({
+            id: d.id || `extra_doc_${idx}`,
+            docType: rawType,
+            label: d.file_name || formatDocTypeLabel(rawType),
+            url,
+            uploadedAt: d.uploaded_at || null,
+          });
+        });
 
         // Roles / especialidades
         const selectedRoles: string[] =
@@ -340,6 +431,17 @@ export default function AdminVerificacionPage() {
             : cp.primary_role
             ? [formatSecurityRoleLabel(cp.primary_role)]
             : ["Guarda de seguridad"];
+
+        const primaryRoleFormatted = formatSecurityRoleLabel(
+          cp.primary_role || selectedRoles[0] || "Guarda de seguridad"
+        );
+
+        // Segmento de perfil (operativo | administrativo)
+        const resolvedSegment: ProfileSegment =
+          cp.profile_segment === "administrativo" ||
+          cp.profile_segment === "operativo"
+            ? cp.profile_segment
+            : inferProfileSegment(cp.primary_role || primaryRoleFormatted);
 
         // Normalización de estado de verificación
         let resolvedStatus: VerificationStatusKey = "pendiente";
@@ -357,6 +459,13 @@ export default function AdminVerificacionPage() {
         const candCity = cp.city || "Bogotá D.C.";
         const candDept = cp.department || findDepartmentByCity(candCity);
 
+        const supportsCount =
+          (documentCedulaUrl ? 1 : 0) +
+          (documentCvUrl ? 1 : 0) +
+          (documentLibretaUrl ? 1 : 0) +
+          diplomas.length +
+          extraDocuments.length;
+
         return {
           user_id: uid,
           full_name:
@@ -365,13 +474,13 @@ export default function AdminVerificacionPage() {
           phone: prof.phone_whatsapp || prof.phone || cp.phone || "",
           avatar_url: prof.avatar_url || cp.avatar_url || null,
           created_at: prof.created_at || cp.created_at || cp.updated_at || null,
+          updated_at: cp.updated_at || null,
           national_id: cp.national_id || "Sin cédula",
           department: candDept,
           city: candCity,
           locality: cp.locality_neighborhood || cp.locality || "",
-          primary_role: formatSecurityRoleLabel(
-            cp.primary_role || selectedRoles[0] || "Guarda de seguridad"
-          ),
+          profile_segment: resolvedSegment,
+          primary_role: primaryRoleFormatted,
           selected_roles: Array.from(new Set(selectedRoles)).slice(0, 5),
           years_experience: Number(cp.years_experience ?? 0),
           education_level: cp.education_level || "Sin registrar",
@@ -386,16 +495,12 @@ export default function AdminVerificacionPage() {
             "",
           security_courses: securityCourses,
           has_legacy_courses: legacyCourses.length > 0,
-          document_cedula_url:
-            cp.document_cedula_url || legacyCedula?.file_url || null,
-          document_cv_url:
-            cp.document_cv_url ||
-            cp.resume_pdf_url ||
-            legacyCv?.file_url ||
-            null,
-          document_libreta_url:
-            cp.document_libreta_url || legacyLibreta?.file_url || null,
+          document_cedula_url: documentCedulaUrl,
+          document_cv_url: documentCvUrl,
+          document_libreta_url: documentLibretaUrl,
           diplomas,
+          extra_documents: extraDocuments,
+          supports_count: supportsCount,
           is_verified: resolvedStatus === "aprobado",
           verification_status: resolvedStatus,
           verification_notes: cp.verification_notes || null,
@@ -420,16 +525,98 @@ export default function AdminVerificacionPage() {
     loadCandidates();
   }, [loadCandidates]);
 
-  useEffect(() => {
-    if (!rejectModalCandidate) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !processingUserId) {
-        setRejectModalCandidate(null);
-      }
+  // KPIs en tiempo real
+  const kpis = useMemo(() => {
+    const total = candidates.length;
+    const pendientes = candidates.filter(
+      (c) => c.verification_status === "pendiente"
+    ).length;
+    const aprobadosList = candidates.filter(
+      (c) => c.verification_status === "aprobado"
+    );
+    const aprobados = aprobadosList.length;
+    const aprobadosOperativos = aprobadosList.filter(
+      (c) => c.profile_segment === "operativo"
+    ).length;
+    const aprobadosAdministrativos = aprobadosList.filter(
+      (c) => c.profile_segment === "administrativo"
+    ).length;
+    const rechazados = candidates.filter(
+      (c) => c.verification_status === "rechazado"
+    ).length;
+    const totalVerificados = aprobados + rechazados;
+    return {
+      total,
+      pendientes,
+      aprobados,
+      aprobadosOperativos,
+      aprobadosAdministrativos,
+      rechazados,
+      totalVerificados,
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [rejectModalCandidate, processingUserId]);
+  }, [candidates]);
+
+  // Candidatos filtrados por segmento y búsqueda (para calcular conteos reales de pestañas)
+  const segmentAndSearchFiltered = useMemo(() => {
+    const q = normalizeStr(searchTerm);
+    return candidates.filter((cand) => {
+      if (
+        segmentFilter !== "todos" &&
+        cand.profile_segment !== segmentFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const haystack = normalizeStr(
+          `${cand.full_name} ${cand.national_id} ${cand.email} ${cand.city} ${cand.department} ${cand.primary_role}`
+        );
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [candidates, segmentFilter, searchTerm]);
+
+  const tabCounts = useMemo(
+    () => ({
+      pendiente: segmentAndSearchFiltered.filter(
+        (c) => c.verification_status === "pendiente"
+      ).length,
+      aprobado: segmentAndSearchFiltered.filter(
+        (c) => c.verification_status === "aprobado"
+      ).length,
+      rechazado: segmentAndSearchFiltered.filter(
+        (c) => c.verification_status === "rechazado"
+      ).length,
+    }),
+    [segmentAndSearchFiltered]
+  );
+
+  // Lista visible en la cola izquierda
+  const filteredCandidates = useMemo(
+    () =>
+      segmentAndSearchFiltered.filter(
+        (cand) => cand.verification_status === activeTab
+      ),
+    [segmentAndSearchFiltered, activeTab]
+  );
+
+  // Preselección automática del primer expediente visible al cambiar pestaña/filtro
+  const activeCandidate = useMemo(() => {
+    if (filteredCandidates.length === 0) return null;
+    if (selectedUserId) {
+      const found = filteredCandidates.find(
+        (c) => c.user_id === selectedUserId
+      );
+      if (found) return found;
+    }
+    return filteredCandidates[0];
+  }, [filteredCandidates, selectedUserId]);
+
+  // Sincronizar textarea de observaciones al cambiar expediente activo
+  useEffect(() => {
+    setDecisionNotes(activeCandidate?.verification_notes || "");
+    setDecisionError(null);
+  }, [activeCandidate?.user_id, activeCandidate?.verification_notes]);
 
   // Copiar cédula en 1 clic
   const handleCopyNationalId = async (cand: CandidateAuditRecord) => {
@@ -441,9 +628,10 @@ export default function AdminVerificacionPage() {
     } catch {}
   };
 
-  // Aprobar candidato en 1 clic
+  // Aprobar expediente en 1 clic
   const handleApproveCandidate = async (cand: CandidateAuditRecord) => {
     setProcessingUserId(cand.user_id);
+    setDecisionError(null);
     const supabase = createClient();
     const nowIso = new Date().toISOString();
 
@@ -464,7 +652,6 @@ export default function AdminVerificacionPage() {
         throw new Error(updateErr.message);
       }
 
-      // Sincronizar candidate_courses si el candidato tiene registros
       if (cand.has_legacy_courses) {
         await supabase
           .from("candidate_courses")
@@ -507,22 +694,19 @@ export default function AdminVerificacionPage() {
     }
   };
 
-  // Confirmar rechazo / solicitud de corrección
-  const handleConfirmReject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rejectModalCandidate) return;
-
-    const cleanReason = rejectionReason.trim();
+  // Devolver para corrección / rechazar expediente
+  const handleReturnForCorrection = async (cand: CandidateAuditRecord) => {
+    const cleanReason = decisionNotes.trim();
     if (!cleanReason) {
-      setRejectionError(
-        "Debes escribir un motivo obligatorio para rechazar o pedir corrección."
+      setDecisionError(
+        "Debes escribir un motivo u observación obligatoria para devolver el expediente."
       );
+      notesInputRef.current?.focus();
       return;
     }
 
-    const cand = rejectModalCandidate;
     setProcessingUserId(cand.user_id);
-    setRejectionError(null);
+    setDecisionError(null);
     const supabase = createClient();
     const nowIso = new Date().toISOString();
 
@@ -565,20 +749,18 @@ export default function AdminVerificacionPage() {
         )
       );
 
-      setRejectModalCandidate(null);
-      setRejectionReason("");
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("fv_verificacion_updated"));
       }
       showToast(
         "success",
-        `Candidato ${cand.full_name} marcado como Rechazado / Con Novedad.`
+        `Expediente de ${cand.full_name} devuelto para corrección. Se notificará al candidato.`
       );
     } catch (err: any) {
       console.error("Error rechazando candidato:", err);
       showToast(
         "error",
-        `Error al rechazar a ${cand.full_name}: ${
+        `Error al devolver a ${cand.full_name}: ${
           err?.message || "Verifica permisos RLS en public.candidate_profiles."
         }`
       );
@@ -590,6 +772,7 @@ export default function AdminVerificacionPage() {
   // Volver candidato a estado pendiente para reevaluación
   const handleResetToPending = async (cand: CandidateAuditRecord) => {
     setProcessingUserId(cand.user_id);
+    setDecisionError(null);
     const supabase = createClient();
     const nowIso = new Date().toISOString();
 
@@ -650,612 +833,899 @@ export default function AdminVerificacionPage() {
     }
   };
 
-  // KPIs en tiempo real
-  const kpis = useMemo(() => {
-    const total = candidates.length;
-    const pendientes = candidates.filter(
-      (c) => c.verification_status === "pendiente"
-    ).length;
-    const aprobados = candidates.filter(
-      (c) => c.verification_status === "aprobado"
-    ).length;
-    const rechazados = candidates.filter(
-      (c) => c.verification_status === "rechazado"
-    ).length;
-    return { total, pendientes, aprobados, rechazados };
-  }, [candidates]);
+  const renderStatusBadge = (status: VerificationStatusKey) => {
+    if (status === "aprobado") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/70 whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+          Aprobado
+        </span>
+      );
+    }
+    if (status === "rechazado") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200/70 whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+          Corrección
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+        Pendiente
+      </span>
+    );
+  };
 
-  // Filtrado por pestaña y buscador en tiempo real
-  const filteredCandidates = useMemo(() => {
-    const q = normalizeStr(searchTerm);
-    return candidates.filter((cand) => {
-      if (activeTab !== "todos" && cand.verification_status !== activeTab) {
-        return false;
-      }
-      if (q) {
-        const haystack = normalizeStr(
-          `${cand.full_name} ${cand.national_id} ${cand.email} ${cand.city} ${cand.department} ${cand.primary_role}`
-        );
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [candidates, activeTab, searchTerm]);
+  const renderSegmentBadge = (segment: ProfileSegment) => {
+    if (segment === "administrativo") {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
+          Administrativo
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EFF6FF] text-[#005DA4] border border-blue-200/70 whitespace-nowrap">
+        Operativo
+      </span>
+    );
+  };
+
+  const activePhoneClean = activeCandidate
+    ? cleanColombianPhone(activeCandidate.phone)
+    : "";
+  const activeWaUrl =
+    activeCandidate && activePhoneClean
+      ? `https://wa.me/57${activePhoneClean}?text=${encodeURIComponent(
+          `Hola ${activeCandidate.full_name}, te escribimos del equipo de verificación de FuerzaVerificada respecto a la validación de tu perfil y soportes documentales.`
+        )}`
+      : null;
+
+  const isBusy = activeCandidate
+    ? processingUserId === activeCandidate.user_id
+    : false;
+  const isCopied = activeCandidate
+    ? copiedUserId === activeCandidate.user_id
+    : false;
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Cabecera Principal */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-              Centro de Verificación de Antecedentes
-            </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#005DA4] bg-[#EAF3FA] border border-[#D5E6F5] px-2.5 py-0.5 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
-              Auditoría SuperAdmin
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Audita soportes documentales, verifica antecedentes en portales oficiales de Colombia y otorga o revoca el sello de candidato verificado.
+    <div className="min-w-0 flex flex-col">
+      {/* HEADER SUPERIOR BLANCO STICKY */}
+      <header className="sticky top-0 z-20 min-h-16 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 leading-tight">
+            Verificación Documental de Candidatos
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Auditoría de identidad, soportes SuperVigilancia/SIMETRIC y perfiles administrativos
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadCandidates}
-          disabled={isLoading}
-          className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm self-start sm:self-center cursor-pointer disabled:opacity-60"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} strokeWidth={1.75} />
-          <span>Actualizar bandeja</span>
-        </button>
-      </div>
-
-      {/* Toast de confirmación o error */}
-      {toast && (
-        <div
-          className={`p-4 rounded-2xl text-xs font-semibold flex items-center justify-between gap-3 shadow-md border ${
-            toast.type === "success"
-              ? "bg-[#0B3B70] text-white border-slate-700"
-              : "bg-rose-50 text-rose-800 border-rose-200"
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {toast.type === "success" ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span>{toast.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-[11px] underline shrink-0 cursor-pointer"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {/* TARJETAS KPI SUPERIORES */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => setActiveTab("todos")}
-          className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-slate-300 transition-all cursor-pointer"
-        >
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-slate-500 block">
-              Total Inscritos
-            </span>
-            <span className="text-2xl font-bold font-mono text-[#0B3B70] tabular-nums mt-1 block">
-              {kpis.total}
-            </span>
-          </div>
-          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-[#EAF3FA] border border-[#D5E6F5] flex items-center justify-center text-[#005DA4]">
-            <Users className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("pendiente")}
-          className="bg-amber-50/75 rounded-2xl border-2 border-amber-300 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-amber-400 transition-all cursor-pointer"
-        >
-          <div className="min-w-0">
-            <span className="text-xs font-bold text-amber-900 block">
-              Pendientes por Verificar
-            </span>
-            <span className="text-2xl font-bold font-mono text-amber-800 tabular-nums mt-1 block">
-              {kpis.pendientes}
-            </span>
-          </div>
-          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-700">
-            <Clock className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("aprobado")}
-          className="bg-white rounded-2xl border border-emerald-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-emerald-300 transition-all cursor-pointer"
-        >
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-emerald-800 block">
-              Aprobados
-            </span>
-            <span className="text-2xl font-bold font-mono text-emerald-700 tabular-nums mt-1 block">
-              {kpis.aprobados}
-            </span>
-          </div>
-          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
-            <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("rechazado")}
-          className="bg-white rounded-2xl border border-rose-200 p-3.5 sm:p-5 shadow-sm flex items-center justify-between gap-2 text-left hover:border-rose-300 transition-all cursor-pointer"
-        >
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-rose-800 block">
-              Rechazados / Con Novedad
-            </span>
-            <span className="text-2xl font-bold font-mono text-rose-700 tabular-nums mt-1 block">
-              {kpis.rechazados}
-            </span>
-          </div>
-          <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
-            <ShieldAlert className="w-5 h-5" strokeWidth={1.75} />
-          </div>
-        </button>
-      </div>
-
-      {/* PESTAÑAS DE FILTRO + BUSCADOR EN TIEMPO REAL */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
-          {(
-            [
-              {
-                key: "pendiente",
-                label: "Pendientes",
-                count: kpis.pendientes,
-                activeCls: "bg-amber-600 text-white border-amber-600",
-              },
-              {
-                key: "aprobado",
-                label: "Aprobados",
-                count: kpis.aprobados,
-                activeCls: "bg-emerald-600 text-white border-emerald-600",
-              },
-              {
-                key: "rechazado",
-                label: "Rechazados",
-                count: kpis.rechazados,
-                activeCls: "bg-rose-600 text-white border-rose-600",
-              },
-              {
-                key: "todos",
-                label: "Todos",
-                count: kpis.total,
-                activeCls: "bg-[#0B3B70] text-white border-[#0B3B70]",
-              },
-            ] as const
-          ).map((tab) => {
-            const isActive = activeTab === tab.key;
-            return (
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {/* Buscador compacto */}
+          <div className="relative flex-1 sm:flex-initial sm:w-56 min-w-[180px]">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Nombre o cédula..."
+              aria-label="Buscar candidatos por nombre o cédula"
+              className="w-full h-9 pl-9 pr-8 text-xs text-slate-900 placeholder:text-slate-400 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] transition-colors"
+            />
+            {searchTerm && (
               <button
-                key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={`px-4 py-2 rounded-full text-xs font-bold border inline-flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? `${tab.activeCls} shadow-sm`
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                }`}
+                onClick={() => setSearchTerm("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
-                <span>{tab.label}</span>
-                <span
-                  className={`text-[11px] font-mono px-2 py-0.5 rounded-full ${
-                    isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-600"
+                <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+
+          {/* Filtro segmentado real (Todos | Operativo | Administrativo) */}
+          <div
+            className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200 shrink-0"
+            role="group"
+            aria-label="Filtrar por segmento de perfil"
+          >
+            {(
+              [
+                { key: "todos", label: "Todos" },
+                { key: "operativo", label: "Operativo" },
+                { key: "administrativo", label: "Administrativo" },
+              ] as const
+            ).map((seg) => {
+              const active = segmentFilter === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  onClick={() => setSegmentFilter(seg.key)}
+                  className={`h-8 px-2.5 rounded-md text-xs whitespace-nowrap transition-colors ${
+                    active
+                      ? "bg-white text-[#005DA4] font-semibold shadow-sm"
+                      : "text-slate-600 hover:text-slate-900 font-medium"
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  {seg.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="relative w-full lg:w-80 shrink-0">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por nombre, cédula, correo o ciudad..."
-            className="w-full h-10 bg-slate-50 border border-slate-200 rounded-full pl-10 pr-8 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm("")}
-              aria-label="Limpiar búsqueda"
-              className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-4 h-4" strokeWidth={1.75} />
-            </button>
+          {/* Botón discreto de sincronización */}
+          <button
+            type="button"
+            onClick={loadCandidates}
+            disabled={isLoading}
+            className="h-9 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+            title="Actualizar bandeja desde Supabase"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-slate-500 ${
+                isLoading ? "animate-spin" : ""
+              }`}
+              strokeWidth={1.75}
+            />
+            <span className="hidden sm:inline">Actualizar</span>
+          </button>
+
+          {/* NotificationBell real en escritorio */}
+          {currentAdminId && (
+            <div className="hidden lg:flex items-center shrink-0">
+              <NotificationBell userId={currentAdminId} />
+            </div>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* BANDEJA DE TARJETAS DE AUDITORÍA */}
-      {isLoading ? (
-        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-3 shadow-sm">
-          <div className="w-8 h-8 border-2 border-[#0B3B70] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-slate-600">
-            Cargando expedientes de candidatos desde Supabase...
-          </p>
+      {/* CONTENEDOR INTERNO */}
+      <div className="p-4 sm:p-6 flex flex-col gap-6 min-w-0">
+        {/* Toast de confirmación o error */}
+        {toast && (
+          <div
+            className={`p-3.5 rounded-xl text-xs font-medium flex items-center justify-between gap-3 border ${
+              toast.type === "success"
+                ? "bg-emerald-50 text-emerald-800 border-emerald-200/70"
+                : "bg-rose-50 text-rose-800 border-rose-200/70"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {toast.type === "success" ? (
+                <CheckCircle2
+                  className="w-4 h-4 text-emerald-600 shrink-0"
+                  strokeWidth={1.75}
+                />
+              ) : (
+                <AlertTriangle
+                  className="w-4 h-4 text-rose-600 shrink-0"
+                  strokeWidth={1.75}
+                />
+              )}
+              <span>{toast.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className={`text-xs font-semibold whitespace-nowrap ${
+                toast.type === "success"
+                  ? "text-emerald-700 hover:text-emerald-900"
+                  : "text-rose-700 hover:text-rose-900"
+              }`}
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {/* FILA DE 4 KPIs REALES */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {/* KPI 1: Expedientes Pendientes */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("pendiente")}
+            className="bg-white border border-slate-200 hover:border-amber-300 rounded-xl p-4 text-left transition-colors"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Expedientes Pendientes
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/70 text-amber-700 flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.pendientes}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              En cola de auditoría documental
+            </p>
+          </button>
+
+          {/* KPI 2: Aprobados */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("aprobado")}
+            className="bg-white border border-slate-200 hover:border-emerald-300 rounded-xl p-4 text-left transition-colors"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Aprobados
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.aprobados}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              <span className="text-slate-700 font-medium">
+                {kpis.aprobadosOperativos} Oper.
+              </span>
+              {" · "}
+              <span className="text-slate-700 font-medium">
+                {kpis.aprobadosAdministrativos} Admin.
+              </span>
+            </p>
+          </button>
+
+          {/* KPI 3: Devueltos para Corrección */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("rechazado")}
+            className="bg-white border border-slate-200 hover:border-rose-300 rounded-xl p-4 text-left transition-colors"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Devueltos para Corrección
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200/70 text-rose-700 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.rechazados}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Con observación enviada al aspirante
+            </p>
+          </button>
+
+          {/* KPI 4: Total Verificados */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Total Verificados
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">
+              {kpis.totalVerificados}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              de {kpis.total} candidatos registrados
+            </p>
+          </div>
         </div>
-      ) : filteredCandidates.length === 0 ? (
-        <div className="p-14 text-center bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-sm">
-          <ShieldCheck
-            className="w-10 h-10 text-slate-300 mx-auto"
-            strokeWidth={1.5}
-          />
-          <h3 className="text-sm font-bold text-slate-800">
-            No hay candidatos en esta vista
-          </h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            {searchTerm
-              ? "Prueba limpiando el término de búsqueda o cambiando de pestaña."
-              : activeTab === "pendiente"
-              ? "¡Excelente! Todos los candidatos inscritos ya han sido auditados."
-              : "Aún no hay registros en esta categoría."}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredCandidates.map((cand) => {
-            const cleanPhone = cleanColombianPhone(cand.phone);
-            const waUrl = cleanPhone
-              ? `https://wa.me/57${cleanPhone}?text=${encodeURIComponent(
-                  `Hola ${cand.full_name}, te escribimos del equipo de verificación de FuerzaVerificada respecto a la validación de tu perfil y soportes documentales.`
-                )}`
-              : null;
-            const isBusy = processingUserId === cand.user_id;
-            const isCopied = copiedUserId === cand.user_id;
 
-            return (
-              <article
-                key={cand.user_id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
-              >
-                {/* Fila Superior: Identidad + Cédula con Copiar 1 Clic + Estado */}
-                <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col xl:flex-row xl:items-start justify-between gap-4">
-                  <div className="flex items-start gap-4 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-[#0B3B70] text-white flex items-center justify-center font-extrabold text-lg shrink-0 shadow-sm">
-                      {cand.full_name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                          {cand.full_name}
-                        </h2>
-
-                        {cand.verification_status === "aprobado" ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            Aprobado
-                          </span>
-                        ) : cand.verification_status === "rechazado" ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full">
-                            <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                            Rechazado / Con Novedad
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
-                            <Clock className="w-3.5 h-3.5 text-amber-600" />
-                            Pendiente por Verificar
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <Mail className="w-3.5 h-3.5 text-slate-400" />
-                          {cand.email}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-mono">
-                          <Phone className="w-3.5 h-3.5 text-slate-400" />
-                          <span>{cand.phone || "Sin teléfono"}</span>
-                          {waUrl && (
-                            <a
-                              href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-sans font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors"
-                            >
-                              <MessageCircle className="w-3 h-3" />
-                              WhatsApp
-                            </a>
-                          )}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                          {cand.city}
-                          {cand.department && cand.department !== cand.city
-                            ? `, ${cand.department}`
-                            : ""}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          Registro: {formatDateEs(cand.created_at)}
-                        </span>
-                      </div>
-
-                      {/* Especialidades + Nivel Educativo */}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
-                        {cand.selected_roles.map((r) => (
-                          <span
-                            key={r}
-                            className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EAF3FA] text-[#0B3B70] border border-[#D5E6F5]"
-                          >
-                            {r}
-                          </span>
-                        ))}
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          <GraduationCap className="w-3 h-3 text-slate-500" />
-                          {cand.education_level}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Caja destacada de CÉDULA con botón Copiar en 1 clic */}
-                  <div className="flex items-center justify-between xl:justify-end gap-3 p-3.5 rounded-2xl bg-slate-900 text-white shrink-0">
-                    <div>
-                      <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block leading-none">
-                        Documento de Identidad
-                      </span>
-                      <span className="text-base font-extrabold font-mono tracking-wide text-[#FFE066] mt-1 block">
-                        C.C. {cand.national_id}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyNationalId(cand)}
-                      className={`h-9 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
-                        isCopied
-                          ? "bg-emerald-500 text-white"
-                          : "bg-white/15 hover:bg-white/25 text-white border border-white/20"
+        {/* ÁREA MAESTRO-DETALLE (45% / 55%) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* IZQUIERDA (xl:col-span-5): PESTAÑAS Y COLA DE EXPEDIENTES */}
+          <section className="xl:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col min-w-0">
+            {/* Pestañas limpias */}
+            <div
+              className="px-3 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center gap-1.5"
+              role="tablist"
+              aria-label="Filtrar expedientes por estado"
+            >
+              {(
+                [
+                  {
+                    key: "pendiente",
+                    label: "Pendientes",
+                    count: tabCounts.pendiente,
+                  },
+                  {
+                    key: "aprobado",
+                    label: "Aprobados",
+                    count: tabCounts.aprobado,
+                  },
+                  {
+                    key: "rechazado",
+                    label: "Rechazados / Corrección",
+                    count: tabCounts.rechazado,
+                  },
+                ] as const
+              ).map((tab) => {
+                const isActive = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors border ${
+                      isActive
+                        ? "bg-[#EFF6FF] text-[#005DA4] border-blue-200/70 font-semibold"
+                        : "bg-white text-slate-600 border-transparent hover:bg-slate-50 hover:text-slate-900 font-medium"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                        isActive
+                          ? "bg-white text-[#005DA4]"
+                          : "bg-slate-100 text-slate-500"
                       }`}
                     >
-                      {isCopied ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                          <span>¡Copiada!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copiar Cédula</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                {/* Cuerpo de Auditoría: Soportes + Cursos SIMETRIC + Portales Oficiales */}
-                <div className="p-5 sm:p-6 space-y-5">
-                  {/* Motivo de rechazo si aplica */}
-                  {cand.verification_status === "rechazado" &&
-                    cand.verification_notes && (
-                      <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5">
-                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" strokeWidth={1.75} />
-                        <div>
-                          <strong className="block text-rose-900">
-                            Motivo de rechazo / novedad registrada:
-                          </strong>
-                          <p className="mt-0.5">{cand.verification_notes}</p>
+            {/* Lista compacta de expedientes */}
+            {isLoading ? (
+              <div className="p-10 text-center space-y-2.5">
+                <div className="w-6 h-6 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-slate-500">
+                  Cargando expedientes desde Supabase...
+                </p>
+              </div>
+            ) : filteredCandidates.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                  <FolderOpen className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Sin expedientes en esta cola
+                </h2>
+                <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                  {searchTerm || segmentFilter !== "todos"
+                    ? "Prueba ajustando el filtro de segmento o limpiando la búsqueda."
+                    : activeTab === "pendiente"
+                    ? "No hay candidatos pendientes por verificar en este momento."
+                    : "Aún no existen expedientes registrados en esta categoría."}
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200 max-h-[760px] overflow-y-auto">
+                {filteredCandidates.map((cand) => {
+                  const isSelected = activeCandidate?.user_id === cand.user_id;
+                  return (
+                    <button
+                      key={cand.user_id}
+                      type="button"
+                      onClick={() => setSelectedUserId(cand.user_id)}
+                      className={`w-full text-left px-4 py-3.5 transition-colors flex flex-col gap-1.5 border-l-2 ${
+                        isSelected
+                          ? "bg-slate-50 border-l-[#005DA4]"
+                          : "bg-white hover:bg-slate-50/70 border-l-transparent"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <span className="text-sm font-semibold text-slate-900 truncate">
+                          {cand.full_name}
+                        </span>
+                        {renderSegmentBadge(cand.profile_segment)}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-500 font-mono tabular-nums">
+                        <span>C.C. {cand.national_id}</span>
+                        <span className="text-slate-300 font-sans">·</span>
+                        <span className="font-sans truncate">{cand.city}</span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-xs text-slate-600 truncate">
+                          {cand.primary_role}
+                        </span>
+                        <span className="text-[11px] font-mono tabular-nums text-slate-500 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                          {cand.supports_count}{" "}
+                          {cand.supports_count === 1 ? "soporte" : "soportes"}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* DERECHA (xl:col-span-7): INSPECTOR DE EXPEDIENTE Y DICTAMEN */}
+          <section className="xl:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col min-w-0">
+            {!activeCandidate ? (
+              <div className="p-12 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                  <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Ningún expediente seleccionado
+                </h2>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+                  Selecciona un candidato de la bandeja izquierda para auditar
+                  sus soportes documentales, consultar antecedentes y emitir tu
+                  dictamen.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* CABECERA DEL CANDIDATO */}
+                <div className="p-5 border-b border-slate-200 space-y-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center font-bold text-sm shrink-0 overflow-hidden">
+                        {activeCandidate.avatar_url ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={activeCandidate.avatar_url}
+                            alt={activeCandidate.full_name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          activeCandidate.full_name.charAt(0).toUpperCase()
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-semibold text-slate-900 tracking-tight truncate">
+                            {activeCandidate.full_name}
+                          </h2>
+                          {renderSegmentBadge(activeCandidate.profile_segment)}
+                          {renderStatusBadge(activeCandidate.verification_status)}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {activeCandidate.primary_role}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Bloque Cédula + Copiar 1 clic */}
+                    <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 shrink-0">
+                      <div>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block leading-none">
+                          Cédula
+                        </span>
+                        <span className="text-xs font-semibold font-mono tabular-nums text-slate-900 mt-0.5 block">
+                          {activeCandidate.national_id}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyNationalId(activeCandidate)}
+                        className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors border ${
+                          isCopied
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200/70"
+                            : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Copiada</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Datos de contacto y ubicación reales */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin
+                        className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>
+                        {activeCandidate.city}
+                        {activeCandidate.department &&
+                        activeCandidate.department !== activeCandidate.city
+                          ? `, ${activeCandidate.department}`
+                          : ""}
+                      </span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                      <Phone
+                        className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span>{activeCandidate.phone || "Sin teléfono"}</span>
+                      {activeWaUrl && (
+                        <a
+                          href={activeWaUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-sans text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 whitespace-nowrap transition-colors"
+                        >
+                          <MessageCircle className="w-3 h-3" strokeWidth={1.75} />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </span>
+
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Mail
+                        className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate">{activeCandidate.email}</span>
+                    </span>
+                  </div>
+
+                  {/* Alertas de estado previo (aprobado o devuelto) */}
+                  {activeCandidate.verification_status === "rechazado" &&
+                    activeCandidate.verification_notes && (
+                      <div className="p-3 rounded-lg bg-rose-50 border border-rose-200/70 text-xs text-rose-800 flex items-start gap-2">
+                        <AlertTriangle
+                          className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+                          strokeWidth={1.75}
+                        />
+                        <div className="min-w-0">
+                          <span className="font-semibold block text-rose-900">
+                            Observación enviada previamente:
+                          </span>
+                          <p className="mt-0.5 leading-relaxed">
+                            {activeCandidate.verification_notes}
+                          </p>
                         </div>
                       </div>
                     )}
 
-                  {/* Fecha de aprobación si aplica */}
-                  {cand.verification_status === "aprobado" &&
-                    cand.verified_at && (
-                      <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                  {activeCandidate.verification_status === "aprobado" &&
+                    activeCandidate.verified_at && (
+                      <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200/70 text-xs text-emerald-800 flex items-center gap-2">
+                        <ShieldCheck
+                          className="w-4 h-4 text-emerald-600 shrink-0"
+                          strokeWidth={1.75}
+                        />
                         <span>
-                          Verificado oficialmente el{" "}
-                          <strong>{formatDateEs(cand.verified_at)}</strong>.
+                          Expediente aprobado oficialmente el{" "}
+                          <strong className="font-mono tabular-nums">
+                            {formatDateEs(activeCandidate.verified_at)}
+                          </strong>
+                          .
                         </span>
                       </div>
                     )}
+                </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {/* Bóveda de Soportes Documentales */}
-                    <div className="space-y-3">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        Bóveda de Soportes Documentales
-                      </span>
+                {/* SOPORTES DOCUMENTALES ADJUNTOS */}
+                <div className="p-5 border-b border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Soportes Documentales Adjuntos
+                    </h3>
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {activeCandidate.supports_count} archivo(s) cargado(s)
+                    </span>
+                  </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {/* Cédula */}
-                        {cand.document_cedula_url ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openSecureDocument(cand.document_cedula_url)
-                            }
-                            className="px-3 py-2 rounded-xl bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                          >
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              <CreditCard className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                              <span>Cédula</span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                          </button>
-                        ) : (
-                          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
-                            <span>Cédula</span>
-                            <span className="font-semibold text-amber-600">
-                              Faltante
-                            </span>
+                  <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden">
+                    {/* 1. Documento de Identidad (Cédula) */}
+                    <div className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                          <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900">
+                            Documento de Identidad (Cédula)
                           </div>
-                        )}
-
-                        {/* Hoja de Vida */}
-                        {cand.document_cv_url ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openSecureDocument(cand.document_cv_url)
-                            }
-                            className="px-3 py-2 rounded-xl bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                          >
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              <FileText className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                              <span>Hoja de Vida</span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
-                          </button>
-                        ) : (
-                          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
-                            <span>Hoja de Vida</span>
-                            <span className="font-semibold text-amber-600">
-                              Faltante
-                            </span>
+                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                            C.C. {activeCandidate.national_id}
                           </div>
-                        )}
-
-                        {/* Libreta Militar */}
-                        {cand.document_libreta_url ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openSecureDocument(cand.document_libreta_url)
-                            }
-                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
-                          >
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
-                              <span>Libreta Militar</span>
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
-                          </button>
-                        ) : (
-                          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
-                            <span>Libreta Militar</span>
-                            <span>
-                              {cand.has_military_booklet
-                                ? "Sin archivo"
-                                : "No aplica"}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Diplomas */}
-                        {cand.diplomas.length > 0 ? (
-                          cand.diplomas.map((dip, idx) => (
-                            <button
-                              key={dip.id || `dip_${idx}`}
-                              type="button"
-                              onClick={() => openSecureDocument(dip.url)}
-                              className="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer text-left"
-                            >
-                              <span className="inline-flex items-center gap-1.5 min-w-0">
-                                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" strokeWidth={1.75} />
-                                <span className="truncate">{dip.name}</span>
-                              </span>
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
-                            </button>
-                          ))
-                        ) : (
-                          <div className="px-3 py-2 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
-                            <span>Diplomas / Cursos</span>
-                            <span className="font-semibold text-amber-600">
-                              Faltante
-                            </span>
-                          </div>
-                        )}
+                        </div>
                       </div>
+
+                      {activeCandidate.document_cedula_url ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSecureDocument(
+                              activeCandidate.document_cedula_url
+                            )
+                          }
+                          className="h-8 px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-blue-200/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <span>Ver documento seguro</span>
+                          <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+                          Pendiente de carga
+                        </span>
+                      )}
                     </div>
 
-                    {/* Cursos SIMETRIC registrados */}
-                    <div className="space-y-3 border-t border-slate-100 pt-3 lg:border-t-0 lg:pt-0 lg:border-l lg:border-slate-100 lg:pl-6">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                          Cursos y Certificación SIMETRIC
+                    {/* 2. Hoja de Vida (PDF) */}
+                    <div className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                          <FileText className="w-4 h-4" strokeWidth={1.75} />
                         </span>
-                        {cand.has_simetric_course && (
-                          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                            SIMETRIC Reportado
-                          </span>
-                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900">
+                            Hoja de Vida (PDF)
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Currículum registrado por el aspirante
+                          </div>
+                        </div>
                       </div>
 
-                      {cand.security_courses.length > 0 ? (
-                        <div className="divide-y divide-slate-100">
-                          {cand.security_courses.map((sc, idx) => (
+                      {activeCandidate.document_cv_url ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSecureDocument(activeCandidate.document_cv_url)
+                          }
+                          className="h-8 px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-blue-200/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <span>Ver documento seguro</span>
+                          <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+                          Pendiente de carga
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 3. Curso SuperVigilancia / SIMETRIC */}
+                    <div className="p-3.5 bg-white space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                            <Award className="w-4 h-4" strokeWidth={1.75} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900">
+                              Curso SuperVigilancia / SIMETRIC
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {activeCandidate.profile_segment === "administrativo"
+                                ? "No aplica — Perfil Administrativo"
+                                : activeCandidate.has_simetric_course
+                                ? activeCandidate.simetric_course_number
+                                  ? `SIMETRIC #${activeCandidate.simetric_course_number}`
+                                  : "SIMETRIC reportado en el perfil"
+                                : "Certificación de academia acreditada"}
+                            </div>
+                          </div>
+                        </div>
+
+                        {activeCandidate.profile_segment === "administrativo" ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                            No aplica — Perfil Administrativo
+                          </span>
+                        ) : activeCandidate.diplomas.length === 0 ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+                            Sin diploma adjunto
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {/* Lista real de diplomas / certificados cargados */}
+                      {activeCandidate.diplomas.length > 0 && (
+                        <div className="pl-11 space-y-2">
+                          {activeCandidate.diplomas.map((dip, idx) => (
                             <div
-                              key={sc.id || `c_${idx}`}
-                              className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-xs"
+                              key={dip.id || `dip_${idx}`}
+                              className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="text-xs font-medium text-slate-800 truncate min-w-0">
+                                {dip.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openSecureDocument(dip.url)}
+                                className="h-7 px-2.5 rounded-md bg-white hover:bg-[#EFF6FF] text-[#005DA4] border border-slate-200 hover:border-blue-200/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                              >
+                                <span>Ver documento seguro</span>
+                                <ExternalLink
+                                  className="w-3 h-3"
+                                  strokeWidth={1.75}
+                                />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Cursos registrados en BD */}
+                      {activeCandidate.security_courses.length > 0 && (
+                        <div className="pl-11 space-y-1.5 pt-1">
+                          {activeCandidate.security_courses.map((sc, idx) => (
+                            <div
+                              key={sc.id || `sc_${idx}`}
+                              className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600"
                             >
                               <div className="min-w-0">
-                                <div className="font-bold text-slate-900 truncate">
+                                <span className="font-medium text-slate-800">
                                   {sc.courseName}
-                                </div>
-                                <div className="text-[11px] text-slate-500 truncate">
-                                  {sc.academyName}
-                                  {sc.completionDate
-                                    ? ` • ${formatDateEs(sc.completionDate)}`
-                                    : ""}
-                                </div>
+                                </span>
+                                <span className="text-slate-400"> · </span>
+                                <span>{sc.academyName}</span>
+                                {sc.completionDate && (
+                                  <span className="text-slate-400 font-mono tabular-nums">
+                                    {" · "}
+                                    {formatDateEs(sc.completionDate)}
+                                  </span>
+                                )}
                               </div>
                               {sc.hasSimetric && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-                                  {sc.simetricNumber ? (
-                                    `SIMETRIC #${sc.simetricNumber}`
-                                  ) : (
-                                    <>
-                                      <Check className="w-3 h-3" strokeWidth={1.75} />
-                                      <span>SIMETRIC</span>
-                                    </>
-                                  )}
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold tabular-nums bg-emerald-50 text-emerald-800 border border-emerald-200/70 whitespace-nowrap">
+                                  {sc.simetricNumber
+                                    ? `SIMETRIC #${sc.simetricNumber}`
+                                    : "SIMETRIC"}
                                 </span>
                               )}
                             </div>
                           ))}
                         </div>
-                      ) : cand.simetric_course_number ? (
-                        <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900 font-semibold">
-                          Registro SIMETRIC:{" "}
-                          <span className="font-mono">
-                            {cand.simetric_course_number}
-                          </span>
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-400 italic">
-                          Sin cursos de seguridad registrados en el perfil.
-                        </p>
                       )}
                     </div>
+
+                    {/* 4. Libreta Militar (cuando existe archivo o aplica) */}
+                    {(activeCandidate.document_libreta_url ||
+                      activeCandidate.has_military_booklet) && (
+                      <div className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                            <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900">
+                              Libreta Militar
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              Soporte de situación militar definida
+                            </div>
+                          </div>
+                        </div>
+
+                        {activeCandidate.document_libreta_url ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSecureDocument(
+                                activeCandidate.document_libreta_url
+                              )
+                            }
+                            className="h-8 px-3 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#005DA4] border border-slate-200 hover:border-blue-200/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                          >
+                            <span>Ver documento seguro</span>
+                            <ExternalLink
+                              className="w-3.5 h-3.5"
+                              strokeWidth={1.75}
+                            />
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                            Declarada sin archivo
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 5. Soportes adicionales en candidate_documents */}
+                    {activeCandidate.extra_documents.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4" strokeWidth={1.75} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 truncate">
+                              {doc.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                              {doc.uploadedAt
+                                ? `Cargado el ${formatDateEs(doc.uploadedAt)}`
+                                : "Soporte adicional en bóveda"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openSecureDocument(doc.url)}
+                          className="h-8 px-3 rounded-lg bg-white hover:bg-[#EFF6FF] text-[#005DA4] border border-slate-200 hover:border-blue-200/70 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                        >
+                          <span>Ver documento seguro</span>
+                          <ExternalLink
+                            className="w-3.5 h-3.5"
+                            strokeWidth={1.75}
+                          />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* RESUMEN HONESTO DEL EXPEDIENTE + PORTALES OFICIALES */}
+                <div className="p-5 space-y-4">
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Metadatos del Expediente
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                          Experiencia
+                        </span>
+                        <p className="mt-1 text-xs font-semibold text-slate-900 tabular-nums">
+                          {activeCandidate.years_experience}{" "}
+                          {activeCandidate.years_experience === 1 ? "año" : "años"}
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <GraduationCap className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                          Nivel Educativo
+                        </span>
+                        <p className="mt-1 text-xs font-semibold text-slate-900 truncate">
+                          {activeCandidate.education_level}
+                        </p>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                        <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                          Fecha de Registro
+                        </span>
+                        <p className="mt-1 text-xs font-semibold text-slate-900 font-mono tabular-nums">
+                          {formatDateEs(activeCandidate.created_at)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {activeCandidate.selected_roles.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {activeCandidate.selected_roles.map((role) => (
+                          <span
+                            key={role}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap"
+                          >
+                            {role}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Barra de Consulta Oficial de Antecedentes (5 Portales) */}
-                  <div className="border-t border-slate-100 pt-3 space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      <Scale className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-                      <span>
-                        Consulta Oficial de Antecedentes (Abre en nueva pestaña)
-                      </span>
+                  {/* Consulta oficial de antecedentes */}
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      <Scale
+                        className="w-3.5 h-3.5 text-[#005DA4]"
+                        strokeWidth={1.75}
+                      />
+                      <span>Consulta Oficial de Antecedentes (Colombia)</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {OFFICIAL_BACKGROUND_PORTALS.map((portal) => (
@@ -1264,164 +1734,131 @@ export default function AdminVerificacionPage() {
                           href={portal.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-3.5 py-2 rounded-full bg-slate-50 hover:bg-[#EAF3FA] text-slate-700 hover:text-[#0B3B70] border border-slate-200 hover:border-[#005DA4]/40 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                          className="h-8 px-2.5 rounded-lg bg-white hover:bg-[#EFF6FF] text-slate-700 hover:text-[#005DA4] border border-slate-200 hover:border-blue-200/70 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                         >
                           <span>{portal.name}</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
+                          <ExternalLink
+                            className="w-3 h-3 text-slate-400"
+                            strokeWidth={1.75}
+                          />
                         </a>
                       ))}
                     </div>
                   </div>
+                </div>
 
-                  {/* Barra de Acciones de Decisión en 1 Clic */}
-                  <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
-                    {cand.verification_status !== "pendiente" && (
+                {/* PIE FIJO DE DICTAMEN */}
+                <div className="bg-slate-50 border-t border-slate-200 p-5 flex flex-col gap-4 mt-auto">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="decision-notes"
+                        className="text-xs font-semibold text-slate-900"
+                      >
+                        Observaciones o motivo de corrección
+                      </label>
+                      <span className="text-[11px] text-slate-500">
+                        Obligatorio solo al devolver el expediente
+                      </span>
+                    </div>
+
+                    {/* Motivos rápidos en 1 clic */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_REJECTION_REASONS.map((reason) => (
+                        <button
+                          key={reason}
+                          type="button"
+                          onClick={() => {
+                            setDecisionNotes(reason);
+                            setDecisionError(null);
+                          }}
+                          className="px-2 py-1 rounded-md text-[11px] font-medium bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors text-left"
+                        >
+                          {reason}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      ref={notesInputRef}
+                      id="decision-notes"
+                      rows={3}
+                      value={decisionNotes}
+                      onChange={(e) => {
+                        setDecisionNotes(e.target.value);
+                        if (decisionError) setDecisionError(null);
+                      }}
+                      placeholder="Ej: Cédula ilegible o falta certificado SIMETRIC vigente..."
+                      className="w-full bg-white border border-slate-300 rounded-lg p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+                    />
+
+                    <p className="text-[11px] text-slate-500">
+                      Se enviará automáticamente por notificación al candidato si devuelves el expediente.
+                    </p>
+
+                    {decisionError && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200/70 text-xs font-medium text-rose-800 flex items-center gap-2">
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 text-rose-600 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                        <span>{decisionError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    {activeCandidate.verification_status !== "pendiente" ? (
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => handleResetToPending(cand)}
-                        className="h-10 px-4 rounded-full bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer mr-auto"
+                        onClick={() => handleResetToPending(activeCandidate)}
+                        className="h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
                       >
                         <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
                         <span>Volver a Pendiente</span>
                       </button>
+                    ) : (
+                      <span />
                     )}
 
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setRejectModalCandidate(cand);
-                        setRejectionReason(cand.verification_notes || "");
-                        setRejectionError(null);
-                      }}
-                      className="h-10 px-5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                    >
-                      <XCircle className="w-4 h-4" strokeWidth={1.75} />
-                      <span>Rechazar / Pedir Corrección</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleReturnForCorrection(activeCandidate)
+                        }
+                        className="h-9 px-4 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+                      >
+                        <XCircle className="w-4 h-4" strokeWidth={1.75} />
+                        <span>Devolver para Corrección</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={isBusy || cand.verification_status === "aprobado"}
-                      onClick={() => handleApproveCandidate(cand)}
-                      className="h-10 px-6 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
-                    >
-                      {isBusy ? (
-                        <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
-                      )}
-                      <span>Aprobar Candidato</span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={
+                          isBusy ||
+                          activeCandidate.verification_status === "aprobado"
+                        }
+                        onClick={() => handleApproveCandidate(activeCandidate)}
+                        className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+                        )}
+                        <span>Aprobar Expediente</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-
-      {/* MODAL RÁPIDO PARA RECHAZAR / PEDIR CORRECCIÓN */}
-      {rejectModalCandidate && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Motivo de rechazo o corrección"
-        >
-          <div
-            className="fixed inset-0"
-            onClick={() => !processingUserId && setRejectModalCandidate(null)}
-          />
-          <form
-            onSubmit={handleConfirmReject}
-            className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Rechazar / Pedir Corrección
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Candidato: <strong>{rejectModalCandidate.full_name}</strong>{" "}
-                  (C.C. {rejectModalCandidate.national_id})
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRejectModalCandidate(null)}
-                aria-label="Cerrar modal de rechazo"
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            {rejectionError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
-                {rejectionError}
-              </div>
+              </>
             )}
-
-            <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                Motivos frecuentes (1 clic):
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_REJECTION_REASONS.map((reason) => (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => {
-                      setRejectionReason(reason);
-                      setRejectionError(null);
-                    }}
-                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer text-left"
-                  >
-                    {reason}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Motivo obligatorio *
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={rejectionReason}
-                onChange={(e) => {
-                  setRejectionReason(e.target.value);
-                  setRejectionError(null);
-                }}
-                placeholder="Ej: Cédula ilegible, por favor volver a subir con mejor iluminación..."
-                className="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-200"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setRejectModalCandidate(null)}
-                className="h-9 px-4 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={Boolean(processingUserId)}
-                className="h-9 px-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
-              >
-                <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Confirmar Rechazo</span>
-              </button>
-            </div>
-          </form>
+          </section>
         </div>
-      )}
+      </div>
     </div>
   );
 }
