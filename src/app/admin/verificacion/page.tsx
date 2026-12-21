@@ -28,6 +28,9 @@ import {
   FolderOpen,
   Briefcase,
   UserCheck,
+  Upload,
+  FileCheck2,
+  Save,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -42,6 +45,18 @@ import type { ProfileSegment } from "@/types/database";
 type VerificationStatusKey = "pendiente" | "aprobado" | "rechazado";
 type TabFilterKey = "pendiente" | "aprobado" | "rechazado";
 type SegmentFilterKey = "todos" | "operativo" | "administrativo";
+type PartialReliabilityVerdict = "favorable" | "no_favorable";
+
+interface PartialReliabilityReportRecord {
+  id: string;
+  candidate_id: string;
+  verdict: PartialReliabilityVerdict;
+  executive_summary: string | null;
+  report_pdf_url: string;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 interface SecurityCourseEntry {
   id?: string;
@@ -186,6 +201,25 @@ export default function AdminVerificacionPage() {
   const [decisionNotes, setDecisionNotes] = useState("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const notesInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Estudio de Confiabilidad Parcial (pre-informe cargado por SuperAdmin)
+  const [partialReport, setPartialReport] =
+    useState<PartialReliabilityReportRecord | null>(null);
+  const [loadingPartialReport, setLoadingPartialReport] = useState(false);
+  const [partialReportLoadError, setPartialReportLoadError] = useState<
+    string | null
+  >(null);
+  const [partialVerdict, setPartialVerdict] =
+    useState<PartialReliabilityVerdict>("favorable");
+  const [partialSummary, setPartialSummary] = useState("");
+  const [partialPdfPath, setPartialPdfPath] = useState<string | null>(null);
+  const [uploadingPartialPdf, setUploadingPartialPdf] = useState(false);
+  const [savingPartialReport, setSavingPartialReport] = useState(false);
+  const [partialFeedback, setPartialFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const partialFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Toast de feedback
   const [toast, setToast] = useState<{
@@ -617,6 +651,216 @@ export default function AdminVerificacionPage() {
     setDecisionNotes(activeCandidate?.verification_notes || "");
     setDecisionError(null);
   }, [activeCandidate?.user_id, activeCandidate?.verification_notes]);
+
+  // Consultar pre-informe de Estudio de Confiabilidad Parcial del candidato activo
+  useEffect(() => {
+    const candidateId = activeCandidate?.user_id;
+    if (!candidateId) {
+      setPartialReport(null);
+      setPartialVerdict("favorable");
+      setPartialSummary("");
+      setPartialPdfPath(null);
+      setPartialReportLoadError(null);
+      setPartialFeedback(null);
+      setLoadingPartialReport(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingPartialReport(true);
+    setPartialReportLoadError(null);
+    setPartialFeedback(null);
+
+    const supabase = createClient();
+    (supabase as any)
+      .from("candidate_partial_reliability_reports")
+      .select(
+        "id, candidate_id, verdict, executive_summary, report_pdf_url, uploaded_by, created_at, updated_at"
+      )
+      .eq("candidate_id", candidateId)
+      .maybeSingle()
+      .then(
+        ({
+          data,
+          error,
+        }: {
+          data: PartialReliabilityReportRecord | null;
+          error: { message: string } | null;
+        }) => {
+          if (cancelled) return;
+          if (error) {
+            setPartialReport(null);
+            setPartialVerdict("favorable");
+            setPartialSummary("");
+            setPartialPdfPath(null);
+            setPartialReportLoadError(
+              `No se pudo consultar el pre-informe: ${error.message}`
+            );
+            return;
+          }
+          if (data) {
+            setPartialReport(data);
+            setPartialVerdict(
+              data.verdict === "no_favorable" ? "no_favorable" : "favorable"
+            );
+            setPartialSummary(data.executive_summary || "");
+            setPartialPdfPath(data.report_pdf_url || null);
+          } else {
+            setPartialReport(null);
+            setPartialVerdict("favorable");
+            setPartialSummary("");
+            setPartialPdfPath(null);
+          }
+        }
+      )
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Error inesperado consultando pre-informe.";
+        setPartialReportLoadError(msg);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPartialReport(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCandidate?.user_id]);
+
+  // Subir o reemplazar PDF del pre-informe al bucket privado 'documents'
+  const handleUploadPartialReportPdf = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !activeCandidate) return;
+
+    setPartialFeedback(null);
+
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf) {
+      setPartialFeedback({
+        type: "error",
+        message: "Solo se permiten archivos en formato PDF (.pdf).",
+      });
+      if (partialFileInputRef.current) partialFileInputRef.current.value = "";
+      return;
+    }
+
+    const MAX_PDF_BYTES = 20 * 1024 * 1024;
+    if (file.size > MAX_PDF_BYTES) {
+      setPartialFeedback({
+        type: "error",
+        message: "El archivo PDF supera el límite máximo permitido de 20 MB.",
+      });
+      if (partialFileInputRef.current) partialFileInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingPartialPdf(true);
+    try {
+      const supabase = createClient();
+      const targetPath = `partial-reports/${activeCandidate.user_id}/${Date.now()}.pdf`;
+      const { data, error } = await supabase.storage
+        .from("documents")
+        .upload(targetPath, file, {
+          contentType: "application/pdf",
+          upsert: false,
+        });
+
+      if (error || !data?.path) {
+        throw new Error(
+          error?.message ||
+            "No se pudo subir el informe PDF a Supabase Storage (documents)."
+        );
+      }
+
+      setPartialPdfPath(data.path);
+      setPartialFeedback({
+        type: "success",
+        message:
+          "PDF subido al repositorio seguro. Haz clic en 'Guardar Pre-informe' para aplicarlo.",
+      });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al subir el archivo PDF.";
+      setPartialFeedback({ type: "error", message: msg });
+    } finally {
+      setUploadingPartialPdf(false);
+      if (partialFileInputRef.current) partialFileInputRef.current.value = "";
+    }
+  };
+
+  // Guardar pre-informe mediante upsert (onConflict: candidate_id)
+  const handleSavePartialReport = async () => {
+    if (!activeCandidate || savingPartialReport || uploadingPartialPdf) return;
+
+    if (!partialPdfPath) {
+      setPartialFeedback({
+        type: "error",
+        message:
+          "Debes subir el archivo PDF del informe antes de guardar el dictamen.",
+      });
+      return;
+    }
+
+    setSavingPartialReport(true);
+    setPartialFeedback(null);
+
+    try {
+      const supabase = createClient();
+      const nowIso = new Date().toISOString();
+      const payload = {
+        candidate_id: activeCandidate.user_id,
+        verdict: partialVerdict,
+        executive_summary: partialSummary.trim() || null,
+        report_pdf_url: partialPdfPath,
+        uploaded_by: currentAdminId,
+        updated_at: nowIso,
+      };
+
+      const { data, error } = await (supabase as any)
+        .from("candidate_partial_reliability_reports")
+        .upsert(payload, { onConflict: "candidate_id" })
+        .select(
+          "id, candidate_id, verdict, executive_summary, report_pdf_url, uploaded_by, created_at, updated_at"
+        )
+        .single();
+
+      if (error || !data) {
+        throw new Error(
+          error?.message ||
+            "No se pudo guardar el pre-informe en candidate_partial_reliability_reports."
+        );
+      }
+
+      setPartialReport(data as PartialReliabilityReportRecord);
+      setPartialFeedback({
+        type: "success",
+        message:
+          "Pre-informe guardado. Las empresas recibirán este dictamen y PDF al instante al solicitar el estudio.",
+      });
+      showToast(
+        "success",
+        `Pre-informe de Confiabilidad Parcial guardado para ${activeCandidate.full_name}.`
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Error inesperado al guardar el pre-informe.";
+      setPartialFeedback({ type: "error", message: msg });
+      showToast("error", `Error guardando pre-informe: ${msg}`);
+    } finally {
+      setSavingPartialReport(false);
+    }
+  };
 
   // Copiar cédula en 1 clic
   const handleCopyNationalId = async (cand: CandidateAuditRecord) => {
@@ -1743,6 +1987,256 @@ export default function AdminVerificacionPage() {
                           />
                         </a>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Tarjeta: Estudio de Confiabilidad Parcial (Pre-informe para entrega instantánea) */}
+                  <div className="pt-4 border-t border-slate-200">
+                    <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                            <FileCheck2
+                              className="w-4 h-4"
+                              strokeWidth={1.75}
+                            />
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-semibold text-slate-900">
+                              Estudio de Confiabilidad Parcial (Plataformas privadas y del Estado)
+                            </h3>
+                            <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                              Pre-carga confidencial para entrega instantánea cuando una empresa consuma 1 crédito.
+                            </p>
+                          </div>
+                        </div>
+
+                        {loadingPartialReport ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-white text-slate-500 border border-slate-200 whitespace-nowrap">
+                            Consultando...
+                          </span>
+                        ) : partialReport ? (
+                          partialReport.verdict === "favorable" ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-emerald-50 text-[#059669] border border-emerald-200 whitespace-nowrap">
+                              <CheckCircle2
+                                className="w-3.5 h-3.5 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                              <span>Favorable</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-rose-50 text-[#E11D48] border border-rose-200 whitespace-nowrap">
+                              <AlertTriangle
+                                className="w-3.5 h-3.5 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                              <span>No Favorable</span>
+                            </span>
+                          )
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                            Sin informe cargado
+                          </span>
+                        )}
+                      </div>
+
+                      {partialReportLoadError && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                          <AlertTriangle
+                            className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5"
+                            strokeWidth={1.75}
+                          />
+                          <span>{partialReportLoadError}</span>
+                        </div>
+                      )}
+
+                      {/* Dictamen segmentado: Favorable | No Favorable */}
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-semibold text-slate-700 block">
+                          Dictamen del Estudio Parcial
+                        </span>
+                        <div
+                          className="grid grid-cols-2 gap-2"
+                          role="group"
+                          aria-label="Seleccionar dictamen del estudio de confiabilidad parcial"
+                        >
+                          <button
+                            type="button"
+                            disabled={
+                              loadingPartialReport ||
+                              savingPartialReport ||
+                              uploadingPartialPdf
+                            }
+                            onClick={() => {
+                              setPartialVerdict("favorable");
+                              setPartialFeedback(null);
+                            }}
+                            className={`h-9 px-3 rounded-lg text-xs font-semibold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                              partialVerdict === "favorable"
+                                ? "bg-[#059669] text-white border-[#059669]"
+                                : "bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-[#059669] hover:border-emerald-200"
+                            }`}
+                          >
+                            <ShieldCheck
+                              className="w-4 h-4 shrink-0"
+                              strokeWidth={1.75}
+                            />
+                            <span>Favorable</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={
+                              loadingPartialReport ||
+                              savingPartialReport ||
+                              uploadingPartialPdf
+                            }
+                            onClick={() => {
+                              setPartialVerdict("no_favorable");
+                              setPartialFeedback(null);
+                            }}
+                            className={`h-9 px-3 rounded-lg text-xs font-semibold border inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                              partialVerdict === "no_favorable"
+                                ? "bg-[#E11D48] text-white border-[#E11D48]"
+                                : "bg-white text-slate-700 border-slate-200 hover:bg-rose-50 hover:text-[#E11D48] hover:border-rose-200"
+                            }`}
+                          >
+                            <ShieldAlert
+                              className="w-4 h-4 shrink-0"
+                              strokeWidth={1.75}
+                            />
+                            <span>No Favorable</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Concepto Ejecutivo breve (opcional) */}
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="partial-reliability-summary"
+                          className="text-[11px] font-semibold text-slate-700 block"
+                        >
+                          Concepto Ejecutivo breve (opcional)
+                        </label>
+                        <textarea
+                          id="partial-reliability-summary"
+                          rows={2}
+                          disabled={
+                            loadingPartialReport || savingPartialReport
+                          }
+                          value={partialSummary}
+                          onChange={(e) => {
+                            setPartialSummary(e.target.value);
+                            if (partialFeedback) setPartialFeedback(null);
+                          }}
+                          placeholder="Ej: Sin novedades en Policía Nacional, Procuraduría, Contraloría ni plataformas restrictivas."
+                          className="w-full bg-white border border-slate-200 rounded-lg p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4]"
+                        />
+                      </div>
+
+                      {/* Informe PDF + Botón Ver informe actual */}
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-semibold text-slate-700 block">
+                          Informe PDF (obligatorio, solo .pdf hasta 20 MB)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="h-9 px-3.5 rounded-lg bg-white hover:bg-[#EFF6FF] border border-slate-300 hover:border-[#005DA4] text-slate-800 hover:text-[#005DA4] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors">
+                            <Upload
+                              className="w-3.5 h-3.5 shrink-0"
+                              strokeWidth={1.75}
+                            />
+                            <span>
+                              {uploadingPartialPdf
+                                ? "Subiendo PDF..."
+                                : partialPdfPath
+                                ? "Reemplazar PDF"
+                                : "Subir Informe PDF"}
+                            </span>
+                            <input
+                              ref={partialFileInputRef}
+                              type="file"
+                              accept="application/pdf,.pdf"
+                              disabled={
+                                uploadingPartialPdf ||
+                                savingPartialReport ||
+                                loadingPartialReport
+                              }
+                              onChange={handleUploadPartialReportPdf}
+                              className="hidden"
+                            />
+                          </label>
+
+                          {partialPdfPath && (
+                            <button
+                              type="button"
+                              onClick={() => openSecureDocument(partialPdfPath)}
+                              className="h-9 px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-blue-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                            >
+                              <FileText
+                                className="w-3.5 h-3.5 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                              <span>Ver informe actual</span>
+                              <ExternalLink
+                                className="w-3 h-3 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                            </button>
+                          )}
+
+                          {partialReport?.updated_at && (
+                            <span className="text-[11px] text-slate-500 font-mono tabular-nums ml-auto">
+                              Actualizado: {formatDateEs(partialReport.updated_at)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {partialFeedback && (
+                        <div
+                          className={`p-2.5 rounded-lg text-xs font-medium flex items-start gap-2 border ${
+                            partialFeedback.type === "success"
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : "bg-rose-50 text-rose-800 border-rose-200"
+                          }`}
+                        >
+                          {partialFeedback.type === "success" ? (
+                            <CheckCircle2
+                              className="w-4 h-4 text-[#059669] shrink-0 mt-0.5"
+                              strokeWidth={1.75}
+                            />
+                          ) : (
+                            <AlertTriangle
+                              className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5"
+                              strokeWidth={1.75}
+                            />
+                          )}
+                          <span>{partialFeedback.message}</span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end pt-1">
+                        <button
+                          type="button"
+                          disabled={
+                            loadingPartialReport ||
+                            uploadingPartialPdf ||
+                            savingPartialReport ||
+                            !partialPdfPath
+                          }
+                          onClick={handleSavePartialReport}
+                          className="h-9 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-50"
+                        >
+                          <Save className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                          <span>
+                            {savingPartialReport
+                              ? "Guardando pre-informe..."
+                              : partialReport
+                              ? "Actualizar Pre-informe"
+                              : "Guardar Pre-informe"}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

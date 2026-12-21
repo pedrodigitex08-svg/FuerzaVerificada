@@ -44,6 +44,10 @@ import {
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
 import {
+  PartialReliabilityResult,
+  PartialReliabilityResultModal,
+} from "@/components/empresa/PartialReliabilityResultModal";
+import {
   CandidateCvModal,
   CandidateSecurityCourseItem,
   CandidateWorkExperienceItem,
@@ -231,6 +235,11 @@ export default function ATSVacantePage() {
   );
   const [selectedCandidateForStudy, setSelectedCandidateForStudy] =
     useState<ATSCandidate | null>(null);
+  const [partialResultModalData, setPartialResultModalData] = useState<{
+    candidateName: string;
+    candidateNationalId: string;
+    result: PartialReliabilityResult;
+  } | null>(null);
   const [credits, setCredits] = useState(0);
   const [activeTab, setActiveTab] = useState<FunnelTabKey>("todos");
   const [notificationToast, setNotificationToast] = useState<string | null>(
@@ -2150,6 +2159,20 @@ export default function ATSVacantePage() {
                       <button
                         type="button"
                         onClick={() =>
+                          setSelectedCandidateForStudy(selectedCandidate)
+                        }
+                        className="rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#005DA4] border border-[#005DA4] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm transition-colors cursor-pointer"
+                      >
+                        <ShieldCheck
+                          className="w-4 h-4 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                        <span>Estudio de Confiabilidad Parcial</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
                           handleStatusChange(
                             selectedCandidate.id,
                             "citado_entrevista"
@@ -2235,20 +2258,6 @@ export default function ATSVacantePage() {
                           </>
                         );
                       })()}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedCandidateForStudy(selectedCandidate)
-                        }
-                        className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                      >
-                        <ShieldAlert
-                          className="w-4 h-4 text-[#005DA4]"
-                          strokeWidth={1.75}
-                        />
-                        <span>Solicitar Polígrafo</span>
-                      </button>
 
                       <button
                         type="button"
@@ -2586,7 +2595,38 @@ export default function ATSVacantePage() {
         candidateRole={selectedCandidateForStudy?.primary_role || ""}
         availableCredits={credits}
         contextBadge="Postulado en ATS"
+        companyId={companyId}
+        candidateId={selectedCandidateForStudy?.candidate_user_id || null}
+        applicationId={selectedCandidateForStudy?.id || null}
+        defaultStudyType="verificacion_antecedentes"
+        isDiscardedCandidate={
+          getCandidateCategory(selectedCandidateForStudy?.status || "") ===
+          "descartados"
+        }
+        onPartialReliabilitySuccess={(result) => {
+          const target = selectedCandidateForStudy;
+          if (
+            typeof result.remaining_credits === "number" &&
+            Number.isFinite(result.remaining_credits)
+          ) {
+            setCredits(result.remaining_credits);
+          }
+          setPartialResultModalData({
+            candidateName: target?.full_name || "Candidato",
+            candidateNationalId: target?.national_id || "",
+            result,
+          });
+        }}
         onConfirmOrder={handleConfirmStudyOrder}
+      />
+
+      {/* POP-UP DE ENTREGA INSTANTÁNEA / EN VALIDACIÓN (ESTUDIO PARCIAL) */}
+      <PartialReliabilityResultModal
+        isOpen={!!partialResultModalData}
+        onClose={() => setPartialResultModalData(null)}
+        candidateName={partialResultModalData?.candidateName || ""}
+        candidateNationalId={partialResultModalData?.candidateNationalId}
+        result={partialResultModalData?.result || null}
       />
     </div>
   );

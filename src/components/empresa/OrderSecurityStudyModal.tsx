@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Shield,
+  ShieldCheck,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   X,
   FileCheck,
   Building2,
@@ -13,6 +15,7 @@ import {
   ArrowRight,
   MessageCircle,
   Minus,
+  Zap,
 } from "lucide-react";
 import {
   SecurityStudyType,
@@ -24,6 +27,10 @@ import {
   generatePackageRechargeLink,
 } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
+import {
+  PartialReliabilityResult,
+  PartialReliabilityResultModal,
+} from "@/components/empresa/PartialReliabilityResultModal";
 
 interface OrderSecurityStudyModalProps {
   isOpen: boolean;
@@ -33,6 +40,12 @@ interface OrderSecurityStudyModalProps {
   candidateRole: string;
   availableCredits: number;
   contextBadge?: string;
+  companyId?: string | null;
+  candidateId?: string | null;
+  applicationId?: string | null;
+  defaultStudyType?: SecurityStudyType;
+  isDiscardedCandidate?: boolean;
+  onPartialReliabilitySuccess?: (result: PartialReliabilityResult) => void;
   onConfirmOrder: (payload: SecurityStudyOrderSelection) => Promise<void>;
 }
 
@@ -40,22 +53,28 @@ const STUDY_TYPE_OPTIONS: {
   value: SecurityStudyType;
   label: string;
   description: string;
+  featuredNote?: string;
+  isFeatured?: boolean;
   includeBackground: boolean;
   includeHomeVisit: boolean;
   includePolygraph: boolean;
 }[] = [
   {
-    value: "combo_integral_poligrafo_visita",
-    label: "Combo Integral (Polígrafo + Visita + Antecedentes)",
-    description: "Validación 360 completa para cargos de alta confianza y personal armado.",
+    value: "verificacion_antecedentes",
+    label: "Estudio de Confiabilidad Parcial",
+    description: "Consulta en plataformas privadas y del Estado",
+    featuredNote:
+      "Descuenta 1 crédito. Si el candidato ya fue verificado previamente, obtienes el dictamen y el informe PDF al instante; de lo contrario pasa a validación prioritaria.",
+    isFeatured: true,
     includeBackground: true,
-    includeHomeVisit: true,
-    includePolygraph: true,
+    includeHomeVisit: false,
+    includePolygraph: false,
   },
   {
     value: "poligrafia_preempleo",
     label: "Poligrafía Pre-empleo (Cámara Silente APA)",
-    description: "Evaluación psicofisiológica de veracidad, hurtos y vínculos delictivos.",
+    description:
+      "Evaluación psicofisiológica de veracidad, hurtos y vínculos delictivos.",
     includeBackground: false,
     includeHomeVisit: false,
     includePolygraph: true,
@@ -63,18 +82,20 @@ const STUDY_TYPE_OPTIONS: {
   {
     value: "visita_domiciliaria",
     label: "Visita Domiciliaria con Registro Fotográfico",
-    description: "Verificación presencial de entorno familiar, vivienda y referencias vecinales.",
+    description:
+      "Verificación presencial de entorno familiar, vivienda y referencias vecinales.",
     includeBackground: false,
     includeHomeVisit: true,
     includePolygraph: false,
   },
   {
-    value: "verificacion_antecedentes",
-    label: "Verificación de Antecedentes y Credencial",
-    description: "Cotejo judicial, Policía, Fiscalía, OFAC y autenticidad SuperVigilancia.",
+    value: "combo_integral_poligrafo_visita",
+    label: "Combo Integral (Polígrafo + Visita + Antecedentes)",
+    description:
+      "Validación 360 completa para cargos de alta confianza y personal armado.",
     includeBackground: true,
-    includeHomeVisit: false,
-    includePolygraph: false,
+    includeHomeVisit: true,
+    includePolygraph: true,
   },
 ];
 
@@ -86,14 +107,22 @@ export function OrderSecurityStudyModal({
   candidateRole,
   availableCredits,
   contextBadge = "Evaluación B2B",
+  companyId = null,
+  candidateId = null,
+  applicationId = null,
+  defaultStudyType,
+  isDiscardedCandidate = false,
+  onPartialReliabilitySuccess,
   onConfirmOrder,
 }: OrderSecurityStudyModalProps) {
   const [loading, setLoading] = useState(false);
   const [selectedStudyType, setSelectedStudyType] = useState<SecurityStudyType>(
-    "combo_integral_poligrafo_visita"
+    defaultStudyType || "verificacion_antecedentes"
   );
   const [notes, setNotes] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [insufficientCreditsError, setInsufficientCreditsError] =
+    useState(false);
   const [confirmedSuccess, setConfirmedSuccess] = useState(false);
   const [salesNumber, setSalesNumber] = useState<string>(
     DEFAULT_WHATSAPP_SALES_NUMBER
@@ -101,12 +130,22 @@ export function OrderSecurityStudyModal({
   const [companyName, setCompanyName] = useState<string>(
     "Empresa de Seguridad"
   );
+  const [resolvedCompanyId, setResolvedCompanyId] = useState<string | null>(
+    companyId
+  );
+  const [fallbackResult, setFallbackResult] =
+    useState<PartialReliabilityResult | null>(null);
+
+  useEffect(() => {
+    setResolvedCompanyId(companyId);
+  }, [companyId]);
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedStudyType("combo_integral_poligrafo_visita");
+    setSelectedStudyType(defaultStudyType || "verificacion_antecedentes");
     setNotes("");
     setErrorMessage(null);
+    setInsufficientCreditsError(false);
     setConfirmedSuccess(false);
 
     let isMounted = true;
@@ -126,13 +165,18 @@ export function OrderSecurityStudyModal({
         if (!user || !isMounted) return;
         return supabase
           .from("companies")
-          .select("company_name")
+          .select("id, company_name")
           .eq("owner_id", user.id)
           .maybeSingle();
       })
       .then((res) => {
-        if (isMounted && res?.data?.company_name) {
-          setCompanyName(res.data.company_name.trim());
+        if (isMounted && res?.data) {
+          if (res.data.company_name) {
+            setCompanyName(res.data.company_name.trim());
+          }
+          if (!companyId && res.data.id) {
+            setResolvedCompanyId(res.data.id);
+          }
         }
       })
       .catch(() => {});
@@ -140,7 +184,7 @@ export function OrderSecurityStudyModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, defaultStudyType, companyId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -159,17 +203,136 @@ export function OrderSecurityStudyModal({
     packageType: "Estudios de Seguridad y Poligrafía",
   });
 
-  if (!isOpen) return null;
+  if (!isOpen) {
+    if (fallbackResult) {
+      return (
+        <PartialReliabilityResultModal
+          isOpen={true}
+          onClose={() => setFallbackResult(null)}
+          candidateName={candidateName}
+          candidateNationalId={candidateNationalId}
+          result={fallbackResult}
+        />
+      );
+    }
+    return null;
+  }
 
   const activeStudyOption =
     STUDY_TYPE_OPTIONS.find((opt) => opt.value === selectedStudyType) ||
     STUDY_TYPE_OPTIONS[0];
 
+  const isPartialReliabilityInstantFlow =
+    selectedStudyType === "verificacion_antecedentes" && Boolean(candidateId);
+
   const handleConfirm = async () => {
-    if (availableCredits <= 0 || loading) return;
+    if (loading) return;
+
+    // Para modalidades tradicionales o llamadas sin candidateId, mantener candado previo
+    if (!isPartialReliabilityInstantFlow && availableCredits <= 0) {
+      setInsufficientCreditsError(true);
+      setErrorMessage(
+        "No tienes créditos disponibles. Debes recargar créditos para solicitar estudios de confiabilidad."
+      );
+      return;
+    }
+
     setLoading(true);
     setErrorMessage(null);
+    setInsufficientCreditsError(false);
+
     try {
+      if (isPartialReliabilityInstantFlow && candidateId) {
+        const supabase = createClient();
+        let activeCompId = resolvedCompanyId || companyId;
+
+        if (!activeCompId) {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          if (user) {
+            const { data: comp } = await supabase
+              .from("companies")
+              .select("id")
+              .eq("owner_id", user.id)
+              .maybeSingle();
+            if (comp?.id) {
+              activeCompId = comp.id;
+              setResolvedCompanyId(comp.id);
+            }
+          }
+        }
+
+        if (!activeCompId) {
+          throw new Error(
+            "No se pudo identificar tu empresa autenticada para procesar el estudio."
+          );
+        }
+
+        const { data: rpcRawData, error: rpcError } = await (
+          supabase as any
+        ).rpc("request_partial_reliability_study", {
+          p_company_id: activeCompId,
+          p_candidate_id: candidateId,
+          p_application_id: applicationId || null,
+          p_notes: notes.trim() || null,
+        });
+
+        if (rpcError) {
+          const rawMsg = rpcError.message || "";
+          if (
+            /INSUFFICIENT_CREDITS|insuficien|cr[eé]dito|saldo/i.test(rawMsg)
+          ) {
+            setInsufficientCreditsError(true);
+            setErrorMessage(
+              "Saldo insuficiente de créditos para solicitar este estudio. Recarga tus créditos para continuar."
+            );
+            return;
+          }
+          throw new Error(
+            rawMsg ||
+              "No fue posible procesar el Estudio de Confiabilidad Parcial."
+          );
+        }
+
+        const parsed = (
+          Array.isArray(rpcRawData) ? rpcRawData[0] : rpcRawData
+        ) as PartialReliabilityResult | null;
+
+        if (!parsed || typeof parsed !== "object" || !parsed.order_id) {
+          throw new Error(
+            "Respuesta inválida del servidor al procesar el Estudio de Confiabilidad Parcial."
+          );
+        }
+
+        const nextCredits =
+          typeof parsed.remaining_credits === "number" &&
+          Number.isFinite(parsed.remaining_credits)
+            ? parsed.remaining_credits
+            : availableCredits;
+
+        if (typeof window !== "undefined") {
+          localStorage.setItem("fv_company_credits", String(nextCredits));
+          if (!parsed.already_purchased) {
+            window.dispatchEvent(
+              new CustomEvent("fv:company-credits-updated", {
+                detail: { credits_security_studies: nextCredits },
+              })
+            );
+          }
+        }
+
+        if (onPartialReliabilitySuccess) {
+          onPartialReliabilitySuccess(parsed);
+          onClose();
+        } else {
+          setFallbackResult(parsed);
+          onClose();
+        }
+        return;
+      }
+
+      // Flujo intacto para Poligrafía, Visita Domiciliaria, Combo Integral y externos
       await onConfirmOrder({
         study_type: selectedStudyType,
         notes: notes.trim() || undefined,
@@ -184,6 +347,9 @@ export function OrderSecurityStudyModal({
         err instanceof Error && err.message
           ? err.message
           : "No fue posible radicar la orden de estudio en este momento. Verifica tu saldo e intenta nuevamente.";
+      if (/INSUFFICIENT_CREDITS|insuficien|cr[eé]dito|saldo/i.test(msg)) {
+        setInsufficientCreditsError(true);
+      }
       setErrorMessage(msg);
     } finally {
       setLoading(false);
@@ -193,26 +359,36 @@ export function OrderSecurityStudyModal({
   const serviceRows = [
     {
       key: "background",
-      title: "1. Estudio de Antecedentes y Credencial",
-      subtitle: "Cotejo en Fiscalía, Policía, OFAC y autenticidad SuperVigilancia",
+      title: "1. Consulta en Plataformas Privadas y del Estado",
+      subtitle:
+        "Antecedentes judiciales, Policía, Procuraduría, Contraloría y validación SuperVigilancia",
       included: activeStudyOption.includeBackground,
       icon: FileCheck,
     },
     {
       key: "home_visit",
       title: "2. Visita Domiciliaria con Registro Fotográfico",
-      subtitle: "Verificación vecinal, familiar y concepto de riesgo en vivienda",
+      subtitle:
+        "Verificación vecinal, familiar y concepto de riesgo en vivienda",
       included: activeStudyOption.includeHomeVisit,
       icon: Building2,
     },
     {
       key: "polygraph",
       title: "3. Examen de Poligrafía Pre-empleo (Cámara Silente)",
-      subtitle: "Vínculos delictivos, hurtos y veracidad de antecedentes (Norma APA)",
+      subtitle:
+        "Vínculos delictivos, hurtos y veracidad de antecedentes (Norma APA)",
       included: activeStudyOption.includePolygraph,
       icon: Lock,
     },
   ];
+
+  const featuredOption = STUDY_TYPE_OPTIONS[0];
+  const otherOptions = STUDY_TYPE_OPTIONS.slice(1);
+  const disableConfirmButton =
+    loading ||
+    confirmedSuccess ||
+    (!isPartialReliabilityInstantFlow && availableCredits <= 0);
 
   return (
     <div
@@ -225,13 +401,13 @@ export function OrderSecurityStudyModal({
       }}
     >
       <div
-        className="bg-white border border-slate-200/90 rounded-lg w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] p-5 sm:p-6 space-y-5"
+        className="bg-white border border-slate-200/90 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-[0_10px_25px_-5px_rgba(15,23,42,0.1)] p-5 sm:p-6 space-y-5"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-md bg-slate-100 border border-slate-200/90 text-slate-900 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/80 text-[#005DA4] flex items-center justify-center shrink-0">
               <Shield className="w-4 h-4" strokeWidth={1.75} />
             </div>
             <div>
@@ -255,7 +431,7 @@ export function OrderSecurityStudyModal({
         </div>
 
         {/* Candidate Summary Card */}
-        <div className="p-3.5 rounded-md bg-slate-50/80 border border-slate-200/90 flex items-center justify-between gap-3 text-xs">
+        <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3 text-xs">
           <div className="min-w-0">
             <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
               Candidato a Evaluar
@@ -275,32 +451,137 @@ export function OrderSecurityStudyModal({
           </div>
         </div>
 
-        {/* Study Type Selector */}
-        <div className="space-y-2">
-          <label
-            htmlFor="modal-study-type-select"
-            className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block"
-          >
-            Tipo de Estudio a Solicitar
-          </label>
-          <select
-            id="modal-study-type-select"
-            value={selectedStudyType}
+        {/* Discreet warning if candidate is in 'descartado' stage */}
+        {isDiscardedCandidate && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+            <AlertTriangle
+              className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5"
+              strokeWidth={1.75}
+            />
+            <p className="leading-relaxed">
+              <strong className="font-semibold">
+                Candidato en fase Descartado:
+              </strong>{" "}
+              confirma que deseas continuar antes de consumir un crédito
+              corporativo.
+            </p>
+          </div>
+        )}
+
+        {/* Study Type Selector: Featured Option + Other Modalities */}
+        <div className="space-y-2.5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+            Modalidad de Estudio
+          </span>
+
+          {/* Featured Option: Estudio de Confiabilidad Parcial */}
+          <button
+            type="button"
             disabled={loading || confirmedSuccess}
-            onChange={(e) =>
-              setSelectedStudyType(e.target.value as SecurityStudyType)
-            }
-            className="w-full h-10 bg-white border border-slate-300 rounded-md px-3 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 cursor-pointer"
+            onClick={() => {
+              setSelectedStudyType(featuredOption.value);
+              setErrorMessage(null);
+              setInsufficientCreditsError(false);
+            }}
+            className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+              selectedStudyType === featuredOption.value
+                ? "border-[#005DA4] bg-[#EFF6FF]/70 ring-1 ring-[#005DA4]/20"
+                : "border-slate-200 bg-white hover:border-[#005DA4]/60"
+            }`}
           >
-            {STUDY_TYPE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
-            {activeStudyOption.description}
-          </p>
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border ${
+                    selectedStudyType === featuredOption.value
+                      ? "bg-[#005DA4] text-white border-[#005DA4]"
+                      : "bg-[#EFF6FF] text-[#005DA4] border-blue-200"
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-900">
+                      {featuredOption.label}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-[#059669] border border-emerald-200 whitespace-nowrap">
+                      <Zap className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                      <span>Entrega ágil</span>
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-[#005DA4] mt-0.5">
+                    {featuredOption.description}
+                  </p>
+                  {featuredOption.featuredNote && (
+                    <p className="text-[11px] text-slate-600 leading-relaxed mt-1.5">
+                      {featuredOption.featuredNote}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <span
+                className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-1 ${
+                  selectedStudyType === featuredOption.value
+                    ? "border-[#005DA4] bg-[#005DA4]"
+                    : "border-slate-300 bg-white"
+                }`}
+              >
+                {selectedStudyType === featuredOption.value && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                )}
+              </span>
+            </div>
+          </button>
+
+          {/* Other existing modalities */}
+          <div className="space-y-1.5 pt-0.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+              Otras modalidades presenciales e integrales
+            </span>
+            <div className="space-y-1.5">
+              {otherOptions.map((opt) => {
+                const isSelected = selectedStudyType === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={loading || confirmedSuccess}
+                    onClick={() => {
+                      setSelectedStudyType(opt.value);
+                      setErrorMessage(null);
+                      setInsufficientCreditsError(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 cursor-pointer ${
+                      isSelected
+                        ? "border-[#005DA4] bg-slate-50 ring-1 ring-[#005DA4]/15"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold text-slate-900 block">
+                        {opt.label}
+                      </span>
+                      <span className="text-[11px] text-slate-500 block mt-0.5 leading-snug">
+                        {opt.description}
+                      </span>
+                    </div>
+                    <span
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                        isSelected
+                          ? "border-[#005DA4] bg-[#005DA4]"
+                          : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {isSelected && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Included Services Checklist (Dynamic) */}
@@ -315,7 +596,7 @@ export function OrderSecurityStudyModal({
               return (
                 <div
                   key={row.key}
-                  className={`p-3 rounded-md border flex items-center justify-between gap-2 transition-colors ${
+                  className={`p-3 rounded-lg border flex items-center justify-between gap-2 transition-colors ${
                     row.included
                       ? "border-slate-200/90 bg-white"
                       : "border-slate-200/60 bg-slate-50/70 opacity-65"
@@ -324,7 +605,7 @@ export function OrderSecurityStudyModal({
                   <div className="flex items-center gap-2.5 min-w-0">
                     {row.included ? (
                       <Icon
-                        className="w-4 h-4 text-emerald-600 shrink-0"
+                        className="w-4 h-4 text-[#059669] shrink-0"
                         strokeWidth={1.75}
                       />
                     ) : (
@@ -343,7 +624,7 @@ export function OrderSecurityStudyModal({
                     </div>
                   </div>
                   {row.included ? (
-                    <span className="text-[10px] text-emerald-700 font-medium bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0">
+                    <span className="text-[10px] text-[#059669] font-medium bg-emerald-50/80 px-2 py-0.5 rounded-md border border-emerald-200/60 shrink-0">
                       Incluido
                     </span>
                   ) : (
@@ -372,12 +653,12 @@ export function OrderSecurityStudyModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Ej. Puesto en sede norte, requiere prioridad para ingreso esta semana."
-            className="w-full bg-white border border-slate-200/90 rounded-md p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+            className="w-full bg-white border border-slate-200/90 rounded-lg p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
           />
         </div>
 
         {/* Credits Balance Indicator */}
-        <div className="p-3 rounded-md bg-slate-900 text-white flex items-center justify-between text-xs">
+        <div className="p-3 rounded-lg bg-slate-900 text-white flex items-center justify-between text-xs">
           <div>
             <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
               Balance de Créditos
@@ -399,27 +680,29 @@ export function OrderSecurityStudyModal({
           </div>
         </div>
 
-        {/* Warning if 0 credits - Candado Estricto */}
-        {availableCredits <= 0 && (
+        {/* Warning if 0 credits OR RPC returned INSUFFICIENT_CREDITS */}
+        {(availableCredits <= 0 || insufficientCreditsError) && (
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
             <div className="flex items-start gap-2.5">
               <Lock
-                className="w-4 h-4 text-amber-700 shrink-0 mt-0.5"
+                className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5"
                 strokeWidth={1.75}
               />
               <div>
                 <strong className="block text-slate-900 font-semibold mb-0.5">
-                  Créditos Agotados
+                  Créditos Insuficientes
                 </strong>
                 <p className="text-slate-600 leading-relaxed">
-                  No tienes créditos disponibles. Debes comprar o recargar créditos para solicitar estudios de confiabilidad.
+                  {isPartialReliabilityInstantFlow && !insufficientCreditsError
+                    ? "Tu saldo actual es 0. Si ya consultaste antes a este candidato puedes ver el resultado sin costo; de lo contrario recarga créditos para continuar."
+                    : "No tienes créditos disponibles. Debes comprar o recargar créditos para solicitar estudios de confiabilidad."}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Link
                 href="/precios-empresas"
-                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                className="rounded-full bg-[#005DA4] hover:bg-[#004882] text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
               >
                 <span>Comprar / Recargar Créditos</span>
                 <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
@@ -428,7 +711,7 @@ export function OrderSecurityStudyModal({
                 href={whatsappRechargeLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
+                className="rounded-full bg-[#059669] hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
               >
                 <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
                 <span>Recargar por WhatsApp</span>
@@ -439,18 +722,18 @@ export function OrderSecurityStudyModal({
 
         {/* Inline Error Alert */}
         {errorMessage && (
-          <div className="p-3.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
+          <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
             <AlertCircle
-              className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+              className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5"
               strokeWidth={1.75}
             />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Success confirmation */}
+        {/* Success confirmation (traditional study flow) */}
         {confirmedSuccess && (
-          <div className="p-3.5 rounded-md bg-emerald-600 text-white text-xs font-medium flex items-center gap-2">
+          <div className="p-3.5 rounded-lg bg-[#059669] text-white text-xs font-medium flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
             <span>
               Orden radicada con éxito. Se descontó 1 crédito de forma atómica.
@@ -470,21 +753,27 @@ export function OrderSecurityStudyModal({
           </button>
           <button
             type="button"
-            disabled={loading || availableCredits <= 0 || confirmedSuccess}
+            disabled={disableConfirmButton}
             onClick={handleConfirm}
-            className="w-2/3 h-10 bg-slate-900 hover:bg-slate-800 text-white rounded-md px-4 text-xs font-medium transition-all shadow-[0_1px_2px_rgba(15,23,42,0.08)] flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-2/3 h-10 bg-[#005DA4] hover:bg-[#004882] text-white rounded-lg px-4 text-xs font-semibold transition-colors shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {loading ? (
-              "Radicando orden..."
+              isPartialReliabilityInstantFlow ? (
+                "Consultando confiabilidad..."
+              ) : (
+                "Radicando orden..."
+              )
             ) : confirmedSuccess ? (
               "Completado"
+            ) : isPartialReliabilityInstantFlow ? (
+              <>
+                <span>Consultar / Solicitar (1 Crédito)</span>
+                <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+              </>
             ) : (
               <>
                 <span>Confirmar y Descontar 1 Crédito</span>
-                <ArrowRight
-                  className="w-4 h-4 text-emerald-400"
-                  strokeWidth={1.75}
-                />
+                <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.75} />
               </>
             )}
           </button>
