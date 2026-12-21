@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   Shield,
@@ -14,22 +14,30 @@ import {
   RefreshCw,
   UserCheck,
   AlertTriangle,
-  ExternalLink,
+  SlidersHorizontal,
 } from "lucide-react";
-import { SecurityStudyStatus, AdminSecurityStudyOrderItem as DemoSecurityOrder } from "@/types/database";
+import {
+  SecurityStudyStatus,
+  AdminSecurityStudyOrderItem as DemoSecurityOrder,
+} from "@/types/database";
 import { AdminStudyDrawerModal } from "@/components/admin/AdminStudyDrawerModal";
+import { NotificationBell } from "@/components/public/NotificationBell";
 import { createClient } from "@/lib/supabase/client";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 
 export default function AdminEstudiosPage() {
   const [orders, setOrders] = useState<DemoSecurityOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [adminUserId, setAdminUserId] = useState<string | null>(null);
   const [selectedFilter, setSelectedFilter] = useState<string>("todos");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedOrderForDrawer, setSelectedOrderForDrawer] = useState<DemoSecurityOrder | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
   const [errorNotification, setErrorNotification] = useState<string | null>(null);
 
-  const loadOrdersFromSupabase = async () => {
+  const loadOrdersFromSupabase = useCallback(async () => {
     const supabase = createClient();
     try {
       // Consulta directa resiliente: candidate_id es nullable para evaluados externos
@@ -88,7 +96,11 @@ export default function AdminEstudiosPage() {
         const profMap = new Map((rawProfiles || []).map((p: any) => [p.id, p]));
         const diplomaMap = new Map<string, string>();
         (candCourses || []).forEach((cs: any) => {
-          if (cs.candidate_id && cs.certificate_file_url && !diplomaMap.has(cs.candidate_id)) {
+          if (
+            cs.candidate_id &&
+            cs.certificate_file_url &&
+            !diplomaMap.has(cs.candidate_id)
+          ) {
             diplomaMap.set(cs.candidate_id, cs.certificate_file_url);
           }
         });
@@ -226,7 +238,9 @@ export default function AdminEstudiosPage() {
             created_at: s.created_at,
           };
         });
+
         setOrders(mapped);
+        setIsLoading(false);
         return;
       }
     } catch (err) {
@@ -234,11 +248,29 @@ export default function AdminEstudiosPage() {
     }
 
     setOrders([]);
-  };
+    setIsLoading(false);
+  }, []);
 
   useEffect(() => {
     loadOrdersFromSupabase();
-  }, []);
+
+    let isMounted = true;
+    async function loadSessionUser() {
+      try {
+        const supabase = createClient();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (isMounted && session?.user?.id) {
+          setAdminUserId(session.user.id);
+        }
+      } catch {}
+    }
+    loadSessionUser();
+    return () => {
+      isMounted = false;
+    };
+  }, [loadOrdersFromSupabase]);
 
   // Save updated order to Supabase (con validación de error real y fecha ISO segura)
   const handleSaveOrder = async (updated: DemoSecurityOrder) => {
@@ -294,20 +326,29 @@ export default function AdminEstudiosPage() {
       prev.map((o) => (o.id === normalizedUpdated.id ? normalizedUpdated : o))
     );
 
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("fv_studies_updated"));
+    }
+
     setNotification(
       `Orden #${updated.id.slice(0, 8)} actualizada en Supabase. El dictamen ya está disponible para ${updated.company_name}.`
     );
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // KPI calculations (Órdenes)
+  // KPI calculations (Órdenes reales)
   const totalOrders = orders.length;
   const pendingScheduling = orders.filter(
     (o) => o.status === "solicitado" || (o.status as any) === "pendiente"
   ).length;
-  const inEvaluation = orders.filter((o) => o.status === "agendado" || o.status === "en_proceso").length;
+  const inEvaluation = orders.filter(
+    (o) => o.status === "agendado" || o.status === "en_proceso"
+  ).length;
   const completedApproved = orders.filter((o) => o.status === "aprobado").length;
-  const completedRejected = orders.filter((o) => o.status === "rechazado_riesgo").length;
+  const completedRejected = orders.filter(
+    (o) => o.status === "rechazado_riesgo"
+  ).length;
+  const totalEmitted = completedApproved + completedRejected;
 
   // Filtered orders list
   const filteredOrders = orders.filter((order) => {
@@ -317,50 +358,80 @@ export default function AdminEstudiosPage() {
       selectedFilter === "todos" ||
       order.status === selectedFilter ||
       (selectedFilter === "solicitado" && isPendingOrSolicitado);
+    const term = searchTerm.trim().toLowerCase();
     const matchesSearch =
-      order.candidate_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.national_id.includes(searchTerm) ||
-      order.company_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.job_title.toLowerCase().includes(searchTerm.toLowerCase());
+      !term ||
+      order.candidate_name.toLowerCase().includes(term) ||
+      order.national_id.toLowerCase().includes(term) ||
+      order.company_name.toLowerCase().includes(term) ||
+      order.job_title.toLowerCase().includes(term);
     return matchesFilter && matchesSearch;
   });
+
+  // Resolve active order for inline panel (auto-selects first visible order on desktop xl:)
+  const explicitSelectedOrder = selectedOrderId
+    ? orders.find((o) => o.id === selectedOrderId) || null
+    : null;
+  const activeInlineOrder =
+    (explicitSelectedOrder &&
+    filteredOrders.some((o) => o.id === explicitSelectedOrder.id)
+      ? explicitSelectedOrder
+      : filteredOrders[0]) || null;
+
+  const activeModalOrder = mobileDrawerOpen ? explicitSelectedOrder : null;
+
+  const handleSelectOrder = (order: DemoSecurityOrder) => {
+    setSelectedOrderId(order.id);
+    setMobileDrawerOpen(true);
+  };
+
+  const handleSync = async () => {
+    setIsSyncing(true);
+    await loadOrdersFromSupabase();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("fv_studies_updated"));
+    }
+    setIsSyncing(false);
+    setNotification("Bandeja de estudios sincronizada con Supabase.");
+    setTimeout(() => setNotification(null), 3000);
+  };
 
   const getStatusBadge = (status: SecurityStudyStatus) => {
     switch (status) {
       case "solicitado":
       case "pendiente":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-blue-50/80 text-blue-700 border border-blue-200/70">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-            Solicitado (Pendiente)
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+            Solicitado
           </span>
         );
       case "agendado":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50/80 text-amber-800 border border-amber-200/70">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-[#005DA4] border border-blue-200/70 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#005DA4] shrink-0" />
             Agendado
           </span>
         );
       case "en_proceso":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-indigo-50/80 text-indigo-700 border border-indigo-200/70">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200/70 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
             En Proceso
           </span>
         );
       case "aprobado":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50/80 text-emerald-700 border border-emerald-200/60">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            Aprobado Sin Riesgo
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/70 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+            Favorable
           </span>
         );
       case "rechazado_riesgo":
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-rose-50/80 text-rose-700 border border-rose-200/60">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-            Riesgo Identificado
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200/70 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+            Riesgo
           </span>
         );
       default:
@@ -368,325 +439,459 @@ export default function AdminEstudiosPage() {
     }
   };
 
+  const filterTabs = [
+    { id: "todos", label: "Todos", count: totalOrders },
+    { id: "solicitado", label: "Solicitados", count: pendingScheduling },
+    {
+      id: "agendado",
+      label: "Agendados",
+      count: orders.filter((o) => o.status === "agendado").length,
+    },
+    {
+      id: "en_proceso",
+      label: "En Proceso",
+      count: orders.filter((o) => o.status === "en_proceso").length,
+    },
+    { id: "aprobado", label: "Aprobados", count: completedApproved },
+    { id: "rechazado_riesgo", label: "Riesgo", count: completedRejected },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Toast Notification */}
-      {notification && (
-        <div className="p-3.5 rounded-lg bg-slate-900 text-white text-xs font-medium flex items-center justify-between border border-slate-800 shadow-card">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" strokeWidth={1.75} />
-            <span>{notification}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setNotification(null)}
-            className="text-slate-400 hover:text-white text-xs ml-4"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {errorNotification && (
-        <div className="p-3.5 rounded-lg bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between border border-rose-200 shadow-sm">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" strokeWidth={1.75} />
-            <span>{errorNotification}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorNotification(null)}
-            className="text-rose-600 hover:text-rose-800 text-xs ml-4"
-          >
-            Cerrar
-          </button>
-        </div>
-      )}
-
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Bandeja Operativa: Estudios de Seguridad & Poligrafía
+    <div className="min-w-0 flex flex-col">
+      {/* STICKY WHITE MODULE HEADER */}
+      <header className="sticky top-0 z-20 min-h-16 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-base sm:text-lg font-semibold tracking-tight text-slate-900 leading-tight">
+            Centro de Estudios de Confiabilidad
           </h1>
-          <p className="text-xs text-slate-500 font-normal">
-            Gestión de órdenes B2B de investigaciones de antecedentes, visitas domiciliarias y exámenes de poligrafía.
+          <p className="text-xs text-slate-500 mt-0.5">
+            Poligrafía, visitas domiciliarias y validación de antecedentes
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/admin/verificacion"
-            className="h-9 px-4 rounded-full bg-[#EAF3FA] border border-[#D5E6F5] hover:bg-[#D5E6F5] text-[#0B3B70] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-sm"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-            <span>Ir a Verificación Documental</span>
-            <ExternalLink className="w-3 h-3 text-[#005DA4]" strokeWidth={1.75} />
-          </Link>
-
-          <button
-            type="button"
-            onClick={async () => {
-              await loadOrdersFromSupabase();
-              setNotification("Bandeja de estudios sincronizada con Supabase.");
-              setTimeout(() => setNotification(null), 3000);
-            }}
-            className="h-9 px-4 rounded-full bg-white border border-slate-300 hover:bg-[#EAF3FA] text-[#0B3B70] text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm active:scale-[0.99]"
-            title="Recargar órdenes de estudios"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-            <span>Sincronizar</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ÓRDENES DE ESTUDIOS DE SEGURIDAD */}
-      <div className="space-y-6">
-          {/* KPI BENTO GRID */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Total Órdenes</span>
-                <span className="p-1.5 rounded-xl bg-[#EAF3FA] text-[#0B3B70]">
-                  <FileCheck2 className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold text-[#0B3B70] tracking-tight tabular-nums">
-                {totalOrders}
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">Radicadas por empresas</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Por Agendar</span>
-                <span className="p-1.5 rounded-xl bg-blue-50 text-blue-600">
-                  <Clock className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold text-blue-600 tracking-tight tabular-nums">
-                {pendingScheduling}
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">Requieren cita inmediata</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">En Evaluación</span>
-                <span className="p-1.5 rounded-xl bg-amber-50 text-amber-600">
-                  <Shield className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold text-amber-600 tracking-tight tabular-nums">
-                {inEvaluation}
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">En polígrafo o visita</p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Dictámenes Listos</span>
-                <span className="p-1.5 rounded-xl bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold text-emerald-600 tracking-tight tabular-nums">
-                {completedApproved}{" "}
-                <span className="text-xs font-semibold text-rose-500">({completedRejected} no aptos)</span>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">Informes emitidos</p>
-            </div>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {/* Compact Search */}
+          <div className="relative flex-1 sm:flex-initial sm:w-64 min-w-[200px]">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              placeholder="Nombre, cédula o empresa..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Buscar órdenes por nombre, cédula o empresa"
+              className="w-full h-9 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] transition-colors"
+            />
           </div>
 
-          {/* FILTER & SEARCH BAR */}
-          <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-sm space-y-3">
-            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-              {/* Search Input */}
-              <div className="relative flex-1 max-w-md">
-                <Search
-                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-                  strokeWidth={1.75}
-                />
-                <input
-                  type="text"
-                  placeholder="Buscar por candidato, cédula, empresa o cargo..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full h-10 pl-9 pr-3 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/20 focus:border-[#005DA4] transition-colors"
-                />
-              </div>
+          {/* Real NotificationBell (desktop only to avoid duplicating mobile top bar bell) */}
+          {adminUserId && (
+            <div className="hidden lg:flex items-center shrink-0">
+              <NotificationBell userId={adminUserId} />
+            </div>
+          )}
 
-              {/* Status Filter Chips */}
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                {[
-                  { id: "todos", label: "Todos", count: totalOrders },
-                  { id: "solicitado", label: "Solicitados", count: pendingScheduling },
-                  { id: "agendado", label: "Agendados", count: orders.filter((o) => o.status === "agendado").length },
-                  { id: "en_proceso", label: "En Proceso", count: orders.filter((o) => o.status === "en_proceso").length },
-                  { id: "aprobado", label: "Aprobados", count: completedApproved },
-                  { id: "rechazado_riesgo", label: "Con Riesgo", count: completedRejected },
-                ].map((chip) => {
-                  const active = selectedFilter === chip.id;
+          {/* Discreet Sync Button */}
+          <button
+            type="button"
+            onClick={handleSync}
+            disabled={isSyncing}
+            className="h-9 px-3 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors disabled:opacity-60"
+            title="Sincronizar órdenes con Supabase"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-slate-500 ${
+                isSyncing ? "animate-spin" : ""
+              }`}
+              strokeWidth={1.75}
+            />
+            <span>Sincronizar</span>
+          </button>
+
+          {/* Direct Cross-Module Link */}
+          <Link
+            href="/admin/verificacion"
+            className="h-9 px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 border border-blue-200/70 text-[#005DA4] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+            <span>Verificación Documental</span>
+          </Link>
+        </div>
+      </header>
+
+      {/* PAGE CONTENT */}
+      <div className="px-4 sm:px-6 py-6 space-y-6 min-w-0">
+        {/* Notifications */}
+        {notification && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-medium flex items-center justify-between gap-3 border border-emerald-200/70">
+            <div className="flex items-center gap-2 min-w-0">
+              <CheckCircle2
+                className="w-4 h-4 text-emerald-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>{notification}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotification(null)}
+              className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold whitespace-nowrap"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {errorNotification && (
+          <div className="p-3.5 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium flex items-center justify-between gap-3 border border-rose-200/70">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle
+                className="w-4 h-4 text-rose-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>{errorNotification}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorNotification(null)}
+              className="text-rose-700 hover:text-rose-900 text-xs font-semibold whitespace-nowrap"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {/* ROW OF 4 OPERATIONAL KPIs */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {/* KPI 1: Solicitados / Por Agendar */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Solicitados / Por Agendar
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/70 text-amber-700 flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
+              {pendingScheduling}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Requieren programación de cita
+            </p>
+          </div>
+
+          {/* KPI 2: En Proceso / Agendados */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                En Proceso / Agendados
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center shrink-0">
+                <Shield className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
+              {inEvaluation}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              En polígrafo, visita o análisis
+            </p>
+          </div>
+
+          {/* KPI 3: Total Órdenes */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Total Órdenes
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                <FileCheck2 className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
+              {totalOrders}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Radicadas por empresas cliente
+            </p>
+          </div>
+
+          {/* KPI 4: Dictámenes Emitidos */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-600">
+                Dictámenes Emitidos
+              </span>
+              <span className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <div className="mt-2.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
+              {totalEmitted}
+            </div>
+            <p className="mt-1 text-xs text-slate-500 tabular-nums">
+              <span className="text-emerald-700 font-medium">
+                {completedApproved} favorables
+              </span>
+              {completedRejected > 0 ? (
+                <>
+                  {" · "}
+                  <span className="text-rose-700 font-medium">
+                    {completedRejected} con riesgo
+                  </span>
+                </>
+              ) : (
+                " · Sin hallazgos de riesgo"
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* MAIN OPERATIONAL AREA: TABLE + RIGHT INSPECTOR PANEL */}
+        <div className="flex flex-col xl:flex-row items-start gap-6 min-w-0">
+          {/* LEFT: FILTER TABS & ORDERS TABLE */}
+          <section className="w-full xl:flex-1 min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden">
+            {/* Table Top Filter Bar */}
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="tablist"
+                aria-label="Filtrar órdenes por estado"
+              >
+                {filterTabs.map((tab) => {
+                  const active = selectedFilter === tab.id;
                   return (
                     <button
-                      key={chip.id}
-                      onClick={() => setSelectedFilter(chip.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all border active:scale-[0.98] ${
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setSelectedFilter(tab.id)}
+                      className={`h-8 px-2.5 rounded-lg text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-colors border ${
                         active
-                          ? "bg-[#0B3B70] border-[#0B3B70] text-white shadow-sm"
-                          : "bg-white border-slate-200/90 text-slate-600 hover:bg-[#EAF3FA]/50 hover:text-[#0B3B70]"
+                          ? "bg-[#EFF6FF] text-[#005DA4] border-blue-200/70 font-semibold"
+                          : "bg-white text-slate-600 border-transparent hover:bg-slate-50 hover:text-slate-900 font-medium"
                       }`}
                     >
-                      <span>{chip.label}</span>
+                      <span>{tab.label}</span>
                       <span
-                        className={`ml-1.5 text-[10px] tabular-nums font-mono px-1.5 py-0.5 rounded-full ${
-                          active ? "bg-[#005DA4] text-white" : "bg-slate-100 text-slate-600"
+                        className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                          active
+                            ? "bg-white text-[#005DA4]"
+                            : "bg-slate-100 text-slate-500"
                         }`}
                       >
-                        {chip.count}
+                        {tab.count}
                       </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
-          </div>
 
-          {/* HIGH DENSITY ORDERS TABLE */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+              <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                {filteredOrders.length}{" "}
+                {filteredOrders.length === 1 ? "orden" : "órdenes"}
+              </span>
+            </div>
+
+            {/* Responsive Table */}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left text-xs">
-                <thead className="bg-slate-50/80 border-b border-slate-200/90 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+              <table className="w-full min-w-[680px] text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   <tr>
-                    <th className="py-3 px-4">Candidato / Documento</th>
-                    <th className="py-3 px-4">Empresa Solicitante</th>
+                    <th className="py-3 px-4">Evaluado</th>
+                    <th className="py-3 px-4">Empresa</th>
                     <th className="py-3 px-4">Alcance</th>
-                    <th className="py-3 px-4">Estado del Estudio</th>
-                    <th className="py-3 px-4">Cita / Avance</th>
-                    <th className="py-3 px-4">Informe PDF</th>
+                    <th className="py-3 px-4">Fecha Cita</th>
+                    <th className="py-3 px-4">Estado</th>
                     <th className="py-3 px-4 text-right">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredOrders.length === 0 ? (
+                  {isLoading ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
-                        No se encontraron órdenes para este filtro o criterio de búsqueda.
+                      <td
+                        colSpan={6}
+                        className="py-12 px-4 text-center text-slate-500 text-xs"
+                      >
+                        Cargando órdenes de estudios desde Supabase...
+                      </td>
+                    </tr>
+                  ) : filteredOrders.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="py-12 px-4 text-center text-slate-500 text-xs"
+                      >
+                        No se encontraron órdenes para este filtro o criterio de
+                        búsqueda.
                       </td>
                     </tr>
                   ) : (
-                    filteredOrders.map((order) => (
-                      <tr
-                        key={order.id}
-                        onClick={() => setSelectedOrderForDrawer(order)}
-                        className="hover:bg-slate-50/70 transition-colors cursor-pointer group"
-                      >
-                        {/* Candidate */}
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 group-hover:text-slate-700 transition-colors flex items-center gap-1.5 flex-wrap">
-                            <span>{order.candidate_name}</span>
-                            {order.is_external_candidate && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
-                                <UserCheck className="w-2.5 h-2.5 text-slate-500" strokeWidth={1.75} />
-                                Externo
+                    filteredOrders.map((order) => {
+                      const isRowActive = activeInlineOrder?.id === order.id;
+                      return (
+                        <tr
+                          key={order.id}
+                          onClick={() => handleSelectOrder(order)}
+                          className={`transition-colors cursor-pointer ${
+                            isRowActive
+                              ? "bg-slate-50"
+                              : "bg-white hover:bg-slate-50/70"
+                          }`}
+                        >
+                          {/* Evaluado */}
+                          <td
+                            className={`py-3.5 px-4 border-l-2 ${
+                              isRowActive
+                                ? "border-l-[#005DA4]"
+                                : "border-l-transparent"
+                            }`}
+                          >
+                            <div className="font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                              <span>{order.candidate_name}</span>
+                              {order.is_external_candidate && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                                  <UserCheck
+                                    className="w-2.5 h-2.5 text-slate-500"
+                                    strokeWidth={1.75}
+                                  />
+                                  Externo
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                              C.C. {order.national_id}
+                            </div>
+                          </td>
+
+                          {/* Empresa */}
+                          <td className="py-3.5 px-4">
+                            <div className="font-medium text-slate-800 flex items-center gap-1.5">
+                              <Building2
+                                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                                strokeWidth={1.75}
+                              />
+                              <span className="truncate max-w-[180px]">
+                                {order.company_name}
                               </span>
+                            </div>
+                          </td>
+
+                          {/* Alcance */}
+                          <td className="py-3.5 px-4">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(order.include_background_check ??
+                                order.include_background_study) && (
+                                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium whitespace-nowrap">
+                                  Antecedentes
+                                </span>
+                              )}
+                              {order.include_home_visit && (
+                                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium whitespace-nowrap">
+                                  Visita
+                                </span>
+                              )}
+                              {order.include_polygraph && (
+                                <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-blue-50 text-[#005DA4] border border-blue-200/70 font-medium whitespace-nowrap">
+                                  Polígrafo
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Fecha Cita */}
+                          <td className="py-3.5 px-4">
+                            <div className="text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
+                              {order.scheduled_date || "Por agendar"}
+                            </div>
+                            {order.report_pdf_url && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openSecureDocument(order.report_pdf_url);
+                                }}
+                                className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline whitespace-nowrap"
+                              >
+                                <Download
+                                  className="w-3 h-3 shrink-0"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Informe PDF</span>
+                              </button>
                             )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                            C.C. {order.national_id} · {order.job_title}
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Company */}
-                        <td className="py-3 px-4">
-                          <div className="font-medium text-slate-800 flex items-center gap-1.5">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
-                            <span>{order.company_name}</span>
-                          </div>
-                        </td>
+                          {/* Estado */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {getStatusBadge(order.status)}
+                          </td>
 
-                        {/* Scope (Dynamic) */}
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {(order.include_background_check ??
-                              order.include_background_study) && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                                Antecedentes
-                              </span>
-                            )}
-                            {order.include_home_visit && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                                Visita
-                              </span>
-                            )}
-                            {order.include_polygraph && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-50/80 text-amber-800 font-medium border border-amber-200/70">
-                                Polígrafo
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Status Badge */}
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          {getStatusBadge(order.status)}
-                        </td>
-
-                        {/* Scheduled Date / Progress */}
-                        <td className="py-3 px-4 text-slate-600 max-w-xs">
-                          <div className="truncate text-xs font-medium tabular-nums">
-                            {order.scheduled_date || "Por agendar"}
-                          </div>
-                        </td>
-
-                        {/* PDF Report */}
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          {order.report_pdf_url ? (
+                          {/* Acción */}
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openSecureDocument(order.report_pdf_url);
+                                handleSelectOrder(order);
                               }}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline"
+                              className={`h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
+                                isRowActive
+                                  ? "bg-[#EFF6FF] text-[#005DA4] border-blue-200/70 font-semibold"
+                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300"
+                              }`}
                             >
-                              <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-                              <span>Descargar PDF</span>
+                              Gestionar
                             </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-400 font-normal">
-                              Pendiente
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Action Button */}
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedOrderForDrawer(order);
-                            }}
-                            className="btn-secondary text-[11px] h-8 px-3 group-hover:border-slate-400"
-                          >
-                            Gestionar
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
-          </div>
+          </section>
+
+          {/* RIGHT: INLINE STUDY MANAGEMENT PANEL ON DESKTOP (xl:) */}
+          <aside className="hidden xl:block w-[420px] shrink-0 sticky top-20">
+            {activeInlineOrder ? (
+              <AdminStudyDrawerModal
+                variant="inline"
+                order={activeInlineOrder}
+                onClose={() => setSelectedOrderId(null)}
+                onSaveOrder={handleSaveOrder}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2.5">
+                <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                  <SlidersHorizontal className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Selecciona una orden para gestionar
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Haz clic en cualquier orden de la tabla para agendar cita,
+                  cargar el informe pericial PDF y emitir el dictamen.
+                </p>
+              </div>
+            )}
+          </aside>
+        </div>
       </div>
 
-      {/* DRAWER MODAL FOR MANAGING AND QUALIFYING STUDY */}
-      <AdminStudyDrawerModal
-        order={selectedOrderForDrawer}
-        onClose={() => setSelectedOrderForDrawer(null)}
-        onSaveOrder={handleSaveOrder}
-      />
+      {/* ACCESSIBLE MODAL DRAWER ON SCREENS < xl */}
+      <div className="xl:hidden">
+        <AdminStudyDrawerModal
+          variant="modal"
+          order={activeModalOrder}
+          onClose={() => setMobileDrawerOpen(false)}
+          onSaveOrder={handleSaveOrder}
+        />
+      </div>
     </div>
   );
 }

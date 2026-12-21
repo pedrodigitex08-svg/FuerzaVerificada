@@ -7,7 +7,6 @@ import {
   FileCheck2,
   Calendar,
   Building2,
-  User,
   MapPin,
   FileText,
   Upload,
@@ -19,6 +18,7 @@ import {
   Minus,
   UserCheck,
   StickyNote,
+  Phone,
 } from "lucide-react";
 import { SecurityStudyStatus, DemoSecurityOrder } from "@/types/database";
 import {
@@ -32,6 +32,7 @@ interface AdminStudyDrawerModalProps {
   order: DemoSecurityOrder | null;
   onClose: () => void;
   onSaveOrder: (updatedOrder: DemoSecurityOrder) => Promise<void> | void;
+  variant?: "modal" | "inline";
 }
 
 function isoToDateTimeLocal(iso?: string | null): string {
@@ -61,6 +62,7 @@ export function AdminStudyDrawerModal({
   order,
   onClose,
   onSaveOrder,
+  variant = "modal",
 }: AdminStudyDrawerModalProps) {
   const [status, setStatus] = useState<SecurityStudyStatus>("solicitado");
   const [scheduledDateLocal, setScheduledDateLocal] = useState("");
@@ -87,7 +89,7 @@ export function AdminStudyDrawerModal({
   }, [order]);
 
   useEffect(() => {
-    if (!order) return;
+    if (variant !== "modal" || !order) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !saving && !uploading) {
         onClose();
@@ -95,9 +97,12 @@ export function AdminStudyDrawerModal({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [order, saving, uploading, onClose]);
+  }, [variant, order, saving, uploading, onClose]);
 
   if (!order) return null;
+
+  const isInline = variant === "inline";
+  const fieldPrefix = isInline ? "inline-order" : "modal-order";
 
   const includeBackground = Boolean(
     order.include_background_check ?? order.include_background_study
@@ -253,10 +258,16 @@ export function AdminStudyDrawerModal({
 
       await onSaveOrder(updated);
       setSaveSuccess(true);
-      setTimeout(() => {
-        setSaveSuccess(false);
-        onClose();
-      }, 1100);
+      if (isInline) {
+        setTimeout(() => {
+          setSaveSuccess(false);
+        }, 2500);
+      } else {
+        setTimeout(() => {
+          setSaveSuccess(false);
+          onClose();
+        }, 1100);
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error && err.message
@@ -271,7 +282,7 @@ export function AdminStudyDrawerModal({
   const scopeCards = [
     {
       key: "background",
-      label: "Antecedentes y Judicial",
+      label: "Antecedentes",
       included: includeBackground,
     },
     {
@@ -281,232 +292,234 @@ export function AdminStudyDrawerModal({
     },
     {
       key: "polygraph",
-      label: "Poligrafía Pre-empleo",
+      label: "Poligrafía",
       included: includePolygraph,
     },
   ];
 
-  return (
+  const panelContent = (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-end p-2 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Gestión de orden de estudio ${order.id}`}
-      onClick={() => {
-        if (!saving && !uploading) onClose();
-      }}
+      className={
+        isInline
+          ? "bg-white w-full rounded-xl border border-slate-200 flex flex-col overflow-hidden max-h-[calc(100vh-6rem)]"
+          : "bg-white w-full max-w-xl max-h-[92vh] rounded-xl border border-slate-200 shadow-xl flex flex-col overflow-hidden"
+      }
+      onClick={(e) => e.stopPropagation()}
     >
-      {/* Drawer Container */}
-      <div
-        className="bg-white w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl shadow-2xl flex flex-col border border-slate-200/90"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Drawer Header */}
-        <div className="p-5 border-b border-slate-800 bg-slate-900 text-white flex items-center justify-between sticky top-0 z-10 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-md bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Shield className="w-4 h-4" strokeWidth={1.75} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-2 flex-wrap">
-                <span>Orden #{order.id.slice(0, 8)}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono truncate max-w-[260px]">
-                  {order.job_title}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 truncate">
-                Cliente solicitante:{" "}
-                <strong className="text-white font-semibold">
-                  {order.company_name}
-                </strong>
-              </p>
-            </div>
+      {/* Clean Corporate Header */}
+      <div className="px-5 py-4 border-b border-slate-200 bg-white flex items-start justify-between gap-3 shrink-0">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
+              Gestión de Estudio
+            </h2>
+            <span className="text-[11px] font-mono tabular-nums font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200/80 whitespace-nowrap">
+              #{order.id.slice(0, 8)}
+            </span>
           </div>
+          <p className="text-xs text-slate-500 mt-0.5 truncate">
+            {order.job_title}
+          </p>
+        </div>
 
+        {!isInline && (
           <button
             type="button"
             disabled={saving || uploading}
             onClick={onClose}
-            className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+            className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center shrink-0 transition-colors"
             title="Cerrar panel"
-            aria-label="Cerrar panel de gestión de orden"
+            aria-label="Cerrar panel de gestión de estudio"
           >
-            <X className="w-5 h-5" strokeWidth={1.75} />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Drawer Body */}
-        <div className="p-5 sm:p-6 space-y-5 flex-1">
-          {/* Save Success Toast */}
-          {saveSuccess && (
-            <div className="p-3.5 rounded-lg bg-emerald-600 text-white text-xs font-medium flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-              <span>
-                Orden actualizada con éxito en Supabase. La empresa cliente ya puede consultar el dictamen.
-              </span>
-            </div>
-          )}
+      {/* Scrollable Body */}
+      <div className="p-5 space-y-4 overflow-y-auto flex-1">
+        {/* Save Success Alert */}
+        {saveSuccess && (
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-800 text-xs font-medium flex items-start gap-2">
+            <CheckCircle2
+              className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"
+              strokeWidth={1.75}
+            />
+            <span>
+              Cambios guardados en Supabase. El dictamen ya está visible para{" "}
+              {order.company_name}.
+            </span>
+          </div>
+        )}
 
-          {/* Save Error Alert */}
-          {saveError && (
-            <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
-              <AlertTriangle
-                className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
-                strokeWidth={1.75}
-              />
-              <span>{saveError}</span>
-            </div>
-          )}
+        {/* Save Error Alert */}
+        {saveError && (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200/70 text-rose-800 text-xs font-medium flex items-start gap-2">
+            <AlertTriangle
+              className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
+              strokeWidth={1.75}
+            />
+            <span>{saveError}</span>
+          </div>
+        )}
 
-          {/* SECTION 1: CANDIDATE INFO & VISITING ADDRESS */}
-          <div className="p-4 rounded-lg bg-slate-50 border border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Ficha del Evaluado</span>
+        {/* Evaluado Summary Card */}
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h3 className="text-sm font-semibold text-slate-900 leading-snug">
+                  {order.candidate_name}
+                </h3>
                 {order.is_external_candidate && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-slate-700 border border-slate-200 normal-case tracking-normal">
-                    <UserCheck className="w-3 h-3 text-slate-500" strokeWidth={1.75} />
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-white text-slate-600 border border-slate-200 whitespace-nowrap">
+                    <UserCheck
+                      className="w-3 h-3 text-slate-500"
+                      strokeWidth={1.75}
+                    />
                     Externo
                   </span>
                 )}
-              </span>
-              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums">
+              </div>
+              <p className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
                 C.C. {order.national_id}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 text-xs pt-1 border-t border-slate-200/80">
+            <div className="flex items-center gap-2 text-slate-700 min-w-0">
+              <Building2
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span className="font-medium text-slate-900 truncate">
+                {order.company_name}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
-              <div>
-                <span className="text-slate-400 text-[11px] block">
-                  Nombre Completo
-                </span>
-                <span className="font-semibold text-slate-900">
-                  {order.candidate_name}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-400 text-[11px] block">
-                  Teléfono / WhatsApp
-                </span>
-                <span className="font-semibold text-slate-900 font-mono tabular-nums">
-                  {normalizedCandidatePhone
-                    ? `+57 ${normalizedCandidatePhone}`
-                    : "Sin registro"}
-                </span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-slate-400 text-[11px] flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-                  <span>Ubicación / Dirección de Evaluación</span>
-                </span>
-                <span className="font-medium text-slate-800">
-                  {normalizedCandidateAddress || "Sin registro"}
-                </span>
-              </div>
+            <div className="flex items-center gap-2 text-slate-600 min-w-0">
+              <Phone
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span className="font-mono tabular-nums truncate">
+                {normalizedCandidatePhone
+                  ? `+57 ${normalizedCandidatePhone}`
+                  : "Teléfono sin registrar"}
+              </span>
             </div>
 
-            {/* Observaciones de la empresa solicitante */}
-            {order.notes && (
-              <div className="p-3 rounded-md bg-white border border-slate-200/80 text-xs space-y-1">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 flex items-center gap-1">
-                  <StickyNote className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-                  <span>Observaciones de la Empresa</span>
-                </span>
-                <p className="text-slate-700 leading-relaxed">{order.notes}</p>
-              </div>
+            <div className="flex items-start gap-2 text-slate-600 min-w-0">
+              <MapPin
+                className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5"
+                strokeWidth={1.75}
+              />
+              <span className="leading-snug">
+                {normalizedCandidateAddress || "Dirección por confirmar"}
+              </span>
+            </div>
+          </div>
+
+          {/* Alcance Contratado Pills */}
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {scopeCards.map((item) => (
+              <span
+                key={item.key}
+                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border whitespace-nowrap ${
+                  item.included
+                    ? "bg-white text-slate-700 border-slate-200"
+                    : "bg-slate-100/70 text-slate-400 border-slate-200/60 line-through"
+                }`}
+              >
+                {item.included ? (
+                  <CheckCircle2
+                    className="w-3 h-3 text-emerald-600 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                ) : (
+                  <Minus
+                    className="w-3 h-3 text-slate-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                )}
+                <span>{item.label}</span>
+              </span>
+            ))}
+          </div>
+
+          {/* Soportes: Hoja de Vida PDF & Diploma */}
+          <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
+            {order.resume_pdf_url ? (
+              <button
+                type="button"
+                onClick={() => openSecureDocument(order.resume_pdf_url)}
+                className="h-8 px-3 rounded-lg bg-white hover:bg-[#EFF6FF] border border-slate-200 hover:border-blue-200 text-slate-700 hover:text-[#005DA4] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Hoja de Vida PDF</span>
+                <ExternalLink
+                  className="w-3 h-3 text-slate-400 shrink-0"
+                  strokeWidth={1.75}
+                />
+              </button>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Sin Hoja de Vida adjunta
+              </span>
             )}
 
-            {/* Soportes y HV PDF */}
-            <div className="pt-1 flex flex-wrap gap-2">
-              {order.resume_pdf_url ? (
-                <button
-                  type="button"
-                  onClick={() => openSecureDocument(order.resume_pdf_url)}
-                  className="btn-secondary text-[11px] h-8 px-2.5 inline-flex items-center gap-1.5"
-                >
-                  <FileText className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                  <span>Ver / Descargar Hoja de Vida</span>
-                  <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-                </button>
-              ) : (
-                <span className="text-[11px] text-slate-400 py-1">
-                  Sin HV adjunta
-                </span>
-              )}
-
-              {order.course_diploma_url ? (
-                <button
-                  type="button"
-                  onClick={() => openSecureDocument(order.course_diploma_url)}
-                  className="btn-secondary text-[11px] h-8 px-2.5 inline-flex items-center gap-1.5"
-                >
-                  <Shield className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
-                  <span>Diploma SuperVigilancia</span>
-                  <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          {/* SECTION 2: ALCANCE REAL CONTRATADO */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">
-              Alcance Contratado ({order.job_title})
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {scopeCards.map((item) => (
-                <div
-                  key={item.key}
-                  className={`p-2.5 rounded-md border flex items-center gap-2 ${
-                    item.included
-                      ? "border-emerald-200/80 bg-emerald-50/40"
-                      : "border-slate-200/70 bg-slate-50 opacity-60"
-                  }`}
-                >
-                  {item.included ? (
-                    <CheckCircle2
-                      className="w-4 h-4 text-emerald-600 shrink-0"
-                      strokeWidth={1.75}
-                    />
-                  ) : (
-                    <Minus
-                      className="w-4 h-4 text-slate-400 shrink-0"
-                      strokeWidth={1.75}
-                    />
-                  )}
-                  <span
-                    className={`text-xs font-medium ${
-                      item.included ? "text-slate-800" : "text-slate-500 line-through"
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* SECTION 3: ESTADO Y CITACIÓN */}
-          <div className="space-y-3 p-4 rounded-lg border border-slate-200/90 bg-white shadow-subtle">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="order-status-select"
-                className="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5"
+            {order.course_diploma_url && (
+              <button
+                type="button"
+                onClick={() => openSecureDocument(order.course_diploma_url)}
+                className="h-8 px-3 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-200 text-slate-700 hover:text-emerald-800 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
               >
-                <Clock className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                <span>Estado del Estudio</span>
-              </label>
-              <span className="text-[11px] text-slate-400">
-                Actualiza el avance del caso
-              </span>
-            </div>
+                <Shield
+                  className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                  strokeWidth={1.75}
+                />
+                <span>Diploma SuperVigilancia</span>
+                <ExternalLink
+                  className="w-3 h-3 text-slate-400 shrink-0"
+                  strokeWidth={1.75}
+                />
+              </button>
+            )}
+          </div>
+        </div>
 
+        {/* Observaciones de la Empresa */}
+        {order.notes && (
+          <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/70 space-y-1">
+            <span className="text-[11px] font-semibold text-amber-800 flex items-center gap-1.5">
+              <StickyNote className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Observaciones de la Empresa</span>
+            </span>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              {order.notes}
+            </p>
+          </div>
+        )}
+
+        {/* Formulario: Estado y Fecha de Cita */}
+        <div className="space-y-3.5">
+          <div className="space-y-1.5">
+            <label
+              htmlFor={`${fieldPrefix}-status-select`}
+              className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+            >
+              <Clock
+                className="w-3.5 h-3.5 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span>Estado</span>
+            </label>
             <select
-              id="order-status-select"
+              id={`${fieldPrefix}-status-select`}
               value={status}
               onChange={(e) => setStatus(e.target.value as SecurityStudyStatus)}
-              className="w-full h-10 text-xs font-medium px-3 rounded-md border border-slate-200/90 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900"
+              className="w-full h-10 px-3 text-xs font-medium text-slate-900 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] transition-colors"
             >
               {statusOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -514,134 +527,110 @@ export function AdminStudyDrawerModal({
                 </option>
               ))}
             </select>
-
-            {/* Scheduled Date Field (ISO-safe datetime-local) */}
-            <div className="space-y-1.5 pt-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="order-scheduled-datetime"
-                  className="text-xs font-medium text-slate-700 flex items-center gap-1.5"
-                >
-                  <Calendar className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
-                  <span>Fecha y Hora de Programación</span>
-                </label>
-                {scheduledDateLocal && (
-                  <button
-                    type="button"
-                    onClick={() => setScheduledDateLocal("")}
-                    className="text-[11px] text-slate-500 hover:text-slate-800 underline"
-                  >
-                    Limpiar fecha
-                  </button>
-                )}
-              </div>
-              <input
-                id="order-scheduled-datetime"
-                type="datetime-local"
-                value={scheduledDateLocal}
-                onChange={(e) => setScheduledDateLocal(e.target.value)}
-                className="w-full h-10 text-xs px-3.5 rounded-md border border-slate-200/90 bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 font-mono tabular-nums"
-              />
-            </div>
-
-            {/* Candidate WhatsApp Citation Button */}
-            <div className="pt-1">
-              {normalizedCandidatePhone ? (
-                <a
-                  href={candidateCitationLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full btn-secondary text-xs h-9 flex items-center justify-center gap-2 border-emerald-200/80 text-emerald-800 hover:bg-emerald-50/60"
-                >
-                  <MessageCircle
-                    className="w-4 h-4 text-emerald-600"
-                    strokeWidth={1.75}
-                  />
-                  <span>Enviar Citación al Evaluado por WhatsApp</span>
-                  <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-                </a>
-              ) : (
-                <div className="w-full h-9 px-3 rounded-md border border-slate-200 bg-slate-50 text-slate-500 text-xs flex items-center justify-center gap-2">
-                  <MessageCircle className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
-                  <span>Sin teléfono del evaluado registrado para WhatsApp</span>
-                </div>
-              )}
-            </div>
           </div>
 
-          {/* SECTION 4: DICTAMEN / CONCEPTO FINAL EJECUTIVO */}
-          <div className="space-y-2 p-4 rounded-lg border border-slate-200/90 bg-white shadow-subtle">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={`${fieldPrefix}-scheduled-datetime`}
+                className="text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+              >
+                <Calendar
+                  className="w-3.5 h-3.5 text-slate-400"
+                  strokeWidth={1.75}
+                />
+                <span>Fecha y Hora de Cita</span>
+              </label>
+              {scheduledDateLocal && (
+                <button
+                  type="button"
+                  onClick={() => setScheduledDateLocal("")}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline"
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+            <input
+              id={`${fieldPrefix}-scheduled-datetime`}
+              type="datetime-local"
+              value={scheduledDateLocal}
+              onChange={(e) => setScheduledDateLocal(e.target.value)}
+              className="w-full h-10 px-3 text-xs text-slate-900 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] font-mono tabular-nums transition-colors"
+            />
+          </div>
+
+          {/* Concepto Ejecutivo / Dictamen */}
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <label
-                htmlFor="final-concept-textarea"
-                className="text-xs font-semibold uppercase tracking-wider text-slate-700"
+                htmlFor={`${fieldPrefix}-final-concept`}
+                className="text-xs font-semibold text-slate-700"
               >
-                Concepto Final Ejecutivo (Analista)
+                Concepto Ejecutivo / Dictamen
               </label>
-              <div className="flex gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => applyTemplate("favorable")}
-                  className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-emerald-50/80 text-emerald-700 border border-emerald-200/60 hover:bg-emerald-100"
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/70 hover:bg-emerald-100/70 whitespace-nowrap transition-colors"
                 >
-                  + Plantilla Favorable
+                  + Favorable
                 </button>
                 <button
                   type="button"
                   onClick={() => applyTemplate("desfavorable")}
-                  className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-rose-50/80 text-rose-700 border border-rose-200/60 hover:bg-rose-100"
+                  className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 hover:bg-rose-100/70 whitespace-nowrap transition-colors"
                 >
-                  + Plantilla Riesgo
+                  + Riesgo
                 </button>
               </div>
             </div>
-
             <textarea
-              id="final-concept-textarea"
+              id={`${fieldPrefix}-final-concept`}
               rows={4}
               value={finalConcept}
               onChange={(e) => setFinalConcept(e.target.value)}
               placeholder="Redacta las conclusiones técnicas del estudio de confiabilidad..."
-              className="w-full text-xs p-3 rounded-md border border-slate-200/90 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-900 leading-relaxed"
+              className="w-full text-xs text-slate-900 p-3 rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-[#005DA4]/15 focus:border-[#005DA4] leading-relaxed transition-colors"
             />
           </div>
 
-          {/* SECTION 5: CARGA DEL INFORME CONFIDENCIAL EN PDF */}
-          <div className="space-y-3 p-4 rounded-lg border border-slate-200/90 bg-white shadow-subtle">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                  <FileCheck2 className="w-4 h-4 text-slate-700" strokeWidth={1.75} />
-                  <span>Informe Confidencial en PDF</span>
-                </span>
-                <p className="text-[11px] text-slate-400">
-                  Al cargar el PDF, la empresa cliente lo descargará con enlace firmado en su panel.
-                </p>
-              </div>
-            </div>
+          {/* Informe Pericial PDF */}
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <FileCheck2
+                className="w-3.5 h-3.5 text-slate-400"
+                strokeWidth={1.75}
+              />
+              <span>Informe Pericial PDF</span>
+            </span>
 
             {reportPdfUrl ? (
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="p-1.5 rounded-md bg-emerald-100/80 text-emerald-700 shrink-0">
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
                     <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                   <div className="min-w-0">
-                    <span className="font-semibold text-slate-800 block truncate">
-                      Informe cargado y disponible
+                    <span className="font-semibold text-slate-900 block truncate">
+                      Informe cargado
                     </span>
                     <button
                       type="button"
                       onClick={() => openSecureDocument(reportPdfUrl)}
-                      className="text-[11px] text-emerald-700 hover:underline flex items-center gap-1 truncate"
+                      className="text-[11px] font-medium text-[#005DA4] hover:underline inline-flex items-center gap-1 truncate"
                     >
-                      <span>Abrir con enlace firmado (1h)</span>
-                      <ExternalLink className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                      <span>Abrir enlace firmado</span>
+                      <ExternalLink
+                        className="w-3 h-3 shrink-0"
+                        strokeWidth={1.75}
+                      />
                     </button>
                   </div>
                 </div>
 
-                <label className="btn-secondary text-[11px] h-8 px-2.5 cursor-pointer shrink-0">
+                <label className="h-8 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center justify-center cursor-pointer shrink-0 whitespace-nowrap transition-colors">
                   <span>{uploading ? "Subiendo..." : "Reemplazar"}</span>
                   <input
                     type="file"
@@ -653,14 +642,19 @@ export function AdminStudyDrawerModal({
                 </label>
               </div>
             ) : (
-              <label className="border-2 border-dashed border-slate-300 hover:border-slate-400 rounded-lg p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center bg-slate-50/50">
-                <Upload className="w-5 h-5 text-slate-400 mb-1" strokeWidth={1.75} />
+              <label className="border border-dashed border-slate-300 hover:border-[#005DA4] rounded-lg p-4 flex flex-col items-center justify-center cursor-pointer transition-colors text-center bg-slate-50/70 hover:bg-[#EFF6FF]/40">
+                <Upload
+                  className="w-4 h-4 text-slate-400 mb-1.5"
+                  strokeWidth={1.75}
+                />
                 <span className="text-xs font-medium text-slate-700">
                   {uploading
                     ? "Subiendo a Supabase Storage..."
-                    : "Subir Informe PDF Firmado"}
+                    : "Cargar Informe Pericial PDF"}
                 </span>
-                <span className="text-[10px] text-slate-400">PDF hasta 25 MB</span>
+                <span className="text-[11px] text-slate-500 mt-0.5">
+                  Formato PDF hasta 25 MB (descarga segura con enlace firmado)
+                </span>
                 <input
                   type="file"
                   accept="application/pdf"
@@ -672,72 +666,109 @@ export function AdminStudyDrawerModal({
             )}
 
             {uploadError && (
-              <div className="p-2.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-medium flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" strokeWidth={1.75} />
+              <div className="p-2.5 rounded-lg bg-rose-50 text-rose-800 border border-rose-200/70 text-[11px] font-medium flex items-center gap-1.5">
+                <AlertTriangle
+                  className="w-3.5 h-3.5 text-rose-600 shrink-0"
+                  strokeWidth={1.75}
+                />
                 <span>{uploadError}</span>
               </div>
             )}
 
             {uploadSuccess && (
-              <div className="p-2.5 rounded-md bg-emerald-50/80 text-emerald-800 text-[11px] font-medium flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+              <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/70 text-[11px] font-medium flex items-center gap-1.5">
+                <CheckCircle2
+                  className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                  strokeWidth={1.75}
+                />
                 <span>
-                  PDF almacenado correctamente en Supabase Storage (Bucket: documents).
+                  PDF almacenado correctamente en Supabase Storage (documents).
                 </span>
               </div>
             )}
           </div>
-
-          {/* SECTION 6: NOTIFICAR A LA EMPRESA */}
-          <div className="pt-1">
-            {normalizedCompanyPhone ? (
-              <a
-                href={companyDeliveryLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full btn-secondary text-xs h-10 flex items-center justify-center gap-2 border-slate-300 text-slate-800 hover:bg-slate-100"
-              >
-                <Building2 className="w-4 h-4 text-slate-600" strokeWidth={1.75} />
-                <span>
-                  Notificar Entrega del Dictamen a la Empresa ({order.company_name})
-                </span>
-                <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
-              </a>
-            ) : (
-              <div className="w-full h-10 px-3 rounded-md border border-slate-200 bg-slate-50 text-slate-500 text-xs flex items-center justify-center gap-2">
-                <Building2 className="w-4 h-4 text-slate-400" strokeWidth={1.75} />
-                <span>
-                  Empresa sin teléfono válido registrado ({order.company_name})
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Drawer Footer Actions */}
-        <div className="p-4 border-t border-slate-200/80 bg-slate-50 flex items-center justify-between sticky bottom-0 z-10 shrink-0">
-          <button
-            type="button"
-            disabled={saving || uploading}
-            onClick={onClose}
-            className="btn-secondary text-xs h-9 px-4"
-          >
-            Cancelar
-          </button>
-
-          <button
-            type="button"
-            disabled={saving || uploading}
-            onClick={handleSave}
-            className="btn-primary text-xs h-9 px-5 font-medium flex items-center gap-2"
-          >
-            <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
-            <span>
-              {saving ? "Guardando..." : "Guardar Dictamen y Actualizar"}
-            </span>
-          </button>
         </div>
       </div>
+
+      {/* Sticky Footer Actions */}
+      <div className="p-4 border-t border-slate-200 bg-slate-50/80 space-y-2.5 shrink-0">
+        <button
+          type="button"
+          disabled={saving || uploading}
+          onClick={handleSave}
+          className="w-full h-10 px-4 rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition-colors disabled:opacity-60"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+          <span>{saving ? "Guardando..." : "Guardar Cambios"}</span>
+        </button>
+
+        {/* Two WhatsApp Action Buttons */}
+        <div className="flex flex-wrap items-center gap-2">
+          {normalizedCandidatePhone ? (
+            <a
+              href={candidateCitationLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200/70 text-emerald-800 text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <MessageCircle
+                className="w-3.5 h-3.5 text-emerald-600 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Citar Evaluado</span>
+            </a>
+          ) : (
+            <div className="flex-1 min-w-[140px] h-9 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <MessageCircle
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Sin tel. evaluado</span>
+            </div>
+          )}
+
+          {normalizedCompanyPhone ? (
+            <a
+              href={companyDeliveryLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <MessageCircle
+                className="w-3.5 h-3.5 text-slate-500 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Entregar Informe a Empresa</span>
+            </a>
+          ) : (
+            <div className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-slate-100 border border-slate-200 text-slate-500 text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <MessageCircle
+                className="w-3.5 h-3.5 text-slate-400 shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Sin tel. empresa</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (isInline) {
+    return panelContent;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-end p-2 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Gestión de orden de estudio ${order.id}`}
+      onClick={() => {
+        if (!saving && !uploading) onClose();
+      }}
+    >
+      {panelContent}
     </div>
   );
 }

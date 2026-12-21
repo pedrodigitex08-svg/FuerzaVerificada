@@ -11,10 +11,7 @@ import {
   LogOut,
   Menu,
   X,
-  TrendingUp,
-  Clock,
   BadgeCheck,
-  Users,
   ExternalLink,
   Lock,
   Settings,
@@ -22,6 +19,14 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { ensureRoleProvisioning, UserRole } from "@/lib/supabase/useAuth";
+import { NotificationBell } from "@/components/public/NotificationBell";
+
+interface NavItem {
+  name: string;
+  href: string;
+  icon: typeof BadgeCheck;
+  badge: number | null;
+}
 
 export default function AdminLayout({
   children,
@@ -35,14 +40,31 @@ export default function AdminLayout({
   const [pendingVerificationsCount, setPendingVerificationsCount] = useState(0);
   const [activeStudiesCount, setActiveStudiesCount] = useState(0);
   const [companiesCount, setCompaniesCount] = useState(0);
-  const [verifiedCompaniesCount, setVerifiedCompaniesCount] = useState(0);
-  const [candidatesCount, setCandidatesCount] = useState(0);
   const [academiesCount, setAcademiesCount] = useState(0);
   const [adminName, setAdminName] = useState("SuperAdmin B2B");
+  const [adminAvatarUrl, setAdminAvatarUrl] = useState<string | null>(null);
+  const [adminUserId, setAdminUserId] = useState<string | null>(null);
 
   // Authentication & Route Protection States
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
   const [, setIsDevOrDemo] = useState(false);
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     let isMounted = true;
@@ -63,6 +85,7 @@ export default function AdminLayout({
                 setIsAuthorized(true);
                 setIsDevOrDemo(true);
                 setAdminName("SuperAdmin B2B (Demo)");
+                setAdminUserId(null);
               }
               return;
             }
@@ -121,6 +144,8 @@ export default function AdminLayout({
             const resolvedName =
               profile?.full_name || session.user.user_metadata?.full_name;
             if (resolvedName) setAdminName(resolvedName);
+            if (profile?.avatar_url) setAdminAvatarUrl(profile.avatar_url);
+            setAdminUserId(session.user.id);
             setIsAuthorized(true);
           }
           return;
@@ -150,37 +175,33 @@ export default function AdminLayout({
     const handleFocus = () => verifyAdminAuthorization();
     window.addEventListener("focus", handleFocus);
 
-    // Sync metric counts from Supabase and local storage
+    // Sync metric counts from Supabase
     async function loadAdminCounts() {
       try {
         const supabase = createClient();
-        const { count: studiesCount } = await supabase
+
+        // Conteo real de órdenes de estudio activas/pendientes
+        const { count: activeStudies, error: studiesErr } = await supabase
           .from("security_study_orders")
-          .select("*", { count: "exact", head: true });
-        if (studiesCount !== null && studiesCount !== undefined) {
-          setActiveStudiesCount(studiesCount);
+          .select("*", { count: "exact", head: true })
+          .in("status", ["pendiente", "solicitado", "agendado", "en_proceso"]);
+
+        if (!studiesErr && activeStudies !== null && activeStudies !== undefined) {
+          if (isMounted) setActiveStudiesCount(activeStudies);
+        } else {
+          const { count: totalStudies } = await supabase
+            .from("security_study_orders")
+            .select("*", { count: "exact", head: true });
+          if (isMounted && totalStudies !== null && totalStudies !== undefined) {
+            setActiveStudiesCount(totalStudies);
+          }
         }
 
         const { count: compsCount } = await supabase
           .from("companies")
           .select("*", { count: "exact", head: true });
-        if (compsCount !== null && compsCount !== undefined) {
+        if (isMounted && compsCount !== null && compsCount !== undefined) {
           setCompaniesCount(compsCount);
-        }
-
-        const { count: verCompsCount } = await supabase
-          .from("companies")
-          .select("*", { count: "exact", head: true })
-          .eq("is_verified_company", true);
-        if (verCompsCount !== null && verCompsCount !== undefined) {
-          setVerifiedCompaniesCount(verCompsCount);
-        }
-
-        const { count: candsCount } = await supabase
-          .from("candidate_profiles")
-          .select("*", { count: "exact", head: true });
-        if (candsCount !== null && candsCount !== undefined) {
-          setCandidatesCount(candsCount);
         }
 
         // Conteo en vivo de candidatos pendientes por verificar
@@ -191,13 +212,12 @@ export default function AdminLayout({
             "verification_status.eq.pendiente,and(is_verified.eq.false,verification_status.is.null),and(is_verified.is.null,verification_status.is.null)"
           );
         if (!pendingErr && pendingCount !== null && pendingCount !== undefined) {
-          setPendingVerificationsCount(pendingCount);
+          if (isMounted) setPendingVerificationsCount(pendingCount);
         } else {
-          // Respaldo seguro si alguna combinación de filtro falla
           const { data: fallbackRows } = await supabase
             .from("candidate_profiles")
             .select("is_verified, verification_status");
-          if (Array.isArray(fallbackRows)) {
+          if (isMounted && Array.isArray(fallbackRows)) {
             const countVal = fallbackRows.filter((row: any) => {
               if (row.verification_status === "pendiente") return true;
               if (
@@ -216,7 +236,7 @@ export default function AdminLayout({
         const { count: acadsCount } = await supabase
           .from("partner_academies")
           .select("*", { count: "exact", head: true });
-        if (acadsCount !== null && acadsCount !== undefined) {
+        if (isMounted && acadsCount !== null && acadsCount !== undefined) {
           setAcademiesCount(acadsCount);
         }
       } catch {}
@@ -224,47 +244,49 @@ export default function AdminLayout({
 
     loadAdminCounts();
     window.addEventListener("fv_verificacion_updated", loadAdminCounts);
+    window.addEventListener("fv_studies_updated", loadAdminCounts);
 
     return () => {
       isMounted = false;
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("fv_verificacion_updated", loadAdminCounts);
+      window.removeEventListener("fv_studies_updated", loadAdminCounts);
     };
   }, [pathname, router]);
 
-  const navigation = [
+  const navigation: NavItem[] = [
     {
-      name: "Verificación",
+      name: "Verificación Documental",
       href: "/admin/verificacion",
       icon: BadgeCheck,
-      badge: pendingVerificationsCount.toString(),
+      badge: pendingVerificationsCount,
     },
     {
-      name: "Estudios",
+      name: "Estudios y Poligrafía",
       href: "/admin/estudios",
       icon: FileCheck2,
-      badge: activeStudiesCount.toString(),
+      badge: activeStudiesCount,
     },
     {
-      name: "Empresas",
+      name: "Empresas y Créditos",
       href: "/admin/empresas",
       icon: Building2,
-      badge: companiesCount.toString(),
+      badge: companiesCount,
     },
     {
-      name: "Academias",
-      href: "/admin/academias",
-      icon: GraduationCap,
-      badge: academiesCount.toString(),
-    },
-    {
-      name: "Planes",
+      name: "Planes y Tarifas",
       href: "/admin/planes",
       icon: Coins,
       badge: null,
     },
     {
-      name: "Config.",
+      name: "Academias Aliadas",
+      href: "/admin/academias",
+      icon: GraduationCap,
+      badge: academiesCount,
+    },
+    {
+      name: "Configuración Global",
       href: "/admin/configuracion",
       icon: Settings,
       badge: null,
@@ -274,13 +296,15 @@ export default function AdminLayout({
   // Render unauthorized fallback while redirecting
   if (isAuthorized === false) {
     return (
-      <div className="min-h-screen bg-[#F2F5F8] flex items-center justify-center p-4">
-        <div className="bg-white border border-slate-200/90 p-6 rounded-2xl max-w-sm text-center space-y-3 shadow-sm">
-          <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 p-6 rounded-xl max-w-sm text-center space-y-3 shadow-sm">
+          <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200/70 text-rose-700 flex items-center justify-center mx-auto">
             <Lock className="w-5 h-5" strokeWidth={1.75} />
           </div>
-          <h3 className="text-sm font-bold text-slate-900 tracking-tight">Acceso Restringido a SuperAdmin</h3>
-          <p className="text-xs text-slate-500 leading-relaxed">
+          <h3 className="text-sm font-semibold text-slate-900 tracking-tight">
+            Acceso Restringido a SuperAdmin
+          </h3>
+          <p className="text-xs text-slate-600 leading-relaxed">
             Esta sección requiere credenciales de Super Administrador con rol oficial en la base de datos. Redirigiendo...
           </p>
         </div>
@@ -300,274 +324,249 @@ export default function AdminLayout({
     window.location.href = "/login";
   };
 
-  return (
-    <div className="min-h-screen bg-[#F2F5F8] flex flex-col text-slate-900 font-sans antialiased">
-      {/* TOP ADMINISTRATIVE NAVBAR (ESTILO COMPUTRABAJO B2B) */}
-      <header className="bg-[#0B3B70] text-white sticky top-0 z-40 shadow-sm border-b border-[#082B54]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 gap-2 xl:gap-3">
-            {/* Left: Brand & Insignia */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <Link href="/admin/estudios" className="flex items-center gap-2 group">
-                <div className="w-8 h-8 rounded-xl bg-white flex items-center justify-center text-[#0B3B70] shadow-sm group-hover:scale-105 transition-transform">
-                  <Shield className="w-4 h-4 text-[#0B3B70]" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <div className="text-sm font-bold tracking-tight text-white flex items-center gap-1 leading-none">
-                    Fuerza<span className="text-[#EAF3FA]">Verificada</span>
-                  </div>
-                  <div className="text-[10px] text-sky-200 font-semibold tracking-wider uppercase mt-0.5">
-                    Mando Operativo B2B
-                  </div>
-                </div>
-              </Link>
+  const adminInitials =
+    adminName
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() || "SA";
 
-              <span className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#005DA4] text-[10px] font-bold text-[#EAF3FA] border border-sky-400/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                SuperAdmin
+  const isActiveRoute = (href: string) =>
+    pathname === href || Boolean(pathname?.startsWith(`${href}/`));
+
+  const isFullBleedPage =
+    pathname === "/admin/estudios" ||
+    Boolean(pathname?.startsWith("/admin/estudios/"));
+
+  const renderSidebarNavigation = (onNavigate?: () => void) => (
+    <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Módulos Super Admin">
+      {navigation.map((item) => {
+        const Icon = item.icon;
+        const isActive = isActiveRoute(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            aria-current={isActive ? "page" : undefined}
+            className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors ${
+              isActive
+                ? "bg-[#EFF6FF] text-[#005DA4] font-semibold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Icon
+                className={`w-4 h-4 shrink-0 ${
+                  isActive ? "text-[#005DA4]" : "text-slate-400"
+                }`}
+                strokeWidth={1.75}
+              />
+              <span className="truncate">{item.name}</span>
+            </span>
+            {item.badge !== null && (
+              <span
+                className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? "bg-white text-[#005DA4] border border-blue-200/70 font-semibold"
+                    : "bg-slate-100 text-slate-600 font-medium"
+                }`}
+              >
+                {item.badge}
               </span>
-            </div>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
 
-            {/* Center: Desktop Navigation Pills */}
-            <nav className="hidden lg:flex items-center gap-1 py-1 min-w-0">
-              {navigation.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 whitespace-nowrap active:scale-[0.98] ${
-                      isActive
-                        ? "bg-[#005DA4] text-white shadow-sm ring-1 ring-white/20"
-                        : "text-sky-100 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? "text-[#EAF3FA]" : "text-sky-200"
-                      }`}
-                      strokeWidth={1.75}
-                    />
-                    <span>{item.name}</span>
-                    {item.badge && (
-                      <span
-                        className={`hidden xl:inline-flex text-[10px] tabular-nums font-mono px-1.5 py-0.5 rounded-full font-bold ${
-                          isActive
-                            ? "bg-[#EAF3FA] text-[#0B3B70]"
-                            : "bg-[#082B54] text-sky-200"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+  const renderSidebarFooter = (onNavigate?: () => void) => (
+    <div className="p-4 border-t border-slate-200 flex flex-col gap-2.5 shrink-0 bg-white">
+      <Link
+        href="/empresa/dashboard"
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onNavigate}
+        className="w-full h-9 px-3 rounded-lg bg-slate-50 hover:bg-[#EFF6FF] border border-slate-200 hover:border-blue-200 text-slate-700 hover:text-[#005DA4] text-xs font-medium flex items-center justify-between gap-2 whitespace-nowrap transition-colors"
+        title="Abrir panel corporativo en nueva pestaña"
+      >
+        <span>Vista Empresa</span>
+        <ExternalLink className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+      </Link>
 
-            {/* Right: Actions, Vista Empresa & User Profile */}
-            <div className="flex items-center gap-2 shrink-0">
-              <Link
-                href="/empresa/dashboard"
-                target="_blank"
-                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.99]"
-                title="Abrir panel corporativo en nueva pestaña"
-              >
-                <span>Vista Empresa</span>
-                <ExternalLink className="w-3.5 h-3.5 text-sky-200" strokeWidth={1.75} />
-              </Link>
-
-              {/* User Pill */}
-              <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-white/15">
-                <div className="w-8 h-8 rounded-full bg-[#005DA4] border border-white/30 flex items-center justify-center text-xs font-bold text-white shadow-sm">
-                  {adminName
-                    .split(" ")
-                    .map((w) => w[0])
-                    .slice(0, 2)
-                    .join("")
-                    .toUpperCase() || "SA"}
-                </div>
-                <div className="hidden xl:block text-left">
-                  <p className="text-xs font-bold text-white leading-tight max-w-[100px] truncate">
-                    {adminName}
-                  </p>
-                  <p className="text-[10px] text-sky-200 leading-tight">Dirección General</p>
-                </div>
-              </div>
-
-              {/* Logout Button */}
-              <button
-                type="button"
-                onClick={handleSignOut}
-                title="Cerrar sesión de SuperAdmin"
-                aria-label="Cerrar sesión de SuperAdmin"
-                className="p-2 rounded-full hover:bg-white/15 text-sky-200 hover:text-white transition-colors"
-              >
-                <LogOut className="w-4 h-4" strokeWidth={1.75} />
-              </button>
-
-              {/* Mobile Hamburger Toggle */}
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-2 rounded-full hover:bg-white/15 text-white"
-                aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
-                aria-expanded={mobileMenuOpen}
-              >
-                {mobileMenuOpen ? <X className="w-5 h-5" strokeWidth={1.75} /> : <Menu className="w-5 h-5" strokeWidth={1.75} />}
-              </button>
-            </div>
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/70 text-[#005DA4] flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden">
+            {adminAvatarUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={adminAvatarUrl}
+                alt={adminName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              adminInitials
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-900 truncate leading-tight">
+              {adminName}
+            </p>
+            <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+              Super Administrador
+            </p>
           </div>
         </div>
 
-        {/* MOBILE DRAWER */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden bg-[#082B54] border-t border-sky-900/60 p-4 space-y-2">
-            <nav className="space-y-1">
-              {navigation.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href;
-                return (
-                  <Link
-                    key={item.name}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between p-3 rounded-xl text-xs font-semibold ${
-                      isActive
-                        ? "bg-[#005DA4] text-white"
-                        : "text-sky-100 hover:bg-white/10"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 text-sky-200" strokeWidth={2} />
-                      <span>{item.name}</span>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          title="Cerrar sesión"
+          aria-label="Cerrar sesión"
+          className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-700 flex items-center justify-center shrink-0 transition-colors"
+        >
+          <LogOut className="w-4 h-4" strokeWidth={1.75} />
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900 font-sans antialiased">
+      {/* DESKTOP LEFT SIDEBAR (240px) */}
+      <aside className="hidden lg:flex w-60 shrink-0 flex-col justify-between bg-white border-r border-slate-200 sticky top-0 h-screen overflow-y-auto">
+        <div className="flex flex-col flex-1 min-h-0">
+          {/* Sidebar Brand Header */}
+          <div className="h-16 px-4 flex items-center border-b border-slate-200 shrink-0">
+            <Link
+              href="/admin/estudios"
+              className="flex items-center gap-2.5 min-w-0 group"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
+                <Shield className="w-4 h-4 text-white" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-slate-900 leading-none truncate">
+                  Fuerza<span className="text-[#005DA4]">Verificada</span>
+                </div>
+                <div className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase mt-1 leading-none">
+                  SUPER ADMIN
+                </div>
+              </div>
+            </Link>
+          </div>
+
+          {/* Sidebar Vertical Navigation */}
+          {renderSidebarNavigation()}
+        </div>
+
+        {/* Sidebar Sticky Footer */}
+        {renderSidebarFooter()}
+      </aside>
+
+      {/* MOBILE DRAWER (< lg) */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de navegación Super Admin"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-64 max-w-[85vw] bg-white border-r border-slate-200 h-full flex flex-col justify-between shadow-xl">
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 shrink-0">
+                <Link
+                  href="/admin/estudios"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 min-w-0"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
+                    <Shield className="w-4 h-4 text-white" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold tracking-tight text-slate-900 leading-none truncate">
+                      Fuerza<span className="text-[#005DA4]">Verificada</span>
                     </div>
-                    {item.badge && (
-                      <span className="text-[10px] bg-[#EAF3FA] text-[#0B3B70] px-2 py-0.5 rounded-full font-mono font-bold">
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+                    <div className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase mt-0.5 leading-none">
+                      SUPER ADMIN
+                    </div>
+                  </div>
+                </Link>
 
-            <div className="pt-3 border-t border-white/10 flex items-center justify-between">
-              <Link
-                href="/empresa/dashboard"
-                target="_blank"
-                onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex items-center gap-1.5 text-xs text-sky-200 font-semibold"
-              >
-                <span>Abrir Vista Empresa</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="text-xs text-rose-300 font-semibold flex items-center gap-1"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Salir</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </header>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Cerrar menú"
+                  className="w-8 h-8 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center shrink-0 transition-colors"
+                >
+                  <X className="w-4 h-4" strokeWidth={1.75} />
+                </button>
+              </div>
 
-      {/* SECONDARY LIVE KPI TICKER BAR */}
-      <section className="bg-white border-b border-slate-200/90 shadow-sm hidden md:block">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
-          <div className="flex items-center justify-between gap-4 overflow-x-auto text-xs">
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="p-1 rounded-lg bg-[#EAF3FA] border border-[#005DA4]/20 text-[#0B3B70]">
-                <TrendingUp className="w-3.5 h-3.5" strokeWidth={2} />
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider block leading-none">
-                  Empresas Registradas
-                </span>
-                <span className="text-xs font-bold text-slate-900 tabular-nums">
-                  {companiesCount} Empresas{" "}
-                  <span className="text-[10px] text-[#005DA4] font-semibold">(B2B)</span>
-                </span>
-              </div>
+              {renderSidebarNavigation(() => setMobileMenuOpen(false))}
             </div>
 
-            <div className="h-4 w-px bg-slate-200" />
-
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="p-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700">
-                <Clock className="w-3.5 h-3.5" strokeWidth={2} />
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider block leading-none">
-                  Órdenes de Estudio
-                </span>
-                <span className="text-xs font-bold text-slate-900 tabular-nums">
-                  {activeStudiesCount} Órdenes{" "}
-                  <span className="text-[10px] text-amber-700 font-semibold">(Polígrafo/Visita)</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="h-4 w-px bg-slate-200" />
-
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="p-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700">
-                <BadgeCheck className="w-3.5 h-3.5" strokeWidth={2} />
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider block leading-none">
-                  Empresas Verificadas
-                </span>
-                <span className="text-xs font-bold text-slate-900 tabular-nums">
-                  {verifiedCompaniesCount} de {companiesCount}{" "}
-                  <span className="text-[10px] text-slate-500 font-normal">(SuperVigilancia)</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="h-4 w-px bg-slate-200" />
-
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="p-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-700">
-                <Users className="w-3.5 h-3.5" strokeWidth={2} />
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider block leading-none">
-                  Perfiles Operativos
-                </span>
-                <span className="text-xs font-bold text-slate-900 tabular-nums">
-                  {candidatesCount} <span className="text-[10px] text-slate-500 font-normal">Base Nacional</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="h-4 w-px bg-slate-200" />
-
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="p-1 rounded-lg bg-[#EAF3FA] border border-[#005DA4]/20 text-[#0B3B70]">
-                <GraduationCap className="w-3.5 h-3.5" strokeWidth={2} />
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider block leading-none">
-                  Academias Aliadas
-                </span>
-                <span className="text-xs font-bold text-slate-900 tabular-nums">
-                  {academiesCount} Sedes Capacitación
-                </span>
-              </div>
-            </div>
+            {renderSidebarFooter(() => setMobileMenuOpen(false))}
           </div>
         </div>
-      </section>
+      )}
 
-      {/* MAIN CONTENT AREA */}
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
-        {children}
-      </main>
+      {/* RIGHT CONTENT COLUMN */}
+      <div className="flex-1 min-w-0 flex flex-col pb-20">
+        {/* MOBILE TOP BAR (< lg) */}
+        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 bg-white border-b border-slate-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menú"
+              aria-expanded={mobileMenuOpen}
+              className="w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 transition-colors"
+            >
+              <Menu className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+            <Link
+              href="/admin/estudios"
+              className="flex items-center gap-2 min-w-0"
+            >
+              <div className="w-7 h-7 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
+                <Shield className="w-3.5 h-3.5 text-white" strokeWidth={1.75} />
+              </div>
+              <div className="min-w-0">
+                <span className="text-sm font-bold tracking-tight text-slate-900 block leading-none truncate">
+                  Fuerza<span className="text-[#005DA4]">Verificada</span>
+                </span>
+                <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase block mt-0.5 leading-none">
+                  SUPER ADMIN
+                </span>
+              </div>
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {adminUserId && <NotificationBell userId={adminUserId} />}
+          </div>
+        </header>
+
+        {/* MAIN VIEWPORT CONTENT */}
+        <main className="flex-1 min-w-0 flex flex-col">
+          {isFullBleedPage ? (
+            children
+          ) : (
+            <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+              {children}
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
