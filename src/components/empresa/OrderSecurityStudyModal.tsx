@@ -62,7 +62,7 @@ const STUDY_TYPE_OPTIONS: {
   {
     value: "verificacion_antecedentes",
     label: "Estudio de Confiabilidad Parcial",
-    description: "Consulta en plataformas privadas y del Estado",
+    description: "Consulta en plataformas públicas y privadas",
     featuredNote:
       "Descuenta 1 crédito. Si el candidato ya fue verificado previamente, obtienes el dictamen y el informe PDF al instante; de lo contrario pasa a validación prioritaria.",
     isFeatured: true,
@@ -359,7 +359,7 @@ export function OrderSecurityStudyModal({
   const serviceRows = [
     {
       key: "background",
-      title: "1. Consulta en Plataformas Privadas y del Estado",
+      title: "1. Consulta en Plataformas Públicas y Privadas",
       subtitle:
         "Antecedentes judiciales, Policía, Procuraduría, Contraloría y validación SuperVigilancia",
       included: activeStudyOption.includeBackground,

@@ -152,7 +152,7 @@ export function PartialReliabilityResultModal({
             </p>
             <p className="text-slate-600 leading-relaxed">
               Tu orden ingresó a nuestra cola prioritaria de verificación en
-              plataformas privadas y del Estado. Podrás consultar el dictamen y
+              plataformas públicas y privadas. Podrás consultar el dictamen y
               descargar el PDF apenas finalice el análisis.
             </p>
           </div>
@@ -170,8 +170,8 @@ export function PartialReliabilityResultModal({
             <p className="text-slate-800 leading-relaxed">
               {result.executive_summary ||
                 (isFavorable
-                  ? "Evaluación favorable en consulta de plataformas privadas y del Estado."
-                  : "Se registraron hallazgos de riesgo en consulta de plataformas privadas y del Estado.")}
+                  ? "Evaluación favorable en consulta de plataformas públicas y privadas."
+                  : "Se registraron hallazgos de riesgo en consulta de plataformas públicas y privadas.")}
             </p>
           </div>
         )}

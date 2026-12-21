@@ -4,10 +4,13 @@
 -- Migración 100% idempotente para ejecutar en Supabase SQL Editor.
 -- Incluye:
 --   1. Tabla privada public.candidate_partial_reliability_reports con RLS solo Admin.
---   2. Políticas de Storage seguras en bucket 'documents' para prefijo 'partial-reports/%'.
+--   2. Limpieza de políticas amplias de Storage, aislamiento de FV_Storage_* fuera de
+--      'partial-reports/%' y políticas estrictas para 'partial-reports/%'.
 --   3. RPC atómica SECURITY DEFINER public.request_partial_reliability_study(...)
---      con control estricto anti-doble cobro, entrega instantánea si existe pre-informe
---      y cola automática hacia /admin/estudios si aún no existe.
+--      con control estricto anti-doble cobro, sincronización automática con el pre-informe
+--      más reciente y cola automática hacia /admin/estudios si aún no existe.
+--   4. Función y trigger public.sync_partial_reliability_orders_from_prereport para
+--      sincronizar órdenes existentes al insertar o actualizar un pre-informe.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -77,34 +80,56 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('documents', 'documents', false)
 ON CONFLICT (id) DO UPDATE SET public = false;
 
--- Mantener acceso intacto para documentos generales del bucket (CV, cédula, diplomas, reports/*)
--- excluyendo el prefijo restringido 'partial-reports/%' para evitar bypass de cobro.
+-- Eliminar las 3 políticas amplias heredadas de Storage para evitar bypass de cobro
 DROP POLICY IF EXISTS "Lectura segura de documentos autenticados" ON storage.objects;
-CREATE POLICY "Lectura segura de documentos autenticados"
-  ON storage.objects FOR SELECT
-  TO authenticated
-  USING (
-    bucket_id = 'documents'
-    AND name NOT LIKE 'partial-reports/%'
-  );
-
 DROP POLICY IF EXISTS "Usuarios autenticados suben documentos" ON storage.objects;
-CREATE POLICY "Usuarios autenticados suben documentos"
-  ON storage.objects FOR INSERT
-  TO authenticated
-  WITH CHECK (
-    bucket_id = 'documents'
-    AND name NOT LIKE 'partial-reports/%'
-  );
-
 DROP POLICY IF EXISTS "Usuarios autenticados actualizan documentos" ON storage.objects;
-CREATE POLICY "Usuarios autenticados actualizan documentos"
-  ON storage.objects FOR UPDATE
-  TO authenticated
-  USING (
-    bucket_id = 'documents'
-    AND name NOT LIKE 'partial-reports/%'
-  );
+
+-- Aislar las 4 políticas FV_Storage_* para excluir el prefijo restringido 'partial-reports/%'
+-- preservando las condiciones de autorización vigentes en producción (idempotente).
+DO $$
+DECLARE
+  v_pol record;
+  v_guard CONSTANT text := $guard$AND NOT (bucket_id = 'documents' AND name LIKE 'partial-reports/%')$guard$;
+  v_clauses text[];
+  v_sql text;
+BEGIN
+  FOR v_pol IN
+    SELECT policyname, qual, with_check
+    FROM pg_policies
+    WHERE schemaname = 'storage'
+      AND tablename = 'objects'
+      AND policyname IN (
+        'FV_Storage_Select_Authorized',
+        'FV_Storage_Insert_Own',
+        'FV_Storage_Update_Own',
+        'FV_Storage_Delete_Own'
+      )
+  LOOP
+    v_clauses := ARRAY[]::text[];
+
+    IF v_pol.qual IS NOT NULL AND position('partial-reports/%' IN v_pol.qual) = 0 THEN
+      v_clauses := array_append(
+        v_clauses,
+        'USING ((' || v_pol.qual || ') ' || v_guard || ')'
+      );
+    END IF;
+
+    IF v_pol.with_check IS NOT NULL AND position('partial-reports/%' IN v_pol.with_check) = 0 THEN
+      v_clauses := array_append(
+        v_clauses,
+        'WITH CHECK ((' || v_pol.with_check || ') ' || v_guard || ')'
+      );
+    END IF;
+
+    IF array_length(v_clauses, 1) > 0 THEN
+      v_sql := format('ALTER POLICY %I ON storage.objects ', v_pol.policyname)
+        || array_to_string(v_clauses, ' ');
+      EXECUTE v_sql;
+    END IF;
+  END LOOP;
+END;
+$$;
 
 -- Lectura de 'partial-reports/%': ÚNICAMENTE SuperAdmin o Empresa con orden pagada
 -- cuya columna report_pdf_url coincida con este archivo.
@@ -264,8 +289,8 @@ BEGIN
       NULLIF(trim(v_prereport.executive_summary), ''),
       CASE
         WHEN v_prereport.verdict = 'favorable'
-          THEN 'Concepto favorable tras consulta en plataformas privadas y del Estado.'
-        ELSE 'Concepto no favorable según hallazgos en plataformas privadas y del Estado.'
+          THEN 'Concepto favorable tras consulta en plataformas públicas y privadas.'
+        ELSE 'Concepto no favorable según hallazgos en plataformas públicas y privadas.'
       END
     );
   END IF;
@@ -297,25 +322,36 @@ BEGIN
     v_final_summary := NULLIF(trim(COALESCE(v_existing.final_concept, '')), '');
     v_final_pdf_url := NULLIF(trim(COALESCE(v_existing.report_pdf_url, '')), '');
 
-    -- Si la orden previa aún estaba pendiente/solicitada y ya existe pre-informe del Admin,
-    -- actualizar esta misma orden SIN descontar ningún crédito adicional.
-    IF v_existing.status_text IN ('solicitado', 'pendiente') AND v_has_prereport THEN
+    -- Si existe pre-informe del Admin, sincronizar siempre el dictamen, resumen y PDF más
+    -- recientes de candidate_partial_reliability_reports aunque la orden ya estuviera en
+    -- 'aprobado' o 'rechazado_riesgo', SIN descontar ningún crédito adicional.
+    IF v_has_prereport THEN
       IF v_prereport.verdict = 'favorable' THEN
-        UPDATE public.security_study_orders
-        SET status = 'aprobado',
-            final_concept = v_default_summary,
-            report_pdf_url = v_prereport.report_pdf_url,
-            updated_at = now()
-        WHERE id = v_order_id;
+        IF v_existing.status_text IS DISTINCT FROM 'aprobado'
+           OR v_existing.final_concept IS DISTINCT FROM v_default_summary
+           OR v_existing.report_pdf_url IS DISTINCT FROM v_prereport.report_pdf_url
+        THEN
+          UPDATE public.security_study_orders
+          SET status = 'aprobado',
+              final_concept = v_default_summary,
+              report_pdf_url = v_prereport.report_pdf_url,
+              updated_at = now()
+          WHERE id = v_order_id;
+        END IF;
 
         v_final_status := 'aprobado';
       ELSE
-        UPDATE public.security_study_orders
-        SET status = 'rechazado_riesgo',
-            final_concept = v_default_summary,
-            report_pdf_url = v_prereport.report_pdf_url,
-            updated_at = now()
-        WHERE id = v_order_id;
+        IF v_existing.status_text IS DISTINCT FROM 'rechazado_riesgo'
+           OR v_existing.final_concept IS DISTINCT FROM v_default_summary
+           OR v_existing.report_pdf_url IS DISTINCT FROM v_prereport.report_pdf_url
+        THEN
+          UPDATE public.security_study_orders
+          SET status = 'rechazado_riesgo',
+              final_concept = v_default_summary,
+              report_pdf_url = v_prereport.report_pdf_url,
+              updated_at = now()
+          WHERE id = v_order_id;
+        END IF;
 
         v_final_status := 'rechazado_riesgo';
       END IF;
@@ -394,7 +430,7 @@ BEGIN
     0,
     0,
     0,
-    'Estudio de Confiabilidad Parcial (plataformas privadas y del Estado) - ' ||
+    'Estudio de Confiabilidad Parcial (plataformas públicas y privadas) - ' ||
       COALESCE(NULLIF(trim(v_cand_name), ''), p_candidate_id::text)
   );
 
@@ -538,10 +574,10 @@ BEGIN
     NULLIF(trim(COALESCE(v_cand_national_id, '')), ''),
     NULLIF(trim(COALESCE(v_cand_phone, '')), ''),
     NULLIF(trim(COALESCE(v_cand_city, '')), ''),
-    COALESCE(v_clean_notes, 'Estudio de Confiabilidad Parcial (consulta en plataformas privadas y del Estado)'),
+    COALESCE(v_clean_notes, 'Estudio de Confiabilidad Parcial (consulta en plataformas públicas y privadas)'),
     'solicitado',
     NULL,
-    'Solicitud en validación en plataformas privadas y del Estado.',
+    'Solicitud en validación en plataformas públicas y privadas.',
     NULL,
     now()
   )
@@ -561,3 +597,68 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.request_partial_reliability_study(uuid, uuid, uuid, text) TO authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 5. TRIGGER DE SINCRONIZACIÓN AUTOMÁTICA: pre-informe -> security_study_orders
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.sync_partial_reliability_orders_from_prereport()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_summary text;
+BEGIN
+  v_summary := COALESCE(
+    NULLIF(trim(NEW.executive_summary), ''),
+    CASE
+      WHEN NEW.verdict = 'favorable'
+        THEN 'Concepto favorable tras consulta en plataformas públicas y privadas.'
+      ELSE 'Concepto no favorable según hallazgos en plataformas públicas y privadas.'
+    END
+  );
+
+  IF NEW.verdict = 'favorable' THEN
+    UPDATE public.security_study_orders
+    SET status = 'aprobado',
+        final_concept = v_summary,
+        report_pdf_url = NEW.report_pdf_url,
+        updated_at = now()
+    WHERE candidate_id = NEW.candidate_id
+      AND (
+        study_type = 'verificacion_antecedentes'
+        OR (
+          COALESCE(include_background_check, false) = true
+          AND COALESCE(include_polygraph, false) = false
+          AND COALESCE(include_home_visit, false) = false
+        )
+      );
+  ELSE
+    UPDATE public.security_study_orders
+    SET status = 'rechazado_riesgo',
+        final_concept = v_summary,
+        report_pdf_url = NEW.report_pdf_url,
+        updated_at = now()
+    WHERE candidate_id = NEW.candidate_id
+      AND (
+        study_type = 'verificacion_antecedentes'
+        OR (
+          COALESCE(include_background_check, false) = true
+          AND COALESCE(include_polygraph, false) = false
+          AND COALESCE(include_home_visit, false) = false
+        )
+      );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS sync_partial_reliability_orders_from_prereport
+  ON public.candidate_partial_reliability_reports;
+
+CREATE TRIGGER sync_partial_reliability_orders_from_prereport
+  AFTER INSERT OR UPDATE ON public.candidate_partial_reliability_reports
+  FOR EACH ROW
+  EXECUTE FUNCTION public.sync_partial_reliability_orders_from_prereport();

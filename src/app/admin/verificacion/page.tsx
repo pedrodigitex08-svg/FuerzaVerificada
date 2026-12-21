@@ -2003,7 +2003,7 @@ export default function AdminVerificacionPage() {
                           </span>
                           <div className="min-w-0">
                             <h3 className="text-xs font-semibold text-slate-900">
-                              Estudio de Confiabilidad Parcial (Plataformas privadas y del Estado)
+                              Estudio de Confiabilidad Parcial (Plataformas públicas y privadas)
                             </h3>
                             <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
                               Pre-carga confidencial para entrega instantánea cuando una empresa consuma 1 crédito.
