@@ -13,6 +13,7 @@ import {
   Download,
   RefreshCw,
   UserCheck,
+  Users,
   AlertTriangle,
   SlidersHorizontal,
 } from "lucide-react";
@@ -25,11 +26,31 @@ import { NotificationBell } from "@/components/public/NotificationBell";
 import { createClient } from "@/lib/supabase/client";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 
+type AdminServiceQueueTab = "todas" | "confiabilidad" | "poligrafia_visitas";
+
+function isReliabilityStudyOrder(order: {
+  study_type?: string | null;
+  include_background_check?: boolean | null;
+  include_background_study?: boolean | null;
+  include_polygraph?: boolean | null;
+  include_home_visit?: boolean | null;
+}): boolean {
+  if (order.study_type === "verificacion_antecedentes") return true;
+  const hasBg = Boolean(
+    order.include_background_check ?? order.include_background_study
+  );
+  const hasPoly = Boolean(order.include_polygraph);
+  const hasVisit = Boolean(order.include_home_visit);
+  return hasBg && !hasPoly && !hasVisit;
+}
+
 export default function AdminEstudiosPage() {
   const [orders, setOrders] = useState<DemoSecurityOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [adminUserId, setAdminUserId] = useState<string | null>(null);
+  const [serviceQueueTab, setServiceQueueTab] =
+    useState<AdminServiceQueueTab>("todas");
   const [selectedFilter, setSelectedFilter] = useState<string>("todos");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -336,22 +357,36 @@ export default function AdminEstudiosPage() {
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // KPI calculations (Órdenes reales)
-  const totalOrders = orders.length;
-  const pendingScheduling = orders.filter(
+  // Service queue split counts
+  const reliabilityOrders = orders.filter((o) => isReliabilityStudyOrder(o));
+  const polygraphVisitOrders = orders.filter(
+    (o) => !isReliabilityStudyOrder(o)
+  );
+  const scopedOrders =
+    serviceQueueTab === "confiabilidad"
+      ? reliabilityOrders
+      : serviceQueueTab === "poligrafia_visitas"
+      ? polygraphVisitOrders
+      : orders;
+
+  // KPI calculations (Órdenes reales de la cola activa)
+  const totalOrders = scopedOrders.length;
+  const pendingScheduling = scopedOrders.filter(
     (o) => o.status === "solicitado" || (o.status as any) === "pendiente"
   ).length;
-  const inEvaluation = orders.filter(
+  const inEvaluation = scopedOrders.filter(
     (o) => o.status === "agendado" || o.status === "en_proceso"
   ).length;
-  const completedApproved = orders.filter((o) => o.status === "aprobado").length;
-  const completedRejected = orders.filter(
+  const completedApproved = scopedOrders.filter(
+    (o) => o.status === "aprobado"
+  ).length;
+  const completedRejected = scopedOrders.filter(
     (o) => o.status === "rechazado_riesgo"
   ).length;
   const totalEmitted = completedApproved + completedRejected;
 
   // Filtered orders list
-  const filteredOrders = orders.filter((order) => {
+  const filteredOrders = scopedOrders.filter((order) => {
     const isPendingOrSolicitado =
       order.status === "solicitado" || (order.status as any) === "pendiente";
     const matchesFilter =
@@ -445,15 +480,33 @@ export default function AdminEstudiosPage() {
     {
       id: "agendado",
       label: "Agendados",
-      count: orders.filter((o) => o.status === "agendado").length,
+      count: scopedOrders.filter((o) => o.status === "agendado").length,
     },
     {
       id: "en_proceso",
       label: "En Proceso",
-      count: orders.filter((o) => o.status === "en_proceso").length,
+      count: scopedOrders.filter((o) => o.status === "en_proceso").length,
     },
     { id: "aprobado", label: "Aprobados", count: completedApproved },
     { id: "rechazado_riesgo", label: "Riesgo", count: completedRejected },
+  ];
+
+  const queueTabs: Array<{
+    id: AdminServiceQueueTab;
+    label: string;
+    count: number;
+  }> = [
+    { id: "todas", label: "Todas", count: orders.length },
+    {
+      id: "confiabilidad",
+      label: "Estudios de Confiabilidad",
+      count: reliabilityOrders.length,
+    },
+    {
+      id: "poligrafia_visitas",
+      label: "Poligrafía & Visitas",
+      count: polygraphVisitOrders.length,
+    },
   ];
 
   return (
@@ -649,6 +702,45 @@ export default function AdminEstudiosPage() {
           </div>
         </div>
 
+        {/* SERVICE QUEUE TABS: TODAS | ESTUDIOS DE CONFIABILIDAD | POLIGRAFÍA & VISITAS */}
+        <div className="bg-white border border-slate-200 rounded-xl p-1.5 inline-flex flex-wrap items-center gap-1.5">
+          {queueTabs.map((tab) => {
+            const isActive = serviceQueueTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setServiceQueueTab(tab.id)}
+                className={`h-9 px-3.5 rounded-lg text-xs inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-[#005DA4] text-white font-semibold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium"
+                }`}
+              >
+                {tab.id === "confiabilidad" ? (
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                ) : tab.id === "poligrafia_visitas" ? (
+                  <Shield className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                ) : (
+                  <FileCheck2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                )}
+                <span>{tab.label}</span>
+                <span
+                  className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded ${
+                    isActive
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* MAIN OPERATIONAL AREA: TABLE + RIGHT INSPECTOR PANEL */}
         <div className="flex flex-col xl:flex-row items-start gap-6 min-w-0">
           {/* LEFT: FILTER TABS & ORDERS TABLE */}
@@ -752,13 +844,21 @@ export default function AdminEstudiosPage() {
                           >
                             <div className="font-semibold text-slate-900 flex items-center gap-1.5 flex-wrap">
                               <span>{order.candidate_name}</span>
-                              {order.is_external_candidate && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                              {order.is_external_candidate ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
                                   <UserCheck
                                     className="w-2.5 h-2.5 text-slate-500"
                                     strokeWidth={1.75}
                                   />
                                   Externo
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[#EFF6FF] text-[#005DA4] border border-blue-200/70 whitespace-nowrap">
+                                  <Users
+                                    className="w-2.5 h-2.5 text-[#005DA4]"
+                                    strokeWidth={1.75}
+                                  />
+                                  Postulante
                                 </span>
                               )}
                             </div>

@@ -10,6 +10,7 @@ import {
   Clock,
   Archive,
   XCircle,
+  Shield,
   ShieldCheck,
   BadgeCheck,
   MapPin,
@@ -49,7 +50,10 @@ import {
   generateInterviewCitationLink,
 } from "@/lib/utils/whatsappTemplates";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
-import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
+import {
+  OrderSecurityStudyModal,
+  OrderSecurityStudyServiceScope,
+} from "@/components/empresa/OrderSecurityStudyModal";
 import {
   PartialReliabilityResult,
   PartialReliabilityResultModal,
@@ -318,7 +322,7 @@ export default function EmpresaPostulacionesPage() {
     initialNotes?: string | null;
   } | null>(null);
 
-  // Modal de Estudio de Confiabilidad Parcial / Integral
+  // Modal de Estudio de Confiabilidad / Poligrafía & Visitas
   const [studyTarget, setStudyTarget] = useState<{
     candidateId: string;
     candidateName: string;
@@ -329,6 +333,7 @@ export default function EmpresaPostulacionesPage() {
     applicationId: string | null;
     jobTitle: string;
     isDiscarded: boolean;
+    studyScope: OrderSecurityStudyServiceScope;
   } | null>(null);
 
   const [partialResultModalData, setPartialResultModalData] = useState<{
@@ -1495,7 +1500,7 @@ export default function EmpresaPostulacionesPage() {
             Acciones Rápidas
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {/* Botón prioritario: Estudio de Confiabilidad Parcial */}
+            {/* 1. Filtro pre-entrevista: Estudio de Confiabilidad */}
             <button
               type="button"
               onClick={() =>
@@ -1509,12 +1514,39 @@ export default function EmpresaPostulacionesPage() {
                   applicationId: app.id,
                   jobTitle: app.job_title,
                   isDiscarded: discarded,
+                  studyScope: "reliability",
                 })
               }
               className="h-9 px-3.5 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-[#005DA4] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-              <span>Estudio de Confiabilidad Parcial</span>
+              <span>Estudio de Confiabilidad</span>
+            </button>
+
+            {/* 2. Fase final post-entrevista: Poligrafía / Visita */}
+            <button
+              type="button"
+              onClick={() =>
+                setStudyTarget({
+                  candidateId: app.candidate_id,
+                  candidateName: app.full_name,
+                  candidateNationalId: app.national_id,
+                  candidateRole: app.primary_role,
+                  candidateCity: app.city,
+                  candidatePhone: app.phone_whatsapp,
+                  applicationId: app.id,
+                  jobTitle: app.job_title,
+                  isDiscarded: discarded,
+                  studyScope: "polygraph_visit",
+                })
+              }
+              className="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Shield
+                className="w-4 h-4 text-[#005DA4] shrink-0"
+                strokeWidth={1.75}
+              />
+              <span>Poligrafía / Visita</span>
             </button>
 
             {/* Archivar en Banco de Talento */}
@@ -1848,12 +1880,38 @@ export default function EmpresaPostulacionesPage() {
                 applicationId: entry.source_application_id,
                 jobTitle: entry.source_job_title || "Banco de Talento",
                 isDiscarded: false,
+                studyScope: "reliability",
               })
             }
             className="h-9 px-3.5 rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-[#005DA4] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-            <span>Estudio de Confiabilidad Parcial</span>
+            <span>Estudio de Confiabilidad</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setStudyTarget({
+                candidateId: entry.candidate_id,
+                candidateName: entry.full_name,
+                candidateNationalId: entry.national_id,
+                candidateRole: entry.primary_role,
+                candidateCity: entry.city,
+                candidatePhone: entry.phone_whatsapp,
+                applicationId: entry.source_application_id,
+                jobTitle: entry.source_job_title || "Banco de Talento",
+                isDiscarded: false,
+                studyScope: "polygraph_visit",
+              })
+            }
+            className="h-9 px-3.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <Shield
+              className="w-4 h-4 text-[#005DA4] shrink-0"
+              strokeWidth={1.75}
+            />
+            <span>Poligrafía / Visita</span>
           </button>
 
           <button
@@ -2791,7 +2849,12 @@ export default function EmpresaPostulacionesPage() {
         companyId={companyId}
         candidateId={studyTarget?.candidateId || null}
         applicationId={studyTarget?.applicationId || null}
-        defaultStudyType="verificacion_antecedentes"
+        serviceScope={studyTarget?.studyScope || "reliability"}
+        defaultStudyType={
+          studyTarget?.studyScope === "polygraph_visit"
+            ? "combo_integral_poligrafo_visita"
+            : "verificacion_antecedentes"
+        }
         isDiscardedCandidate={Boolean(studyTarget?.isDiscarded)}
         onPartialReliabilitySuccess={(result) => {
           const target = studyTarget;

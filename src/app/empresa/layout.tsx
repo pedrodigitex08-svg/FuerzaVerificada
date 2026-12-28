@@ -8,7 +8,6 @@ import {
   PlusCircle,
   Briefcase,
   Inbox,
-  UserCheck,
   ShieldCheck,
   CreditCard,
   BadgeCheck,
@@ -489,17 +488,17 @@ export default function EmpresaLayout({
           : "neutral",
     },
     {
-      label: "Personal Verificado",
-      href: "/empresa/relevos",
-      icon: UserCheck,
+      label: "Estudios de Confiabilidad",
+      href: "/empresa/confiabilidad",
+      icon: ShieldCheck,
       isActive:
-        pathname === "/empresa/relevos" ||
-        Boolean(pathname?.startsWith("/empresa/relevos/")),
+        pathname === "/empresa/confiabilidad" ||
+        Boolean(pathname?.startsWith("/empresa/confiabilidad/")),
     },
     {
       label: "Poligrafía & Visitas",
       href: "/empresa/estudios",
-      icon: ShieldCheck,
+      icon: Shield,
       isActive:
         pathname === "/empresa/estudios" ||
         Boolean(pathname?.startsWith("/empresa/estudios/")),

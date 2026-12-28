@@ -44,7 +44,10 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
-import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
+import {
+  OrderSecurityStudyModal,
+  OrderSecurityStudyServiceScope,
+} from "@/components/empresa/OrderSecurityStudyModal";
 import {
   PartialReliabilityResult,
   PartialReliabilityResultModal,
@@ -250,6 +253,8 @@ export default function ATSVacantePage() {
   );
   const [selectedCandidateForStudy, setSelectedCandidateForStudy] =
     useState<ATSCandidate | null>(null);
+  const [studyModalScope, setStudyModalScope] =
+    useState<OrderSecurityStudyServiceScope>("reliability");
   const [partialResultModalData, setPartialResultModalData] = useState<{
     candidateName: string;
     candidateNationalId: string;
@@ -2481,7 +2486,7 @@ export default function ATSVacantePage() {
                     </div>
                   </div>
 
-                  {/* BARRA DE ACCIONES RÁPIDAS DEL RECLUTADOR (INTACTA) */}
+                  {/* BARRA DE ACCIONES RÁPIDAS DEL RECLUTADOR (EMBUDO REAL) */}
                   <div className="space-y-2.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                       Acciones Rápidas del Reclutador
@@ -2489,16 +2494,17 @@ export default function ATSVacantePage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setSelectedCandidateForStudy(selectedCandidate)
-                        }
+                        onClick={() => {
+                          setStudyModalScope("reliability");
+                          setSelectedCandidateForStudy(selectedCandidate);
+                        }}
                         className="rounded-full bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#005DA4] border border-[#005DA4] text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm transition-colors cursor-pointer"
                       >
                         <ShieldCheck
                           className="w-4 h-4 shrink-0"
                           strokeWidth={1.75}
                         />
-                        <span>Estudio de Confiabilidad Parcial</span>
+                        <span>Estudio de Confiabilidad</span>
                       </button>
 
                       <button
@@ -2516,6 +2522,21 @@ export default function ATSVacantePage() {
                           strokeWidth={1.75}
                         />
                         <span>Citar a Entrevista</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStudyModalScope("polygraph_visit");
+                          setSelectedCandidateForStudy(selectedCandidate);
+                        }}
+                        className="rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold px-4 py-2.5 inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm transition-colors cursor-pointer"
+                      >
+                        <Shield
+                          className="w-4 h-4 text-[#005DA4] shrink-0"
+                          strokeWidth={1.75}
+                        />
+                        <span>Poligrafía / Visita</span>
                       </button>
 
                       <a
@@ -2934,6 +2955,7 @@ export default function ATSVacantePage() {
         onStatusChange={handleStatusChange}
         onOpenStudyModal={() => {
           if (cvModalCandidate) {
+            setStudyModalScope("all");
             setSelectedCandidateForStudy(cvModalCandidate);
           }
           setCvModalCandidateId(null);
@@ -2952,6 +2974,7 @@ export default function ATSVacantePage() {
         onClose={() => setSelectedCandidateForDrawer(null)}
         candidate={selectedCandidateForDrawer}
         onOpenStudyModal={() => {
+          setStudyModalScope("all");
           setSelectedCandidateForStudy(selectedCandidateForDrawer);
           setSelectedCandidateForDrawer(null);
         }}
@@ -2976,7 +2999,12 @@ export default function ATSVacantePage() {
         companyId={companyId}
         candidateId={selectedCandidateForStudy?.candidate_user_id || null}
         applicationId={selectedCandidateForStudy?.id || null}
-        defaultStudyType="verificacion_antecedentes"
+        serviceScope={studyModalScope}
+        defaultStudyType={
+          studyModalScope === "polygraph_visit"
+            ? "combo_integral_poligrafo_visita"
+            : "verificacion_antecedentes"
+        }
         isDiscardedCandidate={
           getCandidateCategory(selectedCandidateForStudy?.status || "") ===
           "descartados"

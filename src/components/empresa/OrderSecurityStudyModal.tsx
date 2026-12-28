@@ -32,6 +32,19 @@ import {
   PartialReliabilityResultModal,
 } from "@/components/empresa/PartialReliabilityResultModal";
 
+export type OrderSecurityStudyServiceScope =
+  | "all"
+  | "reliability"
+  | "polygraph_visit";
+
+export interface OrderSecurityStudySubmitPayload
+  extends SecurityStudyOrderSelection {
+  evaluated_name?: string;
+  evaluated_national_id?: string;
+  evaluated_phone?: string;
+  evaluated_city?: string;
+}
+
 interface OrderSecurityStudyModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -44,9 +57,11 @@ interface OrderSecurityStudyModalProps {
   candidateId?: string | null;
   applicationId?: string | null;
   defaultStudyType?: SecurityStudyType;
+  serviceScope?: OrderSecurityStudyServiceScope;
+  allowManualCandidateInput?: boolean;
   isDiscardedCandidate?: boolean;
   onPartialReliabilitySuccess?: (result: PartialReliabilityResult) => void;
-  onConfirmOrder: (payload: SecurityStudyOrderSelection) => Promise<void>;
+  onConfirmOrder: (payload: OrderSecurityStudySubmitPayload) => Promise<void>;
 }
 
 const STUDY_TYPE_OPTIONS: {
@@ -99,6 +114,22 @@ const STUDY_TYPE_OPTIONS: {
   },
 ];
 
+function resolveDefaultStudyType(
+  serviceScope: OrderSecurityStudyServiceScope,
+  defaultStudyType?: SecurityStudyType
+): SecurityStudyType {
+  if (serviceScope === "reliability") {
+    return "verificacion_antecedentes";
+  }
+  if (serviceScope === "polygraph_visit") {
+    if (defaultStudyType && defaultStudyType !== "verificacion_antecedentes") {
+      return defaultStudyType;
+    }
+    return "combo_integral_poligrafo_visita";
+  }
+  return defaultStudyType || "verificacion_antecedentes";
+}
+
 export function OrderSecurityStudyModal({
   isOpen,
   onClose,
@@ -111,14 +142,20 @@ export function OrderSecurityStudyModal({
   candidateId = null,
   applicationId = null,
   defaultStudyType,
+  serviceScope = "all",
+  allowManualCandidateInput = false,
   isDiscardedCandidate = false,
   onPartialReliabilitySuccess,
   onConfirmOrder,
 }: OrderSecurityStudyModalProps) {
   const [loading, setLoading] = useState(false);
   const [selectedStudyType, setSelectedStudyType] = useState<SecurityStudyType>(
-    defaultStudyType || "verificacion_antecedentes"
+    () => resolveDefaultStudyType(serviceScope, defaultStudyType)
   );
+  const [manualName, setManualName] = useState("");
+  const [manualNationalId, setManualNationalId] = useState("");
+  const [manualPhone, setManualPhone] = useState("");
+  const [manualCity, setManualCity] = useState("Bogotá D.C.");
   const [notes, setNotes] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [insufficientCreditsError, setInsufficientCreditsError] =
@@ -142,7 +179,13 @@ export function OrderSecurityStudyModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setSelectedStudyType(defaultStudyType || "verificacion_antecedentes");
+    setSelectedStudyType(
+      resolveDefaultStudyType(serviceScope, defaultStudyType)
+    );
+    setManualName(candidateName || "");
+    setManualNationalId(candidateNationalId || "");
+    setManualPhone("");
+    setManualCity("Bogotá D.C.");
     setNotes("");
     setErrorMessage(null);
     setInsufficientCreditsError(false);
@@ -184,7 +227,14 @@ export function OrderSecurityStudyModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, defaultStudyType, companyId]);
+  }, [
+    isOpen,
+    defaultStudyType,
+    serviceScope,
+    companyId,
+    candidateName,
+    candidateNationalId,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -227,6 +277,15 @@ export function OrderSecurityStudyModal({
 
   const handleConfirm = async () => {
     if (loading) return;
+
+    if (allowManualCandidateInput) {
+      if (!manualName.trim() || !manualNationalId.trim()) {
+        setErrorMessage(
+          "Ingresa el nombre completo y la cédula del evaluado para continuar."
+        );
+        return;
+      }
+    }
 
     // Para modalidades tradicionales o llamadas sin candidateId, mantener candado previo
     if (!isPartialReliabilityInstantFlow && availableCredits <= 0) {
@@ -336,6 +395,14 @@ export function OrderSecurityStudyModal({
       await onConfirmOrder({
         study_type: selectedStudyType,
         notes: notes.trim() || undefined,
+        ...(allowManualCandidateInput
+          ? {
+              evaluated_name: manualName.trim(),
+              evaluated_national_id: manualNationalId.trim(),
+              evaluated_phone: manualPhone.trim() || undefined,
+              evaluated_city: manualCity.trim() || undefined,
+            }
+          : {}),
       });
       setConfirmedSuccess(true);
       setTimeout(() => {
@@ -385,6 +452,29 @@ export function OrderSecurityStudyModal({
 
   const featuredOption = STUDY_TYPE_OPTIONS[0];
   const otherOptions = STUDY_TYPE_OPTIONS.slice(1);
+  const showReliabilityOption =
+    serviceScope === "all" || serviceScope === "reliability";
+  const showPolygraphVisitOptions =
+    serviceScope === "all" || serviceScope === "polygraph_visit";
+  const visibleServiceRows =
+    serviceScope === "reliability"
+      ? serviceRows.filter((r) => r.key === "background")
+      : serviceRows;
+
+  const modalTitle =
+    serviceScope === "polygraph_visit"
+      ? "Poligrafía & Visita Domiciliaria"
+      : serviceScope === "reliability"
+      ? "Estudio de Confiabilidad"
+      : "Solicitud de Estudio de Confiabilidad";
+
+  const modalSubtitle =
+    serviceScope === "polygraph_visit"
+      ? "Fase final post-entrevista · Descuento atómico verificado"
+      : serviceScope === "reliability"
+      ? "Consulta en plataformas públicas y privadas · Filtro pre-entrevista"
+      : "Descuento atómico verificado con créditos corporativos";
+
   const disableConfirmButton =
     loading ||
     confirmedSuccess ||
@@ -395,7 +485,7 @@ export function OrderSecurityStudyModal({
       className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Solicitar estudio de confiabilidad y poligrafía"
+      aria-label={modalTitle}
       onClick={() => {
         if (!loading) onClose();
       }}
@@ -408,15 +498,17 @@ export function OrderSecurityStudyModal({
         <div className="flex items-start justify-between pb-3 border-b border-slate-200/80">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-blue-200/80 text-[#005DA4] flex items-center justify-center shrink-0">
-              <Shield className="w-4 h-4" strokeWidth={1.75} />
+              {serviceScope === "reliability" ? (
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+              ) : (
+                <Shield className="w-4 h-4" strokeWidth={1.75} />
+              )}
             </div>
             <div>
               <h3 className="text-sm font-semibold tracking-tight text-slate-900">
-                Solicitud de Estudio de Confiabilidad
+                {modalTitle}
               </h3>
-              <p className="text-[11px] text-slate-500">
-                Descuento atómico verificado con créditos corporativos
-              </p>
+              <p className="text-[11px] text-slate-500">{modalSubtitle}</p>
             </div>
           </div>
           <button
@@ -430,26 +522,106 @@ export function OrderSecurityStudyModal({
           </button>
         </div>
 
-        {/* Candidate Summary Card */}
-        <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3 text-xs">
-          <div className="min-w-0">
+        {/* Candidate Summary Card OR Manual Evaluated Form */}
+        {allowManualCandidateInput ? (
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
-              Candidato a Evaluar
+              Datos del Evaluado
             </span>
-            <strong className="text-slate-900 text-sm font-semibold block mt-0.5 truncate">
-              {candidateName}
-            </strong>
-            <span className="text-slate-500 font-mono text-[11px] tabular-nums block truncate">
-              C.C. {candidateNationalId} · {candidateRole}
-            </span>
+            <div>
+              <label
+                htmlFor="modal-manual-name"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Nombre Completo *
+              </label>
+              <input
+                id="modal-manual-name"
+                type="text"
+                required
+                disabled={loading || confirmedSuccess}
+                placeholder="Ej. Carlos Andrés Gómez"
+                value={manualName}
+                onChange={(e) => setManualName(e.target.value)}
+                className="w-full h-10 bg-white border border-slate-200 rounded-lg px-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="modal-manual-doc"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Cédula de Ciudadanía *
+                </label>
+                <input
+                  id="modal-manual-doc"
+                  type="text"
+                  required
+                  disabled={loading || confirmedSuccess}
+                  placeholder="Ej. 1020304050"
+                  value={manualNationalId}
+                  onChange={(e) => setManualNationalId(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-200 rounded-lg px-3 text-xs font-mono font-semibold tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="modal-manual-phone"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Teléfono / WhatsApp
+                </label>
+                <input
+                  id="modal-manual-phone"
+                  type="tel"
+                  disabled={loading || confirmedSuccess}
+                  placeholder="Ej. 3101234567"
+                  value={manualPhone}
+                  onChange={(e) => setManualPhone(e.target.value)}
+                  className="w-full h-10 bg-white border border-slate-200 rounded-lg px-3 text-xs font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+                />
+              </div>
+            </div>
+            <div>
+              <label
+                htmlFor="modal-manual-city"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Ciudad de Evaluación
+              </label>
+              <input
+                id="modal-manual-city"
+                type="text"
+                disabled={loading || confirmedSuccess}
+                placeholder="Ej. Bogotá D.C."
+                value={manualCity}
+                onChange={(e) => setManualCity(e.target.value)}
+                className="w-full h-10 bg-white border border-slate-200 rounded-lg px-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15"
+              />
+            </div>
           </div>
-          <div className="text-right shrink-0">
-            <span className="badge-emerald text-[10px] py-0.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              {contextBadge}
-            </span>
+        ) : (
+          <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3 text-xs">
+            <div className="min-w-0">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block">
+                Candidato a Evaluar
+              </span>
+              <strong className="text-slate-900 text-sm font-semibold block mt-0.5 truncate">
+                {candidateName}
+              </strong>
+              <span className="text-slate-500 font-mono text-[11px] tabular-nums block truncate">
+                C.C. {candidateNationalId} · {candidateRole}
+              </span>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="badge-emerald text-[10px] py-0.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                {contextBadge}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Discreet warning if candidate is in 'descartado' stage */}
         {isDiscardedCandidate && (
@@ -468,120 +640,130 @@ export function OrderSecurityStudyModal({
           </div>
         )}
 
-        {/* Study Type Selector: Featured Option + Other Modalities */}
+        {/* Study Type Selector: Scoped by serviceScope */}
         <div className="space-y-2.5">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-            Modalidad de Estudio
+            {serviceScope === "polygraph_visit"
+              ? "Modalidad de Fase Final (Post-Entrevista)"
+              : serviceScope === "reliability"
+              ? "Servicio Seleccionado (Filtro Pre-Entrevista)"
+              : "Modalidad de Estudio"}
           </span>
 
           {/* Featured Option: Estudio de Confiabilidad Parcial */}
-          <button
-            type="button"
-            disabled={loading || confirmedSuccess}
-            onClick={() => {
-              setSelectedStudyType(featuredOption.value);
-              setErrorMessage(null);
-              setInsufficientCreditsError(false);
-            }}
-            className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-              selectedStudyType === featuredOption.value
-                ? "border-[#005DA4] bg-[#EFF6FF]/70 ring-1 ring-[#005DA4]/20"
-                : "border-slate-200 bg-white hover:border-[#005DA4]/60"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border ${
-                    selectedStudyType === featuredOption.value
-                      ? "bg-[#005DA4] text-white border-[#005DA4]"
-                      : "bg-[#EFF6FF] text-[#005DA4] border-blue-200"
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-900">
-                      {featuredOption.label}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-[#059669] border border-emerald-200 whitespace-nowrap">
-                      <Zap className="w-3 h-3 shrink-0" strokeWidth={1.75} />
-                      <span>Entrega ágil</span>
-                    </span>
-                  </div>
-                  <p className="text-xs font-medium text-[#005DA4] mt-0.5">
-                    {featuredOption.description}
-                  </p>
-                  {featuredOption.featuredNote && (
-                    <p className="text-[11px] text-slate-600 leading-relaxed mt-1.5">
-                      {featuredOption.featuredNote}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <span
-                className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-1 ${
-                  selectedStudyType === featuredOption.value
-                    ? "border-[#005DA4] bg-[#005DA4]"
-                    : "border-slate-300 bg-white"
-                }`}
-              >
-                {selectedStudyType === featuredOption.value && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                )}
-              </span>
-            </div>
-          </button>
-
-          {/* Other existing modalities */}
-          <div className="space-y-1.5 pt-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
-              Otras modalidades presenciales e integrales
-            </span>
-            <div className="space-y-1.5">
-              {otherOptions.map((opt) => {
-                const isSelected = selectedStudyType === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={loading || confirmedSuccess}
-                    onClick={() => {
-                      setSelectedStudyType(opt.value);
-                      setErrorMessage(null);
-                      setInsufficientCreditsError(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 cursor-pointer ${
-                      isSelected
-                        ? "border-[#005DA4] bg-slate-50 ring-1 ring-[#005DA4]/15"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
+          {showReliabilityOption && (
+            <button
+              type="button"
+              disabled={loading || confirmedSuccess}
+              onClick={() => {
+                setSelectedStudyType(featuredOption.value);
+                setErrorMessage(null);
+                setInsufficientCreditsError(false);
+              }}
+              className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                selectedStudyType === featuredOption.value
+                  ? "border-[#005DA4] bg-[#EFF6FF]/70 ring-1 ring-[#005DA4]/20"
+                  : "border-slate-200 bg-white hover:border-[#005DA4]/60"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 border ${
+                      selectedStudyType === featuredOption.value
+                        ? "bg-[#005DA4] text-white border-[#005DA4]"
+                        : "bg-[#EFF6FF] text-[#005DA4] border-blue-200"
                     }`}
                   >
-                    <div className="min-w-0">
-                      <span className="text-xs font-semibold text-slate-900 block">
-                        {opt.label}
+                    <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">
+                        {featuredOption.label}
                       </span>
-                      <span className="text-[11px] text-slate-500 block mt-0.5 leading-snug">
-                        {opt.description}
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-[#059669] border border-emerald-200 whitespace-nowrap">
+                        <Zap className="w-3 h-3 shrink-0" strokeWidth={1.75} />
+                        <span>Entrega ágil</span>
                       </span>
                     </div>
-                    <span
-                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                    <p className="text-xs font-medium text-[#005DA4] mt-0.5">
+                      {featuredOption.description}
+                    </p>
+                    {featuredOption.featuredNote && (
+                      <p className="text-[11px] text-slate-600 leading-relaxed mt-1.5">
+                        {featuredOption.featuredNote}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <span
+                  className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-1 ${
+                    selectedStudyType === featuredOption.value
+                      ? "border-[#005DA4] bg-[#005DA4]"
+                      : "border-slate-300 bg-white"
+                  }`}
+                >
+                  {selectedStudyType === featuredOption.value && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                  )}
+                </span>
+              </div>
+            </button>
+          )}
+
+          {/* Polygraph, Home Visit & Combo Integral modalities */}
+          {showPolygraphVisitOptions && (
+            <div className="space-y-1.5 pt-0.5">
+              {serviceScope === "all" && (
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                  Otras modalidades presenciales e integrales
+                </span>
+              )}
+              <div className="space-y-1.5">
+                {otherOptions.map((opt) => {
+                  const isSelected = selectedStudyType === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={loading || confirmedSuccess}
+                      onClick={() => {
+                        setSelectedStudyType(opt.value);
+                        setErrorMessage(null);
+                        setInsufficientCreditsError(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-lg border transition-colors flex items-start justify-between gap-2.5 cursor-pointer ${
                         isSelected
-                          ? "border-[#005DA4] bg-[#005DA4]"
-                          : "border-slate-300 bg-white"
+                          ? "border-[#005DA4] bg-[#EFF6FF]/50 ring-1 ring-[#005DA4]/15"
+                          : "border-slate-200 bg-white hover:bg-slate-50"
                       }`}
                     >
-                      {isSelected && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-slate-900 block">
+                          {opt.label}
+                        </span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5 leading-snug">
+                          {opt.description}
+                        </span>
+                      </div>
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                          isSelected
+                            ? "border-[#005DA4] bg-[#005DA4]"
+                            : "border-slate-300 bg-white"
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Included Services Checklist (Dynamic) */}
@@ -591,7 +773,7 @@ export function OrderSecurityStudyModal({
           </span>
 
           <div className="space-y-2 text-xs">
-            {serviceRows.map((row) => {
+            {visibleServiceRows.map((row) => {
               const Icon = row.icon;
               return (
                 <div

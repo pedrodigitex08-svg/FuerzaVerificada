@@ -4,15 +4,13 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   Shield,
+  ShieldCheck,
   Download,
   Clock,
   CheckCircle2,
-  AlertTriangle,
   Search,
-  MessageCircle,
   PlusCircle,
   X,
-  Lock,
   ArrowRight,
   MapPin,
   UserCheck,
@@ -21,10 +19,9 @@ import { SecurityStudyStatus, SecurityStudyType } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import {
-  DEFAULT_WHATSAPP_SALES_NUMBER,
-  fetchOfficialWhatsAppSalesNumber,
-  generatePackageRechargeLink,
-} from "@/lib/utils/whatsappTemplates";
+  OrderSecurityStudyModal,
+  OrderSecurityStudySubmitPayload,
+} from "@/components/empresa/OrderSecurityStudyModal";
 
 interface SecurityOrder {
   id: string;
@@ -93,42 +90,37 @@ function extractRemainingCredits(rpcResult: any): number | null {
   return null;
 }
 
+function isReliabilityStudyOrder(raw: {
+  study_type?: string | null;
+  include_background_check?: boolean | null;
+  include_background_study?: boolean | null;
+  include_polygraph?: boolean | null;
+  include_home_visit?: boolean | null;
+}): boolean {
+  if (raw.study_type === "verificacion_antecedentes") return true;
+  const hasBg = Boolean(
+    raw.include_background_check ?? raw.include_background_study
+  );
+  const hasPoly = Boolean(raw.include_polygraph);
+  const hasVisit = Boolean(raw.include_home_visit);
+  return hasBg && !hasPoly && !hasVisit;
+}
+
 export default function EmpresaEstudiosPage() {
   const [orders, setOrders] = useState<SecurityOrder[]>([]);
   const [companyId, setCompanyId] = useState<string | null>(null);
-  const [companyName, setCompanyName] = useState("Empresa de Seguridad");
-  const [salesNumber, setSalesNumber] = useState<string>(
-    DEFAULT_WHATSAPP_SALES_NUMBER
-  );
   const [credits, setCredits] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedFilter, setSelectedFilter] = useState("todos");
   const [isLoading, setIsLoading] = useState(true);
 
-  // Modal State for new study request
+  // Modal State for OrderSecurityStudyModal (serviceScope="polygraph_visit")
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isNoCreditsModalOpen, setIsNoCreditsModalOpen] = useState(false);
-  const [formCandName, setFormCandName] = useState("");
-  const [formNationalId, setFormNationalId] = useState("");
-  const [formPhone, setFormPhone] = useState("");
-  const [formStudyType, setFormStudyType] = useState<SecurityStudyType>(
-    "combo_integral_poligrafo_visita"
-  );
-  const [formCity, setFormCity] = useState("Bogotá D.C.");
-  const [formNotes, setFormNotes] = useState("");
-  const [submittingOrder, setSubmittingOrder] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
   const loadSecurityOrders = useCallback(async () => {
     setIsLoading(true);
     const supabase = createClient();
-
-    fetchOfficialWhatsAppSalesNumber(supabase)
-      .then((officialPhone) => {
-        if (officialPhone) setSalesNumber(officialPhone);
-      })
-      .catch(() => {});
 
     try {
       let currentCompanyId: string | null = null;
@@ -184,9 +176,6 @@ export default function EmpresaEstudiosPage() {
         if (comp?.id) {
           currentCompanyId = comp.id;
           setCompanyId(comp.id);
-          if (comp.company_name?.trim()) {
-            setCompanyName(comp.company_name.trim());
-          }
           const resolvedCredits = Number(comp.credits_security_studies ?? 0);
           setCredits(resolvedCredits);
           if (typeof window !== "undefined") {
@@ -201,14 +190,17 @@ export default function EmpresaEstudiosPage() {
         return;
       }
 
-      // Consulta directa resiliente (candidate_id es nullable para evaluados externos)
+      // Consulta directa resiliente: filtrar únicamente Poligrafía, Visita Domiciliaria y Combo Integral
       const { data: rawOrdersData, error: ordersErr } = await supabase
         .from("security_study_orders")
         .select("*")
         .eq("company_id", currentCompanyId)
         .order("created_at", { ascending: false });
 
-      const rawOrders = !ordersErr && Array.isArray(rawOrdersData) ? rawOrdersData : [];
+      const rawOrders =
+        !ordersErr && Array.isArray(rawOrdersData)
+          ? rawOrdersData.filter((row: any) => !isReliabilityStudyOrder(row))
+          : [];
 
       if (rawOrders.length > 0) {
         const candIds = rawOrders
@@ -336,166 +328,124 @@ export default function EmpresaEstudiosPage() {
     loadSecurityOrders();
   }, [loadSecurityOrders]);
 
-  useEffect(() => {
-    if (!isModalOpen && !isNoCreditsModalOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submittingOrder) {
-        setIsModalOpen(false);
-        setIsNoCreditsModalOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isModalOpen, isNoCreditsModalOpen, submittingOrder]);
-
-  const handleCreateOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formCandName.trim() || !formNationalId.trim()) return;
-
-    if (credits <= 0) {
-      setIsModalOpen(false);
-      setIsNoCreditsModalOpen(true);
-      return;
+  const handleConfirmPolygraphVisitOrder = async (
+    payload: OrderSecurityStudySubmitPayload
+  ) => {
+    const evaluatedName = (payload.evaluated_name || "").trim();
+    const cleanNatId = (payload.evaluated_national_id || "").trim();
+    if (!evaluatedName || !cleanNatId) {
+      throw new Error(
+        "El nombre completo y la cédula del evaluado son obligatorios."
+      );
     }
 
-    setSubmittingOrder(true);
-    setFormError(null);
     const supabase = createClient();
+    let activeCompanyId = companyId;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-    try {
-      let activeCompanyId = companyId;
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!activeCompanyId && user) {
-        const { data: comp } = await supabase
-          .from("companies")
-          .select("id, credits_security_studies")
-          .eq("owner_id", user.id)
-          .maybeSingle();
-
-        if (comp?.id) {
-          activeCompanyId = comp.id;
-          setCompanyId(comp.id);
-          setCredits(Number(comp.credits_security_studies ?? 0));
-        }
-      }
-
-      if (!activeCompanyId) {
-        setFormError(
-          "No se pudo identificar tu empresa autenticada para radicar la orden."
-        );
-        return;
-      }
-
-      // Verificar si la cédula corresponde a un candidato registrado en la plataforma
-      const cleanNatId = formNationalId.trim();
-      const { data: candMatch } = await supabase
-        .from("candidate_profiles")
-        .select("user_id")
-        .eq("national_id", cleanNatId)
+    if (!activeCompanyId && user) {
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("id, credits_security_studies")
+        .eq("owner_id", user.id)
         .maybeSingle();
 
-      const matchedCandidateId = candMatch?.user_id || null;
-      const isExternal = !matchedCandidateId;
-
-      // RPC atómica: valida saldo, descuenta 1 crédito, registra auditoría y crea orden
-      const { data: rpcRawData, error: rpcError } = await supabase.rpc(
-        "create_security_study_order",
-        {
-          p_company_id: activeCompanyId,
-          p_study_type: formStudyType,
-          p_candidate_id: matchedCandidateId,
-          p_application_id: null,
-          p_is_external: isExternal,
-          p_evaluated_name: formCandName.trim(),
-          p_evaluated_national_id: cleanNatId,
-          p_evaluated_phone: formPhone.trim() || null,
-          p_evaluated_city: formCity.trim() || null,
-          p_notes: formNotes.trim() || null,
-        }
-      );
-
-      const rpcResult = Array.isArray(rpcRawData) ? rpcRawData[0] : rpcRawData;
-      const rpcFailed =
-        Boolean(rpcError) ||
-        (rpcResult &&
-          typeof rpcResult === "object" &&
-          "ok" in rpcResult &&
-          rpcResult.ok === false);
-
-      if (rpcFailed) {
-        const rawErrMsg =
-          (rpcResult && typeof rpcResult === "object" && "error" in rpcResult
-            ? String(rpcResult.error || "")
-            : "") ||
-          rpcError?.message ||
-          "";
-
-        console.error("Error creating security order via RPC:", rpcError || rpcResult);
-
-        if (/insuficien|cr[eé]dito|saldo|credit/i.test(rawErrMsg)) {
-          setCredits(0);
-          setIsModalOpen(false);
-          setIsNoCreditsModalOpen(true);
-          return;
-        }
-
-        setFormError(
-          rawErrMsg ||
-            "No fue posible radicar la solicitud de estudio en este momento. Verifica los datos e intenta nuevamente."
-        );
-        return;
+      if (comp?.id) {
+        activeCompanyId = comp.id;
+        setCompanyId(comp.id);
+        setCredits(Number(comp.credits_security_studies ?? 0));
       }
-
-      // Sincronizar saldo real desde la respuesta RPC o consulta de lectura a companies
-      let nextCredits = extractRemainingCredits(rpcResult);
-      if (nextCredits === null) {
-        const { data: refreshedComp } = await supabase
-          .from("companies")
-          .select("credits_security_studies")
-          .eq("id", activeCompanyId)
-          .maybeSingle();
-        nextCredits =
-          refreshedComp && typeof refreshedComp.credits_security_studies === "number"
-            ? refreshedComp.credits_security_studies
-            : Math.max(credits - 1, 0);
-      }
-
-      setCredits(nextCredits);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("fv_company_credits", String(nextCredits));
-        window.dispatchEvent(
-          new CustomEvent("fv:company-credits-updated", {
-            detail: { credits_security_studies: nextCredits },
-          })
-        );
-      }
-
-      const evaluatedLabel = formCandName.trim();
-      setIsModalOpen(false);
-      setFormCandName("");
-      setFormNationalId("");
-      setFormPhone("");
-      setFormStudyType("combo_integral_poligrafo_visita");
-      setFormNotes("");
-      setFormError(null);
-
-      await loadSecurityOrders();
-
-      setSuccessToast(
-        `Orden radicada con éxito para ${evaluatedLabel}. Créditos restantes: ${nextCredits}.`
-      );
-      setTimeout(() => setSuccessToast(null), 4500);
-    } catch (err) {
-      console.error("Error creating security order:", err);
-      setFormError(
-        "Ocurrió un error inesperado al radicar la orden. Intenta nuevamente."
-      );
-    } finally {
-      setSubmittingOrder(false);
     }
+
+    if (!activeCompanyId) {
+      throw new Error(
+        "No se pudo identificar tu empresa autenticada para radicar la orden."
+      );
+    }
+
+    // Verificar si la cédula corresponde a un candidato registrado en la plataforma
+    const { data: candMatch } = await supabase
+      .from("candidate_profiles")
+      .select("user_id")
+      .eq("national_id", cleanNatId)
+      .maybeSingle();
+
+    const matchedCandidateId = candMatch?.user_id || null;
+    const isExternal = !matchedCandidateId;
+
+    const { data: rpcRawData, error: rpcError } = await supabase.rpc(
+      "create_security_study_order",
+      {
+        p_company_id: activeCompanyId,
+        p_study_type: payload.study_type,
+        p_candidate_id: matchedCandidateId,
+        p_application_id: null,
+        p_is_external: isExternal,
+        p_evaluated_name: evaluatedName,
+        p_evaluated_national_id: cleanNatId,
+        p_evaluated_phone: payload.evaluated_phone?.trim() || null,
+        p_evaluated_city: payload.evaluated_city?.trim() || null,
+        p_notes: payload.notes?.trim() || null,
+      }
+    );
+
+    const rpcResult = Array.isArray(rpcRawData) ? rpcRawData[0] : rpcRawData;
+    const rpcFailed =
+      Boolean(rpcError) ||
+      (rpcResult &&
+        typeof rpcResult === "object" &&
+        "ok" in rpcResult &&
+        rpcResult.ok === false);
+
+    if (rpcFailed) {
+      const rawErrMsg =
+        (rpcResult && typeof rpcResult === "object" && "error" in rpcResult
+          ? String(rpcResult.error || "")
+          : "") ||
+        rpcError?.message ||
+        "";
+
+      if (/insuficien|cr[eé]dito|saldo|credit/i.test(rawErrMsg)) {
+        setCredits(0);
+      }
+      throw new Error(
+        rawErrMsg ||
+          "No fue posible radicar la solicitud de Poligrafía / Visita en este momento."
+      );
+    }
+
+    let nextCredits = extractRemainingCredits(rpcResult);
+    if (nextCredits === null) {
+      const { data: refreshedComp } = await supabase
+        .from("companies")
+        .select("credits_security_studies")
+        .eq("id", activeCompanyId)
+        .maybeSingle();
+      nextCredits =
+        refreshedComp &&
+        typeof refreshedComp.credits_security_studies === "number"
+          ? refreshedComp.credits_security_studies
+          : Math.max(credits - 1, 0);
+    }
+
+    setCredits(nextCredits);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("fv_company_credits", String(nextCredits));
+      window.dispatchEvent(
+        new CustomEvent("fv:company-credits-updated", {
+          detail: { credits_security_studies: nextCredits },
+        })
+      );
+    }
+
+    await loadSecurityOrders();
+
+    setSuccessToast(
+      `Orden radicada con éxito para ${evaluatedName}. Créditos restantes: ${nextCredits}.`
+    );
+    setTimeout(() => setSuccessToast(null), 4500);
   };
 
   const inProgressStatuses: SecurityStudyStatus[] = [
@@ -520,20 +470,14 @@ export default function EmpresaEstudiosPage() {
     return matchSearch && matchStatus;
   });
 
-  const whatsappRechargeLink = generatePackageRechargeLink({
-    supportPhone: salesNumber,
-    companyName,
-    packageType: "Estudios de Seguridad y Poligrafía",
-  });
-
   return (
     <div className="space-y-6">
       {/* Toast Feedback */}
       {successToast && (
-        <div className="p-4 rounded-2xl bg-[#0B3B70] text-white text-xs font-semibold flex items-center justify-between shadow-md border border-slate-700">
+        <div className="p-4 rounded-xl bg-[#005DA4] text-white text-xs font-semibold flex items-center justify-between shadow-md border border-blue-800">
           <div className="flex items-center gap-2.5">
             <CheckCircle2
-              className="w-4 h-4 text-emerald-400 shrink-0"
+              className="w-4 h-4 text-emerald-300 shrink-0"
               strokeWidth={1.75}
             />
             <span>{successToast}</span>
@@ -542,7 +486,7 @@ export default function EmpresaEstudiosPage() {
             type="button"
             onClick={() => setSuccessToast(null)}
             aria-label="Cerrar notificación"
-            className="text-slate-300 hover:text-white ml-4"
+            className="text-blue-200 hover:text-white ml-4"
           >
             <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
@@ -550,44 +494,47 @@ export default function EmpresaEstudiosPage() {
       )}
 
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Centro de Estudios de Seguridad & Poligrafía
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
+              Poligrafía & Visitas Domiciliarias
             </h1>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EAF3FA] px-2.5 py-0.5 rounded-full border border-[#D5E6F5]">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#005DA4] bg-[#EFF6FF] px-2.5 py-0.5 rounded-full border border-blue-200/70 whitespace-nowrap">
               <Shield className="w-3.5 h-3.5 text-[#005DA4]" strokeWidth={1.75} />
-              Confiabilidad B2B
+              Filtro Final Post-Entrevista
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Bandeja de dictámenes periciales: antecedentes judiciales, visitas domiciliarias y reportes de polígrafo para candidatos internos o externos.
+          <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
+            Bandeja exclusiva para Poligrafía Pre-empleo, Visita Domiciliaria con registro fotográfico y Combo Integral de seguridad.
           </p>
+          <div className="pt-0.5">
+            <Link
+              href="/empresa/confiabilidad"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#005DA4] hover:text-[#004882] whitespace-nowrap transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+              <span>¿Buscas Estudios de Confiabilidad? Ir a Confiabilidad</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+            </Link>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              setFormError(null);
-              if (credits > 0) {
-                setIsModalOpen(true);
-              } else {
-                setIsNoCreditsModalOpen(true);
-              }
-            }}
-            className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-5 font-semibold inline-flex items-center gap-2 transition-colors shadow-sm"
+            onClick={() => setIsModalOpen(true)}
+            className="rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs h-10 px-4 font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors shadow-sm cursor-pointer"
           >
-            <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
-            <span>Solicitar Estudio / Polígrafo</span>
+            <PlusCircle className="w-4 h-4 text-white shrink-0" strokeWidth={1.75} />
+            <span>Solicitar Poligrafía o Visita</span>
           </button>
 
           <Link
             href="/precios-empresas"
-            className="rounded-full bg-[#EAF3FA] hover:bg-[#D5E6F5] text-[#0B3B70] border border-[#D5E6F5] text-xs h-10 px-4 font-semibold inline-flex items-center gap-1.5 tabular-nums transition-colors shadow-sm"
+            className="rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-blue-200/70 text-xs h-10 px-3.5 font-semibold inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap transition-colors"
           >
-            <Shield className="w-4 h-4 text-[#005DA4]" strokeWidth={1.75} />
+            <Shield className="w-4 h-4 text-[#005DA4] shrink-0" strokeWidth={1.75} />
             <span>Recargar Créditos ({credits} disp.)</span>
           </Link>
         </div>
@@ -685,30 +632,30 @@ export default function EmpresaEstudiosPage() {
           <h3 className="text-base font-bold tracking-tight text-slate-900">
             {searchTerm || selectedFilter !== "todos"
               ? "No se encontraron evaluaciones con ese criterio"
-              : "No has solicitado estudios de confiabilidad ni pruebas de poligrafía todavía"}
+              : "No has solicitado pruebas de poligrafía ni visitas domiciliarias todavía"}
           </h3>
           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
             {searchTerm || selectedFilter !== "todos"
               ? "Intenta con otro número de documento o cambia el filtro de estado."
-              : "Solicita estudios de seguridad, antecedentes periciales o pruebas de poligrafía para tus aspirantes desde este panel o directamente desde la bandeja ATS de tus vacantes."}
+              : "Solicita Poligrafía Pre-empleo, Visita Domiciliaria o Combo Integral para tus finalistas desde este panel o desde la bandeja ATS de tus vacantes."}
           </p>
           {!searchTerm && selectedFilter === "todos" && (
-            <div className="mt-4 flex items-center justify-center gap-2">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setFormError(null);
-                  if (credits > 0) {
-                    setIsModalOpen(true);
-                  } else {
-                    setIsNoCreditsModalOpen(true);
-                  }
-                }}
-                className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-9 px-5 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
+                onClick={() => setIsModalOpen(true)}
+                className="rounded-lg bg-[#005DA4] hover:bg-[#004882] text-white text-xs h-9 px-4 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
                 <PlusCircle className="w-4 h-4 text-white" strokeWidth={1.75} />
-                <span>Solicitar mi primer estudio</span>
+                <span>Solicitar Poligrafía o Visita</span>
               </button>
+              <Link
+                href="/empresa/confiabilidad"
+                className="rounded-lg bg-[#EFF6FF] hover:bg-blue-100/80 text-[#005DA4] border border-blue-200/70 text-xs h-9 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span>Ir a Estudios de Confiabilidad</span>
+              </Link>
             </div>
           )}
         </div>
@@ -844,309 +791,23 @@ export default function EmpresaEstudiosPage() {
         </div>
       )}
 
-      {/* MODAL SOLICITUD DE NUEVO ESTUDIO */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Solicitar nuevo estudio de seguridad y poligrafía"
-          onClick={() => {
-            if (!submittingOrder) setIsModalOpen(false);
-          }}
-        >
-          <div
-            className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl p-6 sm:p-7 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-start justify-between pb-3.5 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#EAF3FA] border border-[#D5E6F5] text-[#0B3B70] flex items-center justify-center shrink-0">
-                  <Shield className="w-5 h-5 text-[#005DA4]" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold tracking-tight text-slate-900">
-                    Solicitar Estudio de Seguridad & Poligrafía
-                  </h3>
-                  <p className="text-xs text-slate-500 tabular-nums">
-                    Créditos disponibles: {credits} estudio(s) · Costo: 1 crédito
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={submittingOrder}
-                onClick={() => setIsModalOpen(false)}
-                aria-label="Cerrar modal de solicitud"
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-              >
-                <X className="w-5 h-5" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleCreateOrder} className="space-y-4">
-              {formError && (
-                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2.5">
-                  <AlertTriangle
-                    className="w-4 h-4 text-rose-600 shrink-0 mt-0.5"
-                    strokeWidth={1.75}
-                  />
-                  <div className="space-y-1">
-                    <strong className="block font-semibold">Error de Registro</strong>
-                    <p className="leading-relaxed">{formError}</p>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="study-cand-name"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Nombre Completo del Evaluado *
-                  </label>
-                  <input
-                    id="study-cand-name"
-                    type="text"
-                    required
-                    placeholder="Ej. Carlos Andrés Gómez"
-                    value={formCandName}
-                    onChange={(e) => setFormCandName(e.target.value)}
-                    className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="study-national-id"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Cédula de Ciudadanía *
-                    </label>
-                    <input
-                      id="study-national-id"
-                      type="text"
-                      required
-                      placeholder="Ej. 1020304050"
-                      value={formNationalId}
-                      onChange={(e) => setFormNationalId(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 font-mono tabular-nums transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="study-phone"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Teléfono / WhatsApp
-                    </label>
-                    <input
-                      id="study-phone"
-                      type="tel"
-                      placeholder="Ej. 3101234567"
-                      value={formPhone}
-                      onChange={(e) => setFormPhone(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 font-mono tabular-nums transition-all"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label
-                      htmlFor="study-type-select"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Tipo de Servicio
-                    </label>
-                    <select
-                      id="study-type-select"
-                      value={formStudyType}
-                      onChange={(e) =>
-                        setFormStudyType(e.target.value as SecurityStudyType)
-                      }
-                      className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all cursor-pointer"
-                    >
-                      <option value="combo_integral_poligrafo_visita">
-                        Combo Integral (Polígrafo + Visita + Antecedentes)
-                      </option>
-                      <option value="poligrafia_preempleo">
-                        Poligrafía Pre-empleo
-                      </option>
-                      <option value="visita_domiciliaria">
-                        Visita Domiciliaria con Fotos
-                      </option>
-                      <option value="verificacion_antecedentes">
-                        Verificación de Antecedentes y Credencial
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="study-city"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Ciudad de Evaluación
-                    </label>
-                    <input
-                      id="study-city"
-                      type="text"
-                      value={formCity}
-                      onChange={(e) => setFormCity(e.target.value)}
-                      className="w-full h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="study-notes"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Observaciones o Puesto a Asignar
-                  </label>
-                  <textarea
-                    id="study-notes"
-                    rows={2}
-                    placeholder="Ej. Vacante de guarda con moto en Suba. Urgente para asignación de puesto."
-                    value={formNotes}
-                    onChange={(e) => setFormNotes(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl p-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all"
-                  />
-                </div>
-              </div>
-
-              {credits <= 0 && (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2.5">
-                  <div className="flex items-start gap-2.5">
-                    <Lock
-                      className="w-4 h-4 text-amber-700 shrink-0 mt-0.5"
-                      strokeWidth={1.75}
-                    />
-                    <div>
-                      <strong className="block text-slate-900 font-semibold mb-0.5">
-                        Créditos Agotados
-                      </strong>
-                      <p className="text-slate-600">
-                        No tienes créditos disponibles. Debes comprar créditos para solicitar un estudio de poligrafía o seguridad.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Link
-                      href="/precios-empresas"
-                      className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <span>Comprar / Recargar Créditos</span>
-                      <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    </Link>
-                    <a
-                      href={whatsappRechargeLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] h-8 px-4 font-semibold inline-flex items-center gap-1.5 transition-colors"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      <span>WhatsApp</span>
-                    </a>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={submittingOrder}
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs h-10 px-5 font-semibold transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingOrder || credits <= 0}
-                  className="rounded-full bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs h-10 px-6 font-semibold inline-flex items-center gap-2 shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {submittingOrder ? (
-                    <span>Registrando orden...</span>
-                  ) : credits <= 0 ? (
-                    <>
-                      <Lock className="w-4 h-4 text-white" strokeWidth={1.75} />
-                      <span>Créditos Requeridos</span>
-                    </>
-                  ) : (
-                    <>
-                      <Shield className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
-                      <span>Confirmar y Descontar 1 Crédito</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL CANDADO ESTRICTO DE CRÉDITOS (REGLA A) */}
-      {isNoCreditsModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Créditos agotados para estudios de confiabilidad"
-          onClick={() => setIsNoCreditsModalOpen(false)}
-        >
-          <div
-            className="bg-white border border-slate-200 rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-7 space-y-5 text-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-              <Lock className="w-7 h-7" strokeWidth={1.75} />
-            </div>
-
-            <div className="space-y-1.5">
-              <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                Créditos Agotados
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">
-                No tienes créditos disponibles. Debes comprar o recargar créditos para solicitar un estudio de poligrafía o seguridad.
-              </p>
-            </div>
-
-            <div className="space-y-2.5 pt-2">
-              <Link
-                href="/precios-empresas"
-                className="w-full h-11 bg-[#0B3B70] hover:bg-[#082B54] text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
-              >
-                <span>Comprar / Recargar Créditos</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-              </Link>
-
-              <a
-                href={whatsappRechargeLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full h-10 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-5 text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" strokeWidth={1.75} />
-                <span>Recargar por WhatsApp</span>
-              </a>
-
-              <button
-                type="button"
-                onClick={() => setIsNoCreditsModalOpen(false)}
-                className="w-full h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODAL EXCLUSIVO DE POLIGRAFÍA & VISITAS */}
+      <OrderSecurityStudyModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        candidateName=""
+        candidateNationalId=""
+        candidateRole=""
+        availableCredits={credits}
+        contextBadge="Poligrafía & Visitas"
+        companyId={companyId}
+        candidateId={null}
+        applicationId={null}
+        serviceScope="polygraph_visit"
+        defaultStudyType="combo_integral_poligrafo_visita"
+        allowManualCandidateInput={true}
+        onConfirmOrder={handleConfirmPolygraphVisitOrder}
+      />
     </div>
   );
 }
