@@ -22,6 +22,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { ProfileSegment, UserRole } from "@/types/database";
 import {
   SECURITY_ROLE_OPTIONS,
@@ -1171,18 +1172,8 @@ function LoginForm() {
     <div className="w-full max-w-md sm:max-w-lg space-y-6 transition-all">
       {/* 1. BRAND HEADER */}
       <div className="text-center space-y-2">
-        <Link href="/" className="inline-flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors">
-            <Shield className="w-5 h-5 text-[#FFE066]" strokeWidth={1.75} />
-          </div>
-          <div className="text-left">
-            <span className="text-lg font-extrabold tracking-tight text-[#0B3B70] block leading-none">
-              Fuerza<span className="text-[#005DA4]">Verificada</span>
-            </span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block mt-1">
-              Red Nacional de Seguridad
-            </span>
-          </div>
+        <Link href="/" className="inline-flex items-center group">
+          <BrandLogo size="lg" subtitle="Red Nacional de Seguridad" />
         </Link>
 
         {registrationCompleted ? (

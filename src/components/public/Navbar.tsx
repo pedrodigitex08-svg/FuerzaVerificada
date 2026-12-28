@@ -29,6 +29,7 @@ import {
 import { useAuth, UserRole, ensureRoleProvisioning } from "@/lib/supabase/useAuth";
 import { createClient } from "@/lib/supabase/client";
 import { NotificationBell } from "./NotificationBell";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 /**
  * Subcomponente para el Buscador en Píldora Compacto (Estilo Computrabajo en /vacantes).
@@ -368,18 +369,12 @@ export function Navbar() {
         
         {/* LADO IZQUIERDO: LOGO FUERZAVERIFICADA (ESTILO COMPUTRABAJO CON AZUL #0B3B70) */}
         <div className="flex items-center gap-4 xl:gap-6 2xl:gap-8 min-w-0">
-          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors shrink-0">
-              <Shield className="w-5 h-5 text-white" strokeWidth={2} />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base sm:text-lg font-bold tracking-tight text-[#0B3B70] leading-none">
-                Fuerza<span className="text-[#005DA4]">Verificada</span>
-              </span>
-              <span className="hidden sm:block text-[10px] font-semibold text-slate-400 tracking-wider uppercase mt-0.5">
-                Portal de Empleo & Seguridad
-              </span>
-            </div>
+          <Link href="/" className="flex items-center group shrink-0">
+            <BrandLogo
+              size="md"
+              subtitle="Portal de Empleo & Seguridad"
+              hideSubtitleOnMobile
+            />
           </Link>
 
           {/* CENTRO CONDICIONAL: OCULTO EN /empresa/* (AHORA VIVE EN EL SIDEBAR DE empresa/layout.tsx) */}
@@ -942,14 +937,13 @@ export function Navbar() {
           <div className="fixed inset-y-0 right-0 w-full max-w-xs bg-white shadow-2xl flex flex-col z-50">
             {/* Cabecera del Drawer con Logo y Botón Cerrar */}
             <div className="h-16 px-4 border-b border-[#E1E4E9] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-[#0B3B70] flex items-center justify-center text-white">
-                  <Shield className="w-4 h-4 text-white" strokeWidth={2} />
-                </div>
-                <span className="text-sm font-bold tracking-tight text-[#0B3B70]">
-                  Fuerza<span className="text-[#005DA4]">Verificada</span>
-                </span>
-              </div>
+              <Link
+                href="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center min-w-0"
+              >
+                <BrandLogo size="sm" />
+              </Link>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}

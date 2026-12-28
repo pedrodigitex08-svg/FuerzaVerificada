@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Shield,
   FileCheck2,
   Building2,
   GraduationCap,
@@ -20,6 +19,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { ensureRoleProvisioning, UserRole } from "@/lib/supabase/useAuth";
 import { NotificationBell } from "@/components/public/NotificationBell";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 interface NavItem {
   name: string;
@@ -444,19 +444,9 @@ export default function AdminLayout({
           <div className="h-16 px-4 flex items-center border-b border-slate-200 shrink-0">
             <Link
               href="/admin/estudios"
-              className="flex items-center gap-2.5 min-w-0 group"
+              className="flex items-center min-w-0 group"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
-                <Shield className="w-4 h-4 text-white" strokeWidth={1.75} />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold tracking-tight text-slate-900 leading-none truncate">
-                  Fuerza<span className="text-[#005DA4]">Verificada</span>
-                </div>
-                <div className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase mt-1 leading-none">
-                  SUPER ADMIN
-                </div>
-              </div>
+              <BrandLogo size="sm" subtitle="SUPER ADMIN" />
             </Link>
           </div>
 
@@ -487,19 +477,9 @@ export default function AdminLayout({
                 <Link
                   href="/admin/estudios"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 min-w-0"
+                  className="flex items-center min-w-0"
                 >
-                  <div className="w-8 h-8 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
-                    <Shield className="w-4 h-4 text-white" strokeWidth={1.75} />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold tracking-tight text-slate-900 leading-none truncate">
-                      Fuerza<span className="text-[#005DA4]">Verificada</span>
-                    </div>
-                    <div className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase mt-0.5 leading-none">
-                      SUPER ADMIN
-                    </div>
-                  </div>
+                  <BrandLogo size="sm" subtitle="SUPER ADMIN" />
                 </Link>
 
                 <button
@@ -536,19 +516,9 @@ export default function AdminLayout({
             </button>
             <Link
               href="/admin/estudios"
-              className="flex items-center gap-2 min-w-0"
+              className="flex items-center min-w-0"
             >
-              <div className="w-7 h-7 rounded-lg bg-[#005DA4] flex items-center justify-center text-white shrink-0">
-                <Shield className="w-3.5 h-3.5 text-white" strokeWidth={1.75} />
-              </div>
-              <div className="min-w-0">
-                <span className="text-sm font-bold tracking-tight text-slate-900 block leading-none truncate">
-                  Fuerza<span className="text-[#005DA4]">Verificada</span>
-                </span>
-                <span className="text-[10px] font-semibold tracking-wider text-slate-500 uppercase block mt-0.5 leading-none">
-                  SUPER ADMIN
-                </span>
-              </div>
+              <BrandLogo size="sm" subtitle="SUPER ADMIN" />
             </Link>
           </div>
 

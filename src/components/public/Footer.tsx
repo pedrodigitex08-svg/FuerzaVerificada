@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Shield,
   Lock,
   CheckCircle,
   Phone,
 } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { useAuth } from "@/lib/supabase/useAuth";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -90,13 +90,8 @@ export function Footer() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pb-10 border-b border-[#E1E4E9]">
           {/* Columna 1: Institucional */}
           <div className="space-y-3.5">
-            <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[#0B3B70] flex items-center justify-center text-white">
-                <Shield className="w-4 h-4 text-white" strokeWidth={2} />
-              </div>
-              <span className="text-base font-bold text-[#0B3B70] tracking-tight">
-                Fuerza<span className="text-[#005DA4]">Verificada</span>
-              </span>
+            <Link href="/" className="inline-flex items-center">
+              <BrandLogo size="sm" />
             </Link>
 
             <p className="text-xs text-[#627384] leading-relaxed">

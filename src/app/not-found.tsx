@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Shield, Home, KeyRound } from "lucide-react";
+import { Home, KeyRound } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 export const metadata = {
   title: "Página no encontrada (Error 404) | FuerzaVerificada",
@@ -11,18 +12,8 @@ export default function NotFound() {
     <div className="min-h-screen bg-[#F2F5F8] flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8 text-center font-sans">
       <div className="w-full max-w-md space-y-6">
         {/* Brand Header */}
-        <Link href="/" className="inline-flex items-center gap-2.5 group">
-          <div className="w-10 h-10 rounded-2xl bg-[#0B3B70] flex items-center justify-center text-white shadow-sm group-hover:bg-[#082B54] transition-colors">
-            <Shield className="w-5 h-5 text-white" strokeWidth={1.75} />
-          </div>
-          <div className="text-left">
-            <span className="text-lg font-bold tracking-tight text-[#0B3B70] block leading-none">
-              Fuerza<span className="text-slate-900">Verificada</span>
-            </span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold block mt-1">
-              Red Nacional de Seguridad
-            </span>
-          </div>
+        <Link href="/" className="inline-flex items-center group">
+          <BrandLogo size="lg" subtitle="Red Nacional de Seguridad" />
         </Link>
 
         {/* 404 Card */}
