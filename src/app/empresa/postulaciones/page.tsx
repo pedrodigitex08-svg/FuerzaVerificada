@@ -35,6 +35,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import {
   ApplicationStatus,
   ProfileSegment,
@@ -369,16 +370,29 @@ export default function EmpresaPostulacionesPage() {
 
       setCurrentUserId(user.id);
 
-      const { data: comp, error: compErr } = await supabase
-        .from("companies")
-        .select("id, company_name, credits_security_studies")
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      const {
+        context,
+        isDisabled,
+        error: compErr,
+      } = await resolveMyCompanyContext<{
+        id: string;
+        company_name?: string | null;
+        credits_security_studies?: number | null;
+      }>(supabase, {
+        existingUser: user,
+        select: "id, company_name, credits_security_studies",
+      });
 
-      if (compErr) {
-        throw new Error(`Error al consultar la empresa: ${compErr.message}`);
+      if (isDisabled) {
+        throw new Error(
+          "Tu cuenta empresarial ha sido desactivada por el administrador."
+        );
       }
-      if (!comp) {
+      if (compErr) {
+        throw new Error(`Error al consultar la empresa: ${compErr}`);
+      }
+      const comp = context?.company ?? null;
+      if (!comp || !context) {
         setCompanyId(null);
         setVacancies([]);
         setApplications([]);
@@ -387,7 +401,7 @@ export default function EmpresaPostulacionesPage() {
         return;
       }
 
-      setCompanyId(comp.id);
+      setCompanyId(context.companyId);
       if (comp.company_name?.trim()) {
         setCompanyName(comp.company_name.trim());
       }

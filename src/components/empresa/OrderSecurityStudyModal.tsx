@@ -27,6 +27,7 @@ import {
   generatePackageRechargeLink,
 } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import {
   PartialReliabilityResult,
   PartialReliabilityResultModal,
@@ -202,27 +203,23 @@ export function OrderSecurityStudyModal({
       })
       .catch(() => {});
 
-    supabase.auth
-      .getUser()
-      .then(({ data: { user } }) => {
-        if (!user || !isMounted) return;
-        return supabase
-          .from("companies")
-          .select("id, company_name")
-          .eq("owner_id", user.id)
-          .maybeSingle();
-      })
-      .then((res) => {
-        if (isMounted && res?.data) {
-          if (res.data.company_name) {
-            setCompanyName(res.data.company_name.trim());
+    resolveMyCompanyContext<{ id: string; company_name?: string | null }>(
+      supabase,
+      { select: "id, company_name" }
+    )
+      .then(({ context }) => {
+        if (isMounted && context) {
+          if (context.company?.company_name) {
+            setCompanyName(context.company.company_name.trim());
           }
-          if (!companyId && res.data.id) {
-            setResolvedCompanyId(res.data.id);
+          if (!companyId && context.companyId) {
+            setResolvedCompanyId(context.companyId);
           }
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Error resolviendo empresa en modal de estudio:", err);
+      });
 
     return () => {
       isMounted = false;
@@ -306,19 +303,18 @@ export function OrderSecurityStudyModal({
         let activeCompId = resolvedCompanyId || companyId;
 
         if (!activeCompId) {
-          const {
-            data: { user },
-          } = await supabase.auth.getUser();
-          if (user) {
-            const { data: comp } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", user.id)
-              .maybeSingle();
-            if (comp?.id) {
-              activeCompId = comp.id;
-              setResolvedCompanyId(comp.id);
-            }
+          const { context, isDisabled } = await resolveMyCompanyContext(
+            supabase,
+            { select: "id" }
+          );
+          if (isDisabled) {
+            throw new Error(
+              "Tu cuenta empresarial se encuentra desactivada por el administrador."
+            );
+          }
+          if (context?.companyId) {
+            activeCompId = context.companyId;
+            setResolvedCompanyId(context.companyId);
           }
         }
 

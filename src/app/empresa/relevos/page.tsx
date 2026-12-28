@@ -50,6 +50,7 @@ import {
   generatePackageRechargeLink,
 } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 
 export interface AvailableGuard {
   id: string;
@@ -192,85 +193,35 @@ export default function RadarRelevosPage() {
       try {
         // 0. Consultar la fila de la empresa autenticada en public.companies y evaluar acceso B2B ANTES de consultar candidatos
         let resolvedCompany: CompanyB2BInfo | null = null;
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+          company_name?: string | null;
+          credits_security_studies?: number | null;
+          plan_name?: string | null;
+          plan_expires_at?: string | null;
+          is_verified_company?: boolean | null;
+        }>(supabase, {
+          select:
+            "id, company_name, credits_security_studies, plan_name, plan_expires_at, is_verified_company",
+          fallbackSelect:
+            "id, company_name, credits_security_studies, plan_name, is_verified_company",
+          autoProvisionOwner: true,
+        });
 
-        if (user) {
-          let { data: comp, error: compErr } = await supabase
-            .from("companies")
-            .select(
-              "id, company_name, credits_security_studies, plan_name, plan_expires_at, is_verified_company"
-            )
-            .eq("owner_id", user.id)
-            .maybeSingle();
+        const comp = !isDisabled ? context?.company : null;
 
-          if (compErr) {
-            const fallbackCompRes = await supabase
-              .from("companies")
-              .select(
-                "id, company_name, credits_security_studies, plan_name, is_verified_company"
-              )
-              .eq("owner_id", user.id)
-              .maybeSingle();
-            if (!fallbackCompRes.error && fallbackCompRes.data) {
-              comp = { ...fallbackCompRes.data, plan_expires_at: null };
-            }
-          }
-
-          if (!comp) {
-            const { data: prof } = await supabase
-              .from("profiles")
-              .select("full_name, phone_whatsapp")
-              .eq("id", user.id)
-              .maybeSingle();
-
-            const compName =
-              user.user_metadata?.company_name ||
-              prof?.full_name ||
-              user.user_metadata?.full_name ||
-              "Empresa de Seguridad";
-
-            const { data: createdComp } = await supabase
-              .from("companies")
-              .insert({
-                owner_id: user.id,
-                company_name: compName,
-                nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person:
-                  prof?.full_name ||
-                  user.user_metadata?.full_name ||
-                  "Contacto Principal",
-                contact_phone:
-                  prof?.phone_whatsapp ||
-                  user.user_metadata?.phone ||
-                  "3000000000",
-                city: "Bogotá D.C.",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              })
-              .select(
-                "id, company_name, credits_security_studies, plan_name, plan_expires_at, is_verified_company"
-              )
-              .maybeSingle();
-
-            if (createdComp) comp = createdComp;
-          }
-
-          if (comp) {
-            resolvedCompany = {
-              id: comp.id,
-              company_name: comp.company_name || "Empresa de Seguridad",
-              credits_security_studies: Number(
-                comp.credits_security_studies ?? 0
-              ),
-              plan_name: comp.plan_name || "basico",
-              plan_expires_at: (comp as any).plan_expires_at ?? null,
-              is_verified_company: Boolean(comp.is_verified_company),
-            };
-            setCompany(resolvedCompany);
-          }
+        if (comp && context) {
+          resolvedCompany = {
+            id: context.companyId,
+            company_name: comp.company_name || "Empresa de Seguridad",
+            credits_security_studies: Number(
+              comp.credits_security_studies ?? 0
+            ),
+            plan_name: comp.plan_name || "basico",
+            plan_expires_at: comp.plan_expires_at ?? null,
+            is_verified_company: Boolean(comp.is_verified_company),
+          };
+          setCompany(resolvedCompany);
         }
 
         const resolvedHasB2BAccess = evaluateCompanyB2BAccess(resolvedCompany);

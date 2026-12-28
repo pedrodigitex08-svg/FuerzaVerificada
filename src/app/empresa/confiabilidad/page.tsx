@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { SecurityStudyStatus } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
 import {
@@ -150,30 +151,24 @@ export default function EmpresaConfiabilidadPage() {
       .catch(() => {});
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        id: string;
+        company_name?: string | null;
+        credits_security_studies?: number | null;
+      }>(supabase, {
+        select: "id, company_name, credits_security_studies",
+      });
 
-      if (!user) {
-        setOrders([]);
-        setApplicants([]);
-        return;
-      }
+      const comp = !isDisabled ? context?.company : null;
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select("id, company_name, credits_security_studies")
-        .eq("owner_id", user.id)
-        .maybeSingle();
-
-      if (!comp?.id) {
+      if (!comp?.id || !context) {
         setCompanyId(null);
         setOrders([]);
         setApplicants([]);
         return;
       }
 
-      setCompanyId(comp.id);
+      setCompanyId(context.companyId);
       if (comp.company_name?.trim()) {
         setCompanyName(comp.company_name.trim());
       }

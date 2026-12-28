@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { SecurityStudyStatus, SecurityStudyType } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import {
   OrderSecurityStudyModal,
@@ -124,63 +125,24 @@ export default function EmpresaEstudiosPage() {
 
     try {
       let currentCompanyId: string | null = null;
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        id: string;
+        company_name?: string | null;
+        credits_security_studies?: number | null;
+      }>(supabase, {
+        select: "id, company_name, credits_security_studies",
+        autoProvisionOwner: true,
+      });
 
-      if (user) {
-        let { data: comp } = await supabase
-          .from("companies")
-          .select("id, company_name, credits_security_studies")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+      const comp = !isDisabled ? context?.company : null;
 
-        if (!comp) {
-          const { data: prof } = await supabase
-            .from("profiles")
-            .select("full_name, phone_whatsapp")
-            .eq("id", user.id)
-            .maybeSingle();
-
-          const compName =
-            user.user_metadata?.company_name ||
-            prof?.full_name ||
-            user.user_metadata?.full_name ||
-            "Empresa de Seguridad";
-
-          const { data: createdComp } = await supabase
-            .from("companies")
-            .insert({
-              owner_id: user.id,
-              company_name: compName,
-              nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-              contact_person:
-                prof?.full_name ||
-                user.user_metadata?.full_name ||
-                "Contacto Empresa",
-              contact_phone:
-                prof?.phone_whatsapp ||
-                user.user_metadata?.phone ||
-                "3000000000",
-              city: "Bogotá D.C.",
-              is_verified_company: false,
-              plan_name: "basico",
-              credits_security_studies: 0,
-            })
-            .select("id, company_name, credits_security_studies")
-            .maybeSingle();
-
-          if (createdComp) comp = createdComp;
-        }
-
-        if (comp?.id) {
-          currentCompanyId = comp.id;
-          setCompanyId(comp.id);
-          const resolvedCredits = Number(comp.credits_security_studies ?? 0);
-          setCredits(resolvedCredits);
-          if (typeof window !== "undefined") {
-            localStorage.setItem("fv_company_credits", String(resolvedCredits));
-          }
+      if (comp?.id && context) {
+        currentCompanyId = context.companyId;
+        setCompanyId(context.companyId);
+        const resolvedCredits = Number(comp.credits_security_studies ?? 0);
+        setCredits(resolvedCredits);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("fv_company_credits", String(resolvedCredits));
         }
       }
 
@@ -341,21 +303,25 @@ export default function EmpresaEstudiosPage() {
 
     const supabase = createClient();
     let activeCompanyId = companyId;
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
 
-    if (!activeCompanyId && user) {
-      const { data: comp } = await supabase
-        .from("companies")
-        .select("id, credits_security_studies")
-        .eq("owner_id", user.id)
-        .maybeSingle();
+    if (!activeCompanyId) {
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        id: string;
+        credits_security_studies?: number | null;
+      }>(supabase, {
+        select: "id, credits_security_studies",
+      });
 
-      if (comp?.id) {
-        activeCompanyId = comp.id;
-        setCompanyId(comp.id);
-        setCredits(Number(comp.credits_security_studies ?? 0));
+      if (isDisabled) {
+        throw new Error(
+          "Tu cuenta empresarial ha sido desactivada por el administrador."
+        );
+      }
+
+      if (context?.companyId) {
+        activeCompanyId = context.companyId;
+        setCompanyId(context.companyId);
+        setCredits(Number(context.company?.credits_security_studies ?? 0));
       }
     }
 

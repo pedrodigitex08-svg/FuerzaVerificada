@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { CompanyCreditTransaction, ProfileSegment } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import { openSecureDocument } from "@/lib/utils/storageSecurity";
 import { inferProfileSegment } from "@/lib/utils/roleNormalizer";
 import {
@@ -300,30 +301,34 @@ export default function EmpresaDashboardPage() {
   const refreshCompanyCredits = useCallback(async () => {
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        plan_name?: string | null;
+        plan_expires_at?: string | null;
+        credits_security_studies?: number | null;
+        credits_job_posts?: number | null;
+        credits_featured?: number | null;
+        credits_urgent?: number | null;
+        credits_flash?: number | null;
+        credits_confidential?: number | null;
+      }>(supabase, {
+        select:
+          "plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential",
+      });
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select(
-          "plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
-        )
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      if (isDisabled || !context?.company) return;
+      const comp = context.company;
 
-      if (comp) {
-        setPlanName(comp.plan_name || "basico");
-        setPlanExpiresAt(comp.plan_expires_at ?? null);
-        setCredits(Number(comp.credits_security_studies ?? 0));
-        setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
-        setCreditsFeatured(Number(comp.credits_featured ?? 0));
-        setCreditsUrgent(Number(comp.credits_urgent ?? 0));
-        setCreditsFlash(Number(comp.credits_flash ?? 0));
-        setCreditsConfidential(Number(comp.credits_confidential ?? 0));
-      }
-    } catch {}
+      setPlanName(comp.plan_name || "basico");
+      setPlanExpiresAt(comp.plan_expires_at ?? null);
+      setCredits(Number(comp.credits_security_studies ?? 0));
+      setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
+      setCreditsFeatured(Number(comp.credits_featured ?? 0));
+      setCreditsUrgent(Number(comp.credits_urgent ?? 0));
+      setCreditsFlash(Number(comp.credits_flash ?? 0));
+      setCreditsConfidential(Number(comp.credits_confidential ?? 0));
+    } catch (err) {
+      console.error("Error actualizando créditos en dashboard:", err);
+    }
   }, []);
 
   useEffect(() => {
@@ -350,66 +355,47 @@ export default function EmpresaDashboardPage() {
         .catch(() => {});
 
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+          company_name?: string | null;
+          nit?: string | null;
+          is_verified_company?: boolean | null;
+          plan_name?: string | null;
+          plan_expires_at?: string | null;
+          credits_security_studies?: number | null;
+          credits_job_posts?: number | null;
+          credits_featured?: number | null;
+          credits_urgent?: number | null;
+          credits_flash?: number | null;
+          credits_confidential?: number | null;
+        }>(supabase, {
+          select:
+            "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential",
+          autoProvisionOwner: true,
+        });
 
-        if (user) {
-          let { data: comp } = await supabase
-            .from("companies")
-            .select(
-              "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
-            )
-            .eq("owner_id", user.id)
-            .maybeSingle();
+        const comp = !isDisabled ? context?.company : null;
 
-          if (!comp) {
-            const compName =
-              user.user_metadata?.company_name ||
-              user.user_metadata?.full_name ||
-              "Empresa de Seguridad";
-
-            const { data: createdComp } = await supabase
-              .from("companies")
-              .insert({
-                owner_id: user.id,
-                company_name: compName,
-                nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person:
-                  user.user_metadata?.full_name || "Contacto Empresa",
-                contact_phone: user.user_metadata?.phone || "3000000000",
-                city: "Bogotá D.C.",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              })
-              .select(
-                "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
-              )
-              .maybeSingle();
-
-            if (createdComp) comp = createdComp;
+        if (comp && context) {
+          currentCompanyId = context.companyId;
+          setCompanyId(context.companyId);
+          setCompanyName(comp.company_name?.trim() || "Empresa de Seguridad");
+          if (comp.nit && !comp.nit.startsWith("NIT-")) {
+            setCompanyNit(comp.nit.trim());
           }
-
-          if (comp) {
-            currentCompanyId = comp.id;
-            setCompanyId(comp.id);
-            setCompanyName(comp.company_name?.trim() || "Empresa de Seguridad");
-            if (comp.nit && !comp.nit.startsWith("NIT-")) {
-              setCompanyNit(comp.nit.trim());
-            }
-            setPlanName(comp.plan_name || "basico");
-            setPlanExpiresAt(comp.plan_expires_at ?? null);
-            setCredits(Number(comp.credits_security_studies ?? 0));
-            setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
-            setCreditsFeatured(Number(comp.credits_featured ?? 0));
-            setCreditsUrgent(Number(comp.credits_urgent ?? 0));
-            setCreditsFlash(Number(comp.credits_flash ?? 0));
-            setCreditsConfidential(Number(comp.credits_confidential ?? 0));
-            setIsVerifiedCompany(Boolean(comp.is_verified_company));
-          }
+          setPlanName(comp.plan_name || "basico");
+          setPlanExpiresAt(comp.plan_expires_at ?? null);
+          setCredits(Number(comp.credits_security_studies ?? 0));
+          setCreditsJobPosts(Number(comp.credits_job_posts ?? 0));
+          setCreditsFeatured(Number(comp.credits_featured ?? 0));
+          setCreditsUrgent(Number(comp.credits_urgent ?? 0));
+          setCreditsFlash(Number(comp.credits_flash ?? 0));
+          setCreditsConfidential(Number(comp.credits_confidential ?? 0));
+          setIsVerifiedCompany(Boolean(comp.is_verified_company));
         }
-      } catch {}
+      } catch (err) {
+        console.error("Error cargando empresa en dashboard:", err);
+      }
 
       if (!currentCompanyId) {
         setVacancies([]);

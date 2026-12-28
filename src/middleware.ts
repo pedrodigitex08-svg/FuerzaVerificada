@@ -102,15 +102,23 @@ export async function middleware(request: NextRequest) {
       activeRole = profile.role;
     }
 
-    // Fallback check in public.companies ONLY if profile.role is NOT defined in public.profiles
+    // Fallback check in public.companies or public.company_members ONLY if profile.role is NOT defined
     if (!hasCanonicalRole && activeRole !== "admin" && activeRole !== "company") {
-      const { data: companyRecord } = await supabase
-        .from("companies")
-        .select("id")
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      const [{ data: companyRecord }, { data: memberRecord }] = await Promise.all([
+        supabase
+          .from("companies")
+          .select("id")
+          .eq("owner_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("company_members")
+          .select("id")
+          .eq("user_id", user.id)
+          .limit(1)
+          .maybeSingle(),
+      ]);
 
-      if (companyRecord) {
+      if (companyRecord || memberRecord) {
         activeRole = "company";
       }
     }

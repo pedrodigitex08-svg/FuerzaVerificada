@@ -19,13 +19,16 @@ import {
   Archive,
   X,
   BarChart3,
+  User,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import { formatSecurityRoleLabel } from "@/lib/utils/roleNormalizer";
 import { formatShiftLabel } from "@/lib/utils/shiftNormalizer";
 
 type VacancyLifecycleStatus = "activa" | "pausada" | "cerrada";
 type StatusFilterTab = "todas" | VacancyLifecycleStatus;
+type OwnershipFilter = "todas" | "mias";
 
 interface VacancyItem {
   id: string;
@@ -42,6 +45,8 @@ interface VacancyItem {
   lifecycleStatus: VacancyLifecycleStatus;
   date: string;
   closedDate: string | null;
+  createdBy: string | null;
+  creatorName: string | null;
 }
 
 function resolveLifecycleStatus(
@@ -69,6 +74,9 @@ function computeAvgMatch(
 
 export default function EmpresaVacantesListPage() {
   const [companyId, setCompanyId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [ownershipFilter, setOwnershipFilter] =
+    useState<OwnershipFilter>("todas");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilterTab>("todas");
   const [vacancies, setVacancies] = useState<VacancyItem[]>([]);
@@ -99,44 +107,19 @@ export default function EmpresaVacantesListPage() {
 
       try {
         let currentCompanyId: string | null = null;
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { user, context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+        }>(supabase, {
+          select: "id",
+          autoProvisionOwner: true,
+        });
 
         if (user) {
-          let { data: comp } = await supabase
-            .from("companies")
-            .select("id")
-            .eq("owner_id", user.id)
-            .maybeSingle();
+          setCurrentUserId(user.id);
+        }
 
-          if (!comp) {
-            const compName =
-              user.user_metadata?.company_name ||
-              user.user_metadata?.full_name ||
-              "Empresa de Seguridad";
-
-            const { data: createdComp } = await supabase
-              .from("companies")
-              .insert({
-                owner_id: user.id,
-                company_name: compName,
-                nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person:
-                  user.user_metadata?.full_name || "Contacto Empresa",
-                contact_phone: user.user_metadata?.phone || "3000000000",
-                city: "Bogotá D.C.",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              })
-              .select("id")
-              .maybeSingle();
-
-            if (createdComp) comp = createdComp;
-          }
-
-          if (comp?.id) currentCompanyId = comp.id;
+        if (!isDisabled && context?.companyId) {
+          currentCompanyId = context.companyId;
         }
 
         setCompanyId(currentCompanyId);
@@ -145,6 +128,24 @@ export default function EmpresaVacantesListPage() {
           setVacancies([]);
           setIsLoading(false);
           return;
+        }
+
+        // Cargar nombres del equipo para atribución discreta de autoría (created_by)
+        const creatorNameMap = new Map<string, string>();
+        const { data: teamMembers } = await supabase
+          .from("company_members")
+          .select("user_id, full_name")
+          .eq("company_id", currentCompanyId);
+
+        if (Array.isArray(teamMembers)) {
+          for (const member of teamMembers as Array<{
+            user_id?: string | null;
+            full_name?: string | null;
+          }>) {
+            if (member.user_id && member.full_name?.trim()) {
+              creatorNameMap.set(member.user_id, member.full_name.trim());
+            }
+          }
         }
 
         let rawJobs: any[] = [];
@@ -206,6 +207,38 @@ export default function EmpresaVacantesListPage() {
         }
 
         if (rawJobs.length > 0) {
+          // Resolver nombres faltantes de created_by desde public.profiles si hubiera autores fuera del listado
+          const missingAuthorIds = Array.from(
+            new Set(
+              rawJobs
+                .map((j: any) => j.created_by)
+                .filter(
+                  (id: unknown): id is string =>
+                    typeof id === "string" &&
+                    id.length > 0 &&
+                    !creatorNameMap.has(id)
+                )
+            )
+          );
+
+          if (missingAuthorIds.length > 0) {
+            const { data: authorProfiles } = await supabase
+              .from("profiles")
+              .select("id, full_name")
+              .in("id", missingAuthorIds);
+
+            if (Array.isArray(authorProfiles)) {
+              for (const prof of authorProfiles as Array<{
+                id?: string;
+                full_name?: string | null;
+              }>) {
+                if (prof.id && prof.full_name?.trim()) {
+                  creatorNameMap.set(prof.id, prof.full_name.trim());
+                }
+              }
+            }
+          }
+
           setVacancies(
             rawJobs.map((j: any) => {
               const closedAt: string | null = j.closed_at || null;
@@ -217,6 +250,10 @@ export default function EmpresaVacantesListPage() {
               const embeddedApps = Array.isArray(j.applications)
                 ? j.applications
                 : appsByJobId.get(j.id) || [];
+              const createdBy: string | null =
+                typeof j.created_by === "string" && j.created_by.trim()
+                  ? j.created_by
+                  : null;
 
               return {
                 id: j.id,
@@ -234,6 +271,10 @@ export default function EmpresaVacantesListPage() {
                 date: new Date(j.created_at).toLocaleDateString("es-CO"),
                 closedDate: closedAt
                   ? new Date(closedAt).toLocaleDateString("es-CO")
+                  : null,
+                createdBy,
+                creatorName: createdBy
+                  ? creatorNameMap.get(createdBy) || null
                   : null,
               };
             })
@@ -458,19 +499,34 @@ export default function EmpresaVacantesListPage() {
     }
   };
 
+  const myVacanciesCount = useMemo(() => {
+    if (!currentUserId) return 0;
+    return vacancies.filter((v) => v.createdBy === currentUserId).length;
+  }, [vacancies, currentUserId]);
+
+  const scopedVacancies = useMemo(() => {
+    if (ownershipFilter === "mias" && currentUserId) {
+      return vacancies.filter((v) => v.createdBy === currentUserId);
+    }
+    return vacancies;
+  }, [vacancies, ownershipFilter, currentUserId]);
+
   const counts = useMemo(
     () => ({
-      todas: vacancies.length,
-      activa: vacancies.filter((v) => v.lifecycleStatus === "activa").length,
-      pausada: vacancies.filter((v) => v.lifecycleStatus === "pausada").length,
-      cerrada: vacancies.filter((v) => v.lifecycleStatus === "cerrada").length,
+      todas: scopedVacancies.length,
+      activa: scopedVacancies.filter((v) => v.lifecycleStatus === "activa")
+        .length,
+      pausada: scopedVacancies.filter((v) => v.lifecycleStatus === "pausada")
+        .length,
+      cerrada: scopedVacancies.filter((v) => v.lifecycleStatus === "cerrada")
+        .length,
     }),
-    [vacancies]
+    [scopedVacancies]
   );
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return vacancies.filter((v) => {
+    return scopedVacancies.filter((v) => {
       if (statusFilter !== "todas" && v.lifecycleStatus !== statusFilter) {
         return false;
       }
@@ -478,14 +534,15 @@ export default function EmpresaVacantesListPage() {
       return (
         v.title.toLowerCase().includes(q) ||
         v.role.toLowerCase().includes(q) ||
-        v.zone.toLowerCase().includes(q)
+        v.zone.toLowerCase().includes(q) ||
+        (v.creatorName ? v.creatorName.toLowerCase().includes(q) : false)
       );
     });
-  }, [vacancies, searchTerm, statusFilter]);
+  }, [scopedVacancies, searchTerm, statusFilter]);
 
   const totalApplicants = useMemo(
-    () => vacancies.reduce((acc, v) => acc + v.applicants_count, 0),
-    [vacancies]
+    () => scopedVacancies.reduce((acc, v) => acc + v.applicants_count, 0),
+    [scopedVacancies]
   );
 
   return (
@@ -616,8 +673,69 @@ export default function EmpresaVacantesListPage() {
         </div>
       </div>
 
-      {/* Filtros de Estado + Buscador */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Filtros de Propiedad (Todas / Mis vacantes), Estado y Buscador */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div
+            className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 self-start"
+            role="group"
+            aria-label="Filtrar vacantes por responsable"
+          >
+            <button
+              type="button"
+              onClick={() => setOwnershipFilter("todas")}
+              className={`h-8 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ${
+                ownershipFilter === "todas"
+                  ? "bg-white text-[#0B3B70] shadow-sm border border-slate-200/70"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <span>Todas las vacantes</span>
+              <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                {vacancies.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOwnershipFilter("mias")}
+              className={`h-8 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-all cursor-pointer ${
+                ownershipFilter === "mias"
+                  ? "bg-white text-[#0B3B70] shadow-sm border border-slate-200/70"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <span>Mis vacantes</span>
+              <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                {myVacanciesCount}
+              </span>
+            </button>
+          </div>
+
+          <div className="relative w-full sm:max-w-sm">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3.5 top-3"
+              strokeWidth={1.75}
+            />
+            <input
+              type="text"
+              placeholder="Buscar por cargo, título, zona o responsable..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full h-10 bg-slate-50 border border-slate-200 rounded-full pl-10 pr-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+
         <div
           className="flex flex-wrap items-center gap-2"
           role="tablist"
@@ -658,30 +776,6 @@ export default function EmpresaVacantesListPage() {
               </button>
             );
           })}
-        </div>
-
-        <div className="relative w-full lg:max-w-sm">
-          <Search
-            className="w-4 h-4 text-slate-400 absolute left-3.5 top-3"
-            strokeWidth={1.75}
-          />
-          <input
-            type="text"
-            placeholder="Buscar vacante por cargo, título o zona..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-10 bg-slate-50 border border-slate-200 rounded-full pl-10 pr-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#005DA4] focus:ring-2 focus:ring-[#005DA4]/15 transition-all"
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm("")}
-              aria-label="Limpiar búsqueda"
-              className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-          )}
         </div>
       </div>
 
@@ -791,6 +885,22 @@ export default function EmpresaVacantesListPage() {
                           </span>
                           <span>·</span>
                           <span>Publicada el {vac.date}</span>
+                          {vac.creatorName && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                                <User
+                                  className="w-3 h-3 text-slate-400 shrink-0"
+                                  strokeWidth={1.75}
+                                />
+                                <span>
+                                  {vac.createdBy && vac.createdBy === currentUserId
+                                    ? `${vac.creatorName} (Tú)`
+                                    : vac.creatorName}
+                                </span>
+                              </span>
+                            </>
+                          )}
                           {vac.closedDate && (
                             <>
                               <span>·</span>

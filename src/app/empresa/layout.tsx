@@ -14,6 +14,9 @@ import {
   MessageCircle,
   Layers,
   Shield,
+  UserPlus,
+  ShieldAlert,
+  LogOut,
 } from "lucide-react";
 import { Navbar } from "@/components/public/Navbar";
 import { BottomNav } from "@/components/guarda/BottomNav";
@@ -24,6 +27,8 @@ import {
 } from "@/lib/utils/whatsappTemplates";
 import { useAuth, ensureRoleProvisioning, UserRole } from "@/lib/supabase/useAuth";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
+import type { CompanyMemberRole } from "@/types/database";
 
 function formatCompanyPlanName(rawPlan?: string | null): string {
   if (!rawPlan || !rawPlan.trim()) return "Plan Básico";
@@ -51,8 +56,11 @@ export default function EmpresaLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { role, isAuthenticated, isLoading, fullName } = useAuth();
+  const { role, isAuthenticated, isLoading, fullName, signOut } = useAuth();
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
+  const [isMemberDisabled, setIsMemberDisabled] = useState(false);
+  const [memberRole, setMemberRole] = useState<CompanyMemberRole | null>(null);
+  const [isCompanyOwner, setIsCompanyOwner] = useState(false);
 
   const [credits, setCredits] = useState(0);
   const [jobPostCredits, setJobPostCredits] = useState(0);
@@ -111,20 +119,29 @@ export default function EmpresaLayout({
   const syncCompanyBalances = useCallback(async (isMountedCheck: () => boolean) => {
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user || !isMountedCheck()) return;
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        id: string;
+        company_name?: string | null;
+        plan_name?: string | null;
+        plan_expires_at?: string | null;
+        credits_security_studies?: number | null;
+        credits_job_posts?: number | null;
+      }>(supabase, {
+        select:
+          "id, company_name, plan_name, plan_expires_at, credits_security_studies, credits_job_posts",
+      });
 
-      const { data: comp } = await supabase
-        .from("companies")
-        .select(
-          "id, company_name, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
-        )
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      if (!isMountedCheck()) return;
 
-      if (comp && isMountedCheck()) {
+      if (isDisabled) {
+        setIsMemberDisabled(true);
+        return;
+      }
+
+      const comp = context?.company;
+      if (comp && context && isMountedCheck()) {
+        setMemberRole(context.memberRole);
+        setIsCompanyOwner(context.isOwner);
         if (comp.company_name?.trim()) {
           setCompanyName(comp.company_name.trim());
         }
@@ -172,7 +189,9 @@ export default function EmpresaLayout({
           }
         }
       }
-    } catch {}
+    } catch (err) {
+      console.error("Error sincronizando saldos de la empresa:", err);
+    }
   }, [fetchUnreadApplicationsCount]);
 
   // 1. Route Authorization Guard & Company Metadata Sync from Supabase (public.profiles Single Source of Truth)
@@ -258,50 +277,48 @@ export default function EmpresaLayout({
           return;
         }
 
-        setIsAuthorized(true);
-
-        let { data: comp } = await supabase
-          .from("companies")
-          .select(
-            "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
-          )
-          .eq("owner_id", user.id)
-          .maybeSingle();
-
         const isUserCompany = canonicalRole === "company" || canonicalRole === "admin";
+        const { context: compContext, isDisabled } =
+          await resolveMyCompanyContext<{
+            id: string;
+            company_name?: string | null;
+            nit?: string | null;
+            is_verified_company?: boolean | null;
+            plan_name?: string | null;
+            plan_expires_at?: string | null;
+            credits_security_studies?: number | null;
+            credits_job_posts?: number | null;
+          }>(supabase, {
+            existingUser: user,
+            select:
+              "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts",
+            autoProvisionOwner: isUserCompany,
+            ownerDefaults: {
+              companyName: prof?.full_name || fullName || null,
+              contactPerson: prof?.full_name || null,
+              contactPhone: prof?.phone_whatsapp || null,
+            },
+          });
 
-        // Si el usuario tiene rol 'company' pero su registro en public.companies aún no existe, crearlo automáticamente
-        if (!comp && isUserCompany) {
-          const meta = user.user_metadata || {};
-          const resolvedCompName =
-            meta.company_name ||
-            prof?.full_name ||
-            fullName ||
-            user.email?.split("@")[0] ||
-            "Empresa de Seguridad";
+        if (!isMounted) return;
 
-          const { data: createdComp } = await supabase
-            .from("companies")
-            .insert({
-              owner_id: user.id,
-              company_name: resolvedCompName,
-              nit: meta.nit || `NIT-${user.id.slice(0, 8)}`,
-              city: meta.city || "Bogotá D.C.",
-              contact_person: prof?.full_name || meta.full_name || "Contacto Principal",
-              contact_phone: prof?.phone_whatsapp || meta.phone_whatsapp || "3000000000",
-              is_verified_company: false,
-              plan_name: "basico",
-              credits_security_studies: 0,
-            })
-            .select(
-              "id, company_name, nit, is_verified_company, plan_name, plan_expires_at, credits_security_studies, credits_job_posts"
-            )
-            .maybeSingle();
-
-          if (createdComp) {
-            comp = createdComp;
-          }
+        if (isDisabled) {
+          setIsMemberDisabled(true);
+          setMemberRole(compContext?.memberRole ?? "recruiter");
+          setIsCompanyOwner(false);
+          setIsAuthorized(false);
+          return;
         }
+
+        setIsMemberDisabled(false);
+        setIsAuthorized(true);
+        setMemberRole(
+          compContext?.memberRole ??
+            (canonicalRole === "admin" ? "admin" : "admin")
+        );
+        setIsCompanyOwner(Boolean(compContext?.isOwner));
+
+        const comp = compContext?.company ?? null;
 
         if (comp && isMounted) {
           const validName =
@@ -312,10 +329,11 @@ export default function EmpresaLayout({
             "Empresa Registrada";
           setCompanyName(validName);
 
+          const cleanNit = comp.nit?.trim() || "";
           const hasRealNit =
-            comp.nit && !comp.nit.startsWith("NIT-") && comp.nit.trim().length > 0;
+            cleanNit.length > 0 && !cleanNit.startsWith("NIT-");
           if (hasRealNit) {
-            setCompanyNit(`NIT ${comp.nit.trim()}`);
+            setCompanyNit(`NIT ${cleanNit}`);
           } else {
             setCompanyNit("NIT pendiente de registro");
           }
@@ -368,7 +386,9 @@ export default function EmpresaLayout({
           }
           return;
         }
-      } catch {}
+      } catch (err) {
+        console.error("Error verificando autorización y contexto de empresa:", err);
+      }
 
       if (typeof window !== "undefined" && isMounted) {
         const savedCredits = localStorage.getItem("fv_company_credits");
@@ -503,6 +523,18 @@ export default function EmpresaLayout({
         pathname === "/empresa/estudios" ||
         Boolean(pathname?.startsWith("/empresa/estudios/")),
     },
+    ...(memberRole === "admin"
+      ? [
+          {
+            label: "Mi Equipo",
+            href: "/empresa/equipo",
+            icon: UserPlus,
+            isActive:
+              pathname === "/empresa/equipo" ||
+              Boolean(pathname?.startsWith("/empresa/equipo/")),
+          },
+        ]
+      : []),
     {
       label: "Tarifas B2B",
       href: "/precios-empresas",
@@ -513,9 +545,48 @@ export default function EmpresaLayout({
     },
   ];
 
+  const memberRoleLabel =
+    memberRole === "recruiter" ? "Reclutador" : "Administrador";
+
   const planExpiryTooltip = planExpiresAt
     ? `Vigencia hasta ${new Date(planExpiresAt).toLocaleDateString("es-CO")}`
     : "Plan activo";
+
+  if (isMemberDisabled) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+        <Navbar />
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm max-w-md w-full p-6 sm:p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+              <ShieldAlert className="w-6 h-6" strokeWidth={1.75} />
+            </div>
+            <div className="space-y-1.5">
+              <h1 className="text-base font-bold text-slate-900 tracking-tight">
+                Acceso desactivado por tu empresa
+              </h1>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Tu usuario corporativo ha sido desactivado por el administrador
+                de la empresa. Si necesitas recuperar el acceso al Portal
+                Empresas, comunícate con el administrador principal de tu
+                organización.
+              </p>
+            </div>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={signOut}
+                className="w-full h-10 rounded-lg bg-[#0B3B70] hover:bg-[#082B54] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" strokeWidth={1.75} />
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading || isAuthorized === null) {
     return (
@@ -670,6 +741,16 @@ export default function EmpresaLayout({
               </p>
               <p className="text-[11px] font-mono text-slate-500 tabular-nums truncate">
                 {companyNit}
+              </p>
+              <p
+                className="text-[11px] font-medium text-slate-500 truncate"
+                title={
+                  isCompanyOwner
+                    ? "Rol actual: Administrador (Propietario)"
+                    : `Rol actual: ${memberRoleLabel}`
+                }
+              >
+                Rol: <span className="font-semibold text-slate-700">{memberRoleLabel}</span>
               </p>
               {isVerifiedCompany === true && (
                 <div className="pt-1">

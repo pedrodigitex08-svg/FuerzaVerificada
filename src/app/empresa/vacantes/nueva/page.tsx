@@ -75,6 +75,7 @@ import {
   findDepartmentByCity,
 } from "@/lib/constants/colombiaSecurityCatalog";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import {
   DEFAULT_WHATSAPP_SALES_NUMBER,
   fetchOfficialWhatsAppSalesNumber,
@@ -418,15 +419,25 @@ export default function NuevaVacantePage() {
           return;
         }
 
-        const { data: comp } = await supabase
-          .from("companies")
-          .select(
-            "id, company_name, city, plan_name, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential"
-          )
-          .eq("owner_id", user.id)
-          .maybeSingle();
+        const { context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+          company_name?: string | null;
+          city?: string | null;
+          plan_name?: string | null;
+          credits_job_posts?: number | null;
+          credits_featured?: number | null;
+          credits_urgent?: number | null;
+          credits_flash?: number | null;
+          credits_confidential?: number | null;
+        }>(supabase, {
+          existingUser: user,
+          select:
+            "id, company_name, city, plan_name, credits_job_posts, credits_featured, credits_urgent, credits_flash, credits_confidential",
+        });
 
-        if (!comp) {
+        const comp = !isDisabled ? context?.company : null;
+
+        if (!comp || !context) {
           if (isMounted) {
             setCreditsLoaded(true);
             if (detectedMode !== "create") {
@@ -473,14 +484,15 @@ export default function NuevaVacantePage() {
           if (nextBalances.credits_flash <= 0) setIsFlash(false);
           if (nextBalances.credits_confidential <= 0) setHideCompanyName(false);
 
-          if (comp.city) {
-            const matchedDept = findDepartmentByCity(comp.city);
+          const compCity = comp.city?.trim();
+          if (compCity) {
+            const matchedDept = findDepartmentByCity(compCity);
             setDepartment(matchedDept);
             const deptCities = COLOMBIA_DEPARTMENTS_CITIES[matchedDept] || [];
             const exactCity = deptCities.find(
-              (c) => c.toLowerCase() === comp.city.toLowerCase()
+              (c) => c.toLowerCase() === compCity.toLowerCase()
             );
-            setCity(exactCity || deptCities[0] || comp.city);
+            setCity(exactCity || deptCities[0] || compCity);
           }
           return;
         }
@@ -892,54 +904,28 @@ export default function NuevaVacantePage() {
       } = await supabase.auth.getUser();
 
       if (!resolvedCompanyId && user) {
-        let { data: comp } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+        const { context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+        }>(supabase, {
+          existingUser: user,
+          select: "id",
+          autoProvisionOwner: !isEditing,
+          ownerDefaults: {
+            companyName: companyName.trim() || null,
+            city: city || "Bogotá D.C.",
+          },
+        });
 
-        if (!comp && !isEditing) {
-          const { data: prof } = await supabase
-            .from("profiles")
-            .select("full_name, phone_whatsapp")
-            .eq("id", user.id)
-            .maybeSingle();
-
-          const compName =
-            companyName.trim() ||
-            user.user_metadata?.company_name ||
-            prof?.full_name ||
-            user.user_metadata?.full_name ||
-            "Empresa de Seguridad";
-
-          const { data: createdComp } = await supabase
-            .from("companies")
-            .insert({
-              owner_id: user.id,
-              company_name: compName,
-              nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-              contact_person:
-                prof?.full_name ||
-                user.user_metadata?.full_name ||
-                "Contacto Empresa",
-              contact_phone:
-                prof?.phone_whatsapp ||
-                user.user_metadata?.phone ||
-                "3000000000",
-              city: city || "Bogotá D.C.",
-              is_verified_company: false,
-              plan_name: "basico",
-              credits_security_studies: 0,
-            })
-            .select("id")
-            .maybeSingle();
-
-          if (createdComp) comp = createdComp;
+        if (isDisabled) {
+          setErrorMessage(
+            "Tu cuenta empresarial ha sido desactivada por el administrador."
+          );
+          return;
         }
 
-        if (comp) {
-          resolvedCompanyId = comp.id;
-          setCompanyId(comp.id);
+        if (context?.companyId) {
+          resolvedCompanyId = context.companyId;
+          setCompanyId(context.companyId);
         }
       }
 
@@ -1084,6 +1070,7 @@ export default function NuevaVacantePage() {
       const payload = {
         // Columnas originales retrocompatibles
         company_id: resolvedCompanyId,
+        created_by: user?.id || null,
         title: resolvedTitle,
         role_required: normalizedRoleRequired,
         profile_segment: profileSegment,

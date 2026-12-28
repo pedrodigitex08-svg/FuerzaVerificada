@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { hasExistingCompanyAssociation } from "@/lib/companyContext";
 import { User } from "@supabase/supabase-js";
 
 export type UserRole = "candidate" | "company" | "admin" | null;
@@ -29,13 +30,17 @@ export async function ensureRoleProvisioning(
 ) {
   try {
     if (role === "company") {
-      const { data: existingComp } = await supabase
-        .from("companies")
-        .select("id")
-        .eq("owner_id", user.id)
-        .maybeSingle();
+      // Nunca auto-crear una empresa para sub-usuarios invitados o miembros ya asociados
+      if (user.user_metadata?.invited_company_id) {
+        return;
+      }
 
-      if (!existingComp) {
+      const alreadyAssociated = await hasExistingCompanyAssociation(
+        supabase,
+        user.id
+      );
+
+      if (!alreadyAssociated) {
         const meta = user.user_metadata || {};
         const compName =
           meta.company_name ||

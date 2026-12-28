@@ -10,6 +10,7 @@ import {
   Bookmark,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 
 export const DEFAULT_TALENT_POOL_FOLDERS = [
   "Reserva General",
@@ -139,16 +140,21 @@ export function ArchiveToTalentPoolModal({
 
       let activeCompanyId = companyId;
       if (!activeCompanyId) {
-        const { data: comp, error: compErr } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+        const { context, isDisabled, error: ctxErr } =
+          await resolveMyCompanyContext(supabase, {
+            select: "id",
+            existingUser: user,
+          });
 
-        if (compErr) {
-          throw new Error(`Error al consultar tu empresa: ${compErr.message}`);
+        if (isDisabled) {
+          throw new Error(
+            "Tu cuenta empresarial se encuentra desactivada por el administrador."
+          );
         }
-        activeCompanyId = comp?.id ?? null;
+        if (ctxErr) {
+          throw new Error(`Error al consultar tu empresa: ${ctxErr}`);
+        }
+        activeCompanyId = context?.companyId ?? null;
       }
 
       if (!activeCompanyId) {

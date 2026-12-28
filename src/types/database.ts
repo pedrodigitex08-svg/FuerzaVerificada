@@ -196,9 +196,29 @@ export interface ScreeningQuestionItem {
   ideal_answer?: "Sí" | "No";
 }
 
+export type CompanyMemberRole = "admin" | "recruiter";
+
+export type CompanyMemberStatus = "pending" | "active" | "disabled";
+
+export interface CompanyMember {
+  id: string;
+  company_id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  role: CompanyMemberRole;
+  is_owner: boolean;
+  status: CompanyMemberStatus;
+  invited_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface JobPost {
   id: string;
   company_id: string;
+  created_by?: string | null;
   title: string;
   title_complement?: string | null;
   role_required: SecurityRoleType;
@@ -435,6 +455,17 @@ export interface Database {
         Insert: Partial<Company> & { owner_id: string; company_name: string; nit: string; contact_person: string; contact_phone: string; city: string };
         Update: Partial<Company>;
       };
+      company_members: {
+        Row: CompanyMember;
+        Insert: Partial<CompanyMember> & {
+          company_id: string;
+          user_id: string;
+          email: string;
+          full_name: string;
+          role: CompanyMemberRole;
+        };
+        Update: Partial<CompanyMember>;
+      };
       job_posts: {
         Row: JobPost;
         Insert: Partial<JobPost> & { company_id: string; title: string; role_required: SecurityRoleType; city: string; shift: string; salary_monthly: number; description: string };
@@ -500,6 +531,17 @@ export interface Database {
           p_evaluated_city: string | null;
           p_notes: string | null;
         };
+        Returns: Json;
+      };
+      is_company_member: {
+        Args: {
+          p_company_id: string;
+          p_require_admin?: boolean;
+        };
+        Returns: boolean;
+      };
+      get_my_company_context: {
+        Args: Record<string, never>;
         Returns: Json;
       };
     };

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { hasExistingCompanyAssociation } from "@/lib/companyContext";
 import { EmailOtpType } from "@supabase/supabase-js";
 import { normalizeSecurityRole } from "@/lib/utils/roleNormalizer";
 
@@ -154,15 +155,14 @@ export async function GET(request: Request) {
       const hasExistingRole =
         activeRole === "candidate" || activeRole === "company" || activeRole === "admin";
 
-      // Solo consultar public.companies si el usuario NO tenía un rol definido en public.profiles
+      // Solo consultar public.companies / company_members si el usuario NO tenía un rol definido en public.profiles
       if (!hasExistingRole) {
-        const { data: comp } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+        const isCompanyAssociated = await hasExistingCompanyAssociation(
+          supabase,
+          user.id
+        );
 
-        if (comp) {
+        if (isCompanyAssociated) {
           activeRole = "company";
         } else {
           activeRole = targetRole;
@@ -173,15 +173,14 @@ export async function GET(request: Request) {
         activeRole = "candidate";
       }
 
-      // Si es empresa, garantizar que tenga su registro en public.companies
-      if (activeRole === "company") {
-        const { data: existingComp } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+      // Si es empresa (y NO un sub-usuario invitado), garantizar que tenga su registro en public.companies
+      if (activeRole === "company" && !meta.invited_company_id) {
+        const alreadyAssociated = await hasExistingCompanyAssociation(
+          supabase,
+          user.id
+        );
 
-        if (!existingComp) {
+        if (!alreadyAssociated) {
           await supabase.from("companies").insert({
             owner_id: user.id,
             company_name:

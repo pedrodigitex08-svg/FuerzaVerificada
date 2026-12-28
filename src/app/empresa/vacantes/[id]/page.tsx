@@ -72,6 +72,7 @@ import {
   generateInterviewCitationLink,
 } from "@/lib/utils/whatsappTemplates";
 import { createClient } from "@/lib/supabase/client";
+import { resolveMyCompanyContext } from "@/lib/companyContext";
 import {
   formatSecurityRoleLabel,
   inferProfileSegment,
@@ -329,50 +330,28 @@ export default function ATSVacantePage() {
 
       // 0. Cargar Empresa y Créditos
       try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+        const { user, context, isDisabled } = await resolveMyCompanyContext<{
+          id: string;
+          company_name?: string | null;
+          credits_security_studies?: number | null;
+        }>(supabase, {
+          select: "id, company_name, credits_security_studies",
+          autoProvisionOwner: true,
+        });
+
         if (user) {
           setCurrentUserId(user.id);
-          let { data: comp } = await supabase
-            .from("companies")
-            .select("id, company_name, credits_security_studies")
-            .eq("owner_id", user.id)
-            .maybeSingle();
-
-          if (!comp) {
-            const compName =
-              user.user_metadata?.company_name ||
-              user.user_metadata?.full_name ||
-              "Empresa de Seguridad";
-
-            const { data: createdComp } = await supabase
-              .from("companies")
-              .insert({
-                owner_id: user.id,
-                company_name: compName,
-                nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-                contact_person:
-                  user.user_metadata?.full_name || "Contacto Empresa",
-                contact_phone: user.user_metadata?.phone || "3000000000",
-                city: "Bogotá D.C.",
-                is_verified_company: false,
-                plan_name: "basico",
-                credits_security_studies: 0,
-              })
-              .select("id, company_name, credits_security_studies")
-              .maybeSingle();
-
-            if (createdComp) comp = createdComp;
-          }
-
-          if (comp) {
-            setCompanyId(comp.id);
-            if (comp.company_name) setCompanyName(comp.company_name);
-            setCredits(Number(comp.credits_security_studies ?? 0));
-          }
         }
-      } catch {}
+
+        const comp = !isDisabled ? context?.company : null;
+        if (comp && context) {
+          setCompanyId(context.companyId);
+          if (comp.company_name) setCompanyName(comp.company_name);
+          setCredits(Number(comp.credits_security_studies ?? 0));
+        }
+      } catch (err) {
+        console.error("Error cargando contexto empresarial en vacante:", err);
+      }
 
       // 1. Cargar Datos Reales de la Vacante
       let loadedJob: Partial<JobPost> | null = null;
@@ -1249,60 +1228,28 @@ export default function ATSVacantePage() {
     let activeCompanyId = companyId;
 
     if (!activeCompanyId) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) {
-        let { data: comp } = await supabase
-          .from("companies")
-          .select("id, credits_security_studies")
-          .eq("owner_id", user.id)
-          .maybeSingle();
+      const { context, isDisabled } = await resolveMyCompanyContext<{
+        id: string;
+        credits_security_studies?: number | null;
+      }>(supabase, {
+        select: "id, credits_security_studies",
+        autoProvisionOwner: true,
+        ownerDefaults: {
+          companyName: companyName || null,
+          city: vacancyCity || "Bogotá D.C.",
+        },
+      });
 
-        if (!comp) {
-          const { data: prof } = await supabase
-            .from("profiles")
-            .select("full_name, phone_whatsapp")
-            .eq("id", user.id)
-            .maybeSingle();
+      if (isDisabled) {
+        throw new Error(
+          "Tu cuenta empresarial ha sido desactivada por el administrador."
+        );
+      }
 
-          const compName =
-            companyName ||
-            user.user_metadata?.company_name ||
-            prof?.full_name ||
-            user.user_metadata?.full_name ||
-            "Empresa de Seguridad";
-
-          const { data: createdComp } = await supabase
-            .from("companies")
-            .insert({
-              owner_id: user.id,
-              company_name: compName,
-              nit: user.user_metadata?.nit || `NIT-${user.id.slice(0, 8)}`,
-              contact_person:
-                prof?.full_name ||
-                user.user_metadata?.full_name ||
-                "Contacto Empresa",
-              contact_phone:
-                prof?.phone_whatsapp ||
-                user.user_metadata?.phone ||
-                "3000000000",
-              city: vacancyCity || "Bogotá D.C.",
-              is_verified_company: false,
-              plan_name: "basico",
-              credits_security_studies: 0,
-            })
-            .select("id, credits_security_studies")
-            .maybeSingle();
-
-          if (createdComp) comp = createdComp;
-        }
-
-        if (comp) {
-          activeCompanyId = comp.id;
-          setCompanyId(comp.id);
-          setCredits(Number(comp.credits_security_studies ?? 0));
-        }
+      if (context?.companyId) {
+        activeCompanyId = context.companyId;
+        setCompanyId(context.companyId);
+        setCredits(Number(context.company?.credits_security_studies ?? 0));
       }
     }
 

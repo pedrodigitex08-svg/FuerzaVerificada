@@ -22,6 +22,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { hasExistingCompanyAssociation } from "@/lib/companyContext";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { ProfileSegment, UserRole } from "@/types/database";
 import {
@@ -220,12 +221,11 @@ function LoginForm() {
             userRole === "candidate" || userRole === "company" || userRole === "admin";
 
           if (!hasCanonicalRole) {
-            const { data: comp } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", session.user.id)
-              .maybeSingle();
-            if (comp) {
+            const isCompMember = await hasExistingCompanyAssociation(
+              supabase,
+              session.user.id
+            );
+            if (isCompMember) {
               userRole = "company";
             }
           }
@@ -281,12 +281,11 @@ function LoginForm() {
             userRole === "candidate" || userRole === "company" || userRole === "admin";
 
           if (!hasCanonicalRole) {
-            const { data: comp } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", session.user.id)
-              .maybeSingle();
-            if (comp) {
+            const isCompMember = await hasExistingCompanyAssociation(
+              supabase,
+              session.user.id
+            );
+            if (isCompMember) {
               userRole = "company";
             }
           }
@@ -330,21 +329,14 @@ function LoginForm() {
             }
           }
 
-          // Si el usuario es empresa y aún no tiene su registro en public.companies, crearlo desde user_metadata
-          if (userRole === "company") {
-            const { data: existingComp, error: compLookupErr } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", session.user.id)
-              .maybeSingle();
+          // Si el usuario es empresa (y no sub-usuario invitado) y aún no tiene empresa asociada, crearla desde user_metadata
+          if (userRole === "company" && !meta.invited_company_id) {
+            const alreadyAssociated = await hasExistingCompanyAssociation(
+              supabase,
+              session.user.id
+            );
 
-            if (compLookupErr) {
-              throw new Error(
-                `No se pudo verificar el registro de tu empresa: ${compLookupErr.message}`
-              );
-            }
-
-            if (!existingComp) {
+            if (!alreadyAssociated) {
               const { error: compCreateErr } = await supabase
                 .from("companies")
                 .insert({
@@ -845,12 +837,11 @@ function LoginForm() {
             role === "candidate" || role === "company" || role === "admin";
 
           if (!hasExistingRole) {
-            const { data: comp } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", data.user.id)
-              .maybeSingle();
-            if (comp) {
+            const isCompMember = await hasExistingCompanyAssociation(
+              supabase,
+              data.user.id
+            );
+            if (isCompMember) {
               role = "company";
             }
           }
@@ -859,15 +850,14 @@ function LoginForm() {
             role = meta.role || "candidate";
           }
 
-          // Si el rol es company, garantizar que tenga su fila en public.companies
-          if (role === "company") {
-            const { data: existingComp } = await supabase
-              .from("companies")
-              .select("id")
-              .eq("owner_id", data.user.id)
-              .maybeSingle();
+          // Si el rol es company (y no sub-usuario invitado), garantizar que tenga empresa asociada
+          if (role === "company" && !meta.invited_company_id) {
+            const alreadyAssociated = await hasExistingCompanyAssociation(
+              supabase,
+              data.user.id
+            );
 
-            if (!existingComp) {
+            if (!alreadyAssociated) {
               const { error: loginCompErr } = await supabase
                 .from("companies")
                 .insert({
