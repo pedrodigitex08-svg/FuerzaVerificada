@@ -21,6 +21,8 @@ import {
   History,
   X,
   Layers,
+  Inbox,
+  Check,
 } from "lucide-react";
 import { CompanyCreditTransaction, ProfileSegment } from "@/types/database";
 import { createClient } from "@/lib/supabase/client";
@@ -56,6 +58,16 @@ interface DashboardStudyItem {
   status: string;
   scheduled_date: string | null;
   report_url: string | null;
+  created_date: string;
+}
+
+interface DashboardRecentApplicationItem {
+  id: string;
+  job_id: string;
+  job_title: string;
+  candidate_name: string;
+  viewed_at: string | null;
+  status: string;
   created_date: string;
 }
 
@@ -239,6 +251,9 @@ export default function EmpresaDashboardPage() {
 
   const [vacancies, setVacancies] = useState<DashboardVacancyItem[]>([]);
   const [recentStudies, setRecentStudies] = useState<DashboardStudyItem[]>([]);
+  const [recentApplications, setRecentApplications] = useState<
+    DashboardRecentApplicationItem[]
+  >([]);
   const [activeVacanciesCount, setActiveVacanciesCount] = useState(0);
   const [activeOperativeCount, setActiveOperativeCount] = useState(0);
   const [activeAdminCount, setActiveAdminCount] = useState(0);
@@ -399,6 +414,7 @@ export default function EmpresaDashboardPage() {
       if (!currentCompanyId) {
         setVacancies([]);
         setRecentStudies([]);
+        setRecentApplications([]);
         setActiveVacanciesCount(0);
         setActiveOperativeCount(0);
         setActiveAdminCount(0);
@@ -462,28 +478,109 @@ export default function EmpresaDashboardPage() {
         setActiveAdminCount(admCount);
 
         const jobIds = compJobsList.map((j) => j.id);
+        const jobTitleMap = new Map(
+          compJobsList.map((j) => [j.id, j.title || "Vacante"])
+        );
         if (jobIds.length > 0) {
-          const [{ count: aCount }, { count: pendingCount, error: pendingErr }] =
-            await Promise.all([
-              supabase
-                .from("applications")
-                .select("*", { count: "exact", head: true })
-                .in("job_id", jobIds),
-              supabase
+          const [
+            { count: aCount },
+            { count: unreadCount, error: unreadErr },
+            recentAppsRes,
+          ] = await Promise.all([
+            supabase
+              .from("applications")
+              .select("*", { count: "exact", head: true })
+              .in("job_id", jobIds),
+            supabase
+              .from("applications")
+              .select("*", { count: "exact", head: true })
+              .in("job_id", jobIds)
+              .is("viewed_at", null)
+              .neq("status", "descartado"),
+            supabase
+              .from("applications")
+              .select("id, job_id, candidate_id, status, viewed_at, created_at")
+              .in("job_id", jobIds)
+              .neq("status", "descartado")
+              .order("created_at", { ascending: false })
+              .limit(5),
+          ]);
+
+          setTotalApplicantsCount(aCount ?? 0);
+
+          if (!unreadErr && typeof unreadCount === "number") {
+            setPendingApplicantsCount(unreadCount);
+          } else {
+            const { count: fallbackPending, error: fallbackErr } =
+              await supabase
                 .from("applications")
                 .select("*", { count: "exact", head: true })
                 .in("job_id", jobIds)
-                .eq("status", "postulado"),
-            ]);
-          setTotalApplicantsCount(aCount ?? 0);
-          setPendingApplicantsCount(
-            !pendingErr && typeof pendingCount === "number"
-              ? pendingCount
-              : aCount ?? 0
-          );
+                .eq("status", "postulado");
+            setPendingApplicantsCount(
+              !fallbackErr && typeof fallbackPending === "number"
+                ? fallbackPending
+                : aCount ?? 0
+            );
+          }
+
+          let rawRecentApps: any[] = [];
+          if (!recentAppsRes.error && Array.isArray(recentAppsRes.data)) {
+            rawRecentApps = recentAppsRes.data;
+          } else {
+            const { data: fallbackRecent } = await supabase
+              .from("applications")
+              .select("id, job_id, candidate_id, status, created_at")
+              .in("job_id", jobIds)
+              .neq("status", "descartado")
+              .order("created_at", { ascending: false })
+              .limit(5);
+            if (Array.isArray(fallbackRecent)) {
+              rawRecentApps = fallbackRecent;
+            }
+          }
+
+          if (rawRecentApps.length > 0) {
+            const recentCandIds = Array.from(
+              new Set(
+                rawRecentApps
+                  .map((a: any) => a.candidate_id)
+                  .filter(Boolean)
+              )
+            );
+            const { data: recentProfs } =
+              recentCandIds.length > 0
+                ? await supabase
+                    .from("profiles")
+                    .select("id, full_name")
+                    .in("id", recentCandIds)
+                : { data: [] as any[] };
+            const recentProfMap = new Map(
+              (recentProfs || []).map((p: any) => [p.id, p.full_name])
+            );
+
+            setRecentApplications(
+              rawRecentApps.map((a: any) => ({
+                id: a.id,
+                job_id: a.job_id,
+                job_title: jobTitleMap.get(a.job_id) || "Vacante",
+                candidate_name:
+                  recentProfMap.get(a.candidate_id) || "Aspirante",
+                viewed_at:
+                  typeof a.viewed_at === "string" ? a.viewed_at : null,
+                status: a.status || "postulado",
+                created_date:
+                  formatShortDate(a.created_at) ||
+                  new Date(a.created_at).toLocaleDateString("es-CO"),
+              }))
+            );
+          } else {
+            setRecentApplications([]);
+          }
         } else {
           setTotalApplicantsCount(0);
           setPendingApplicantsCount(0);
+          setRecentApplications([]);
         }
 
         // Estudios de Seguridad solicitados por esta empresa
@@ -873,13 +970,16 @@ export default function EmpresaDashboardPage() {
           </div>
 
           {/* KPI 2: Postulados por Revisar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
+          <Link
+            href="/empresa/postulaciones"
+            className="bg-white border border-slate-200 hover:border-[#005DA4]/50 rounded-xl p-5 flex flex-col justify-between gap-3 transition-colors group"
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-600">
+              <span className="text-xs font-semibold text-slate-600 group-hover:text-[#005DA4] transition-colors">
                 Postulados por Revisar
               </span>
               <Users
-                className="w-4 h-4 text-slate-500 shrink-0"
+                className="w-4 h-4 text-[#005DA4] shrink-0"
                 strokeWidth={1.75}
               />
             </div>
@@ -888,10 +988,10 @@ export default function EmpresaDashboardPage() {
                 {pendingApplicantsCount}
               </span>
               <span className="text-xs text-slate-500 tabular-nums text-right">
-                {totalApplicantsCount} en total
+                Sin leer · {totalApplicantsCount} en total
               </span>
             </div>
-          </div>
+          </Link>
 
           {/* KPI 3: Créditos de Estudios */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-3">
@@ -940,8 +1040,9 @@ export default function EmpresaDashboardPage() {
 
         {/* 3. Cuerpo Principal en 2 Columnas Asimétricas */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Columna Izquierda (8/12): Estudios de Confiabilidad Recientes */}
-          <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {/* Columna Izquierda (8/12): Estudios de Confiabilidad Recientes + Últimas Postulaciones */}
+          <div className="lg:col-span-8 flex flex-col gap-6">
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900 tracking-tight">
@@ -1142,6 +1243,121 @@ export default function EmpresaDashboardPage() {
               </Link>
             </div>
           </section>
+
+          {/* Tarjeta Compacta: Últimas Postulaciones Recibidas */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-slate-900 tracking-tight">
+                  Últimas Postulaciones Recibidas
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Seguimiento rápido de nuevos aspirantes en tus vacantes
+                  activas.
+                </p>
+              </div>
+              <Link
+                href="/empresa/postulaciones"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#005DA4] hover:text-[#004882] transition-colors shrink-0 whitespace-nowrap"
+              >
+                <span>Abrir bandeja</span>
+                <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Link>
+            </div>
+
+            {isLoadingDashboard ? (
+              <div className="px-5 py-8 text-center space-y-2">
+                <div className="w-5 h-5 border-2 border-[#005DA4] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-slate-500">
+                  Cargando postulaciones recientes...
+                </p>
+              </div>
+            ) : recentApplications.length === 0 ? (
+              <div className="px-5 py-8 text-center space-y-2">
+                <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto">
+                  <Inbox
+                    className="w-4 h-4 text-slate-400"
+                    strokeWidth={1.75}
+                  />
+                </div>
+                <p className="text-sm font-semibold text-slate-900">
+                  Sin postulaciones recientes
+                </p>
+                <p className="text-xs text-slate-500">
+                  Cuando los candidatos se postulen a tus ofertas aparecerán
+                  aquí para revisión rápida.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {recentApplications.map((app) => {
+                  const isUnread = !app.viewed_at;
+                  return (
+                    <div
+                      key={app.id}
+                      className="px-5 py-3 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          {isUnread && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-[#005DA4] shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span
+                            className={`truncate ${
+                              isUnread
+                                ? "font-semibold text-slate-900"
+                                : "font-medium text-slate-700"
+                            }`}
+                          >
+                            {app.candidate_name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          <span className="truncate">{app.job_title}</span>
+                          <span className="text-slate-300" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="shrink-0">{app.created_date}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        {isUnread ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF6FF] text-[#005DA4] border border-blue-200/70 whitespace-nowrap">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#005DA4]" />
+                            <span>Sin leer</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+                            <Check
+                              className="w-3 h-3 text-emerald-600"
+                              strokeWidth={1.75}
+                            />
+                            <span>Visto</span>
+                          </span>
+                        )}
+
+                        <Link
+                          href="/empresa/postulaciones"
+                          className="inline-flex items-center gap-1 font-semibold text-[#005DA4] hover:text-[#004882] transition-colors whitespace-nowrap"
+                        >
+                          <span>Revisar</span>
+                          <ArrowRight
+                            className="w-3.5 h-3.5"
+                            strokeWidth={1.75}
+                          />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+          </div>
 
           {/* Columna Derecha (4/12): Vacantes Recientes + Saldo del Plan */}
           <div className="lg:col-span-4 flex flex-col gap-6">

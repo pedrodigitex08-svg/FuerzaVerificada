@@ -40,6 +40,8 @@ import {
   AlertCircle,
   Phone,
   Mail,
+  Archive,
+  RotateCcw,
 } from "lucide-react";
 import { ResumeDrawerModal } from "@/components/empresa/ResumeDrawerModal";
 import { OrderSecurityStudyModal } from "@/components/empresa/OrderSecurityStudyModal";
@@ -47,6 +49,7 @@ import {
   PartialReliabilityResult,
   PartialReliabilityResultModal,
 } from "@/components/empresa/PartialReliabilityResultModal";
+import { ArchiveToTalentPoolModal } from "@/components/empresa/ArchiveToTalentPoolModal";
 import {
   CandidateCvModal,
   CandidateSecurityCourseItem,
@@ -132,6 +135,10 @@ interface ATSCandidate {
   match_breakdown: MatchScoreBreakdown;
   status: ApplicationStatus | string;
   is_read: boolean;
+  viewed_at?: string | null;
+  viewed_by?: string | null;
+  archived_at?: string | null;
+  discard_reason?: string | null;
   recruiter_notes?: string | null;
   applied_at?: string;
   screening_answers?: unknown;
@@ -211,10 +218,18 @@ function normalizeSearchStr(val?: string | null): string {
     .trim();
 }
 
+const QUICK_DISCARD_REASONS = [
+  "Sin curso SuperVigilancia vigente",
+  "Fuera de ubicación",
+  "No cumple perfil",
+  "No respondió contacto",
+] as const;
+
 export default function ATSVacantePage() {
   const params = useParams();
   const vacancyId = params?.id as string;
 
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<ATSCandidate[]>([]);
   const [selectedCandidate, setSelectedCandidate] =
     useState<ATSCandidate | null>(null);
@@ -245,7 +260,19 @@ export default function ATSVacantePage() {
   const [notificationToast, setNotificationToast] = useState<string | null>(
     null
   );
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Modal Archivar en Banco de Talento + Modal Motivo de Descarte
+  const [archiveTargetCandidate, setArchiveTargetCandidate] =
+    useState<ATSCandidate | null>(null);
+  const [discardTargetCandidate, setDiscardTargetCandidate] =
+    useState<ATSCandidate | null>(null);
+  const [discardReasonSelection, setDiscardReasonSelection] = useState<string>(
+    QUICK_DISCARD_REASONS[0]
+  );
+  const [discardCustomReason, setDiscardCustomReason] = useState("");
+  const [submittingDiscard, setSubmittingDiscard] = useState(false);
 
   // =========================================================================
   // FILTROS DE BARRA LATERAL (FASE 2) + ORDENAMIENTO POR % ADECUACIÓN
@@ -275,6 +302,17 @@ export default function ATSVacantePage() {
   }, [selectedCandidate?.id, selectedCandidate?.recruiter_notes]);
 
   useEffect(() => {
+    if (!discardTargetCandidate) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingDiscard) {
+        setDiscardTargetCandidate(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [discardTargetCandidate, submittingDiscard]);
+
+  useEffect(() => {
     if (typeof window !== "undefined") {
       const savedCredits = localStorage.getItem("fv_company_credits");
       if (savedCredits !== null) setCredits(parseInt(savedCredits, 10) || 0);
@@ -290,6 +328,7 @@ export default function ATSVacantePage() {
           data: { user },
         } = await supabase.auth.getUser();
         if (user) {
+          setCurrentUserId(user.id);
           let { data: comp } = await supabase
             .from("companies")
             .select("id, company_name, credits_security_studies")
@@ -520,12 +559,11 @@ export default function ATSVacantePage() {
               has_driving_license: hasDrivingLicense,
             });
 
-            const isReadResolved =
-              typeof a.is_read === "boolean"
-                ? a.is_read
-                : !["postulado", "aplicado", "pendiente"].includes(
-                    String(a.status || "").toLowerCase()
-                  );
+            const viewedAtResolved =
+              typeof a.viewed_at === "string" && a.viewed_at.trim()
+                ? a.viewed_at
+                : null;
+            const isReadResolved = Boolean(viewedAtResolved);
 
             const formattedWorkHistory = workExperiencesRaw.map((w: any) => ({
               company: w.company || "Empresa de Seguridad",
@@ -620,6 +658,12 @@ export default function ATSVacantePage() {
               match_breakdown: matchResult.breakdown,
               status: (a.status as ApplicationStatus) || "postulado",
               is_read: isReadResolved,
+              viewed_at: viewedAtResolved,
+              viewed_by: typeof a.viewed_by === "string" ? a.viewed_by : null,
+              archived_at:
+                typeof a.archived_at === "string" ? a.archived_at : null,
+              discard_reason:
+                typeof a.discard_reason === "string" ? a.discard_reason : null,
               recruiter_notes:
                 typeof a.recruiter_notes === "string" ? a.recruiter_notes : null,
               applied_at: a.created_at,
@@ -675,8 +719,26 @@ export default function ATSVacantePage() {
                   ? {
                       ...c,
                       status: (updated.status as ApplicationStatus) || c.status,
+                      viewed_at:
+                        "viewed_at" in updated
+                          ? updated.viewed_at ?? null
+                          : c.viewed_at,
+                      viewed_by:
+                        "viewed_by" in updated
+                          ? updated.viewed_by ?? null
+                          : c.viewed_by,
+                      archived_at:
+                        "archived_at" in updated
+                          ? updated.archived_at ?? null
+                          : c.archived_at,
+                      discard_reason:
+                        "discard_reason" in updated
+                          ? updated.discard_reason ?? null
+                          : c.discard_reason,
                       is_read:
-                        typeof updated.is_read === "boolean"
+                        "viewed_at" in updated
+                          ? Boolean(updated.viewed_at)
+                          : typeof updated.is_read === "boolean"
                           ? updated.is_read
                           : c.is_read,
                       recruiter_notes:
@@ -692,8 +754,26 @@ export default function ATSVacantePage() {
                 ? {
                     ...prev,
                     status: (updated.status as ApplicationStatus) || prev.status,
+                    viewed_at:
+                      "viewed_at" in updated
+                        ? updated.viewed_at ?? null
+                        : prev.viewed_at,
+                    viewed_by:
+                      "viewed_by" in updated
+                        ? updated.viewed_by ?? null
+                        : prev.viewed_by,
+                    archived_at:
+                      "archived_at" in updated
+                        ? updated.archived_at ?? null
+                        : prev.archived_at,
+                    discard_reason:
+                      "discard_reason" in updated
+                        ? updated.discard_reason ?? null
+                        : prev.discard_reason,
                     is_read:
-                      typeof updated.is_read === "boolean"
+                      "viewed_at" in updated
+                        ? Boolean(updated.viewed_at)
+                        : typeof updated.is_read === "boolean"
                         ? updated.is_read
                         : prev.is_read,
                     recruiter_notes:
@@ -718,39 +798,101 @@ export default function ATSVacantePage() {
   // Actualizar estado de aplicación en Supabase (EMBUDO DE 5 ETAPAS INTACTO)
   const handleStatusChange = async (
     appId: string,
-    nextStatus: ApplicationStatus
+    nextStatus: ApplicationStatus,
+    options?: { discardReason?: string | null; skipDiscardPrompt?: boolean }
   ) => {
+    const targetCandidate =
+      candidates.find((c) => c.id === appId) ||
+      (selectedCandidate?.id === appId ? selectedCandidate : null);
+
+    if (
+      nextStatus === "descartado" &&
+      !options?.skipDiscardPrompt &&
+      targetCandidate
+    ) {
+      setDiscardTargetCandidate(targetCandidate);
+      setDiscardReasonSelection(
+        targetCandidate.discard_reason &&
+          QUICK_DISCARD_REASONS.includes(
+            targetCandidate.discard_reason as (typeof QUICK_DISCARD_REASONS)[number]
+          )
+          ? targetCandidate.discard_reason
+          : QUICK_DISCARD_REASONS[0]
+      );
+      setDiscardCustomReason(
+        targetCandidate.discard_reason &&
+          !QUICK_DISCARD_REASONS.includes(
+            targetCandidate.discard_reason as (typeof QUICK_DISCARD_REASONS)[number]
+          )
+          ? targetCandidate.discard_reason
+          : ""
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextViewedAt = targetCandidate?.viewed_at || nowIso;
+    const nextViewedBy = targetCandidate?.viewed_by || currentUserId;
+    const nextDiscardReason =
+      nextStatus === "descartado"
+        ? options?.discardReason ?? targetCandidate?.discard_reason ?? null
+        : null;
+
+    setActionError(null);
     setCandidates((prev) =>
       prev.map((c) =>
-        c.id === appId ? { ...c, status: nextStatus, is_read: true } : c
+        c.id === appId
+          ? {
+              ...c,
+              status: nextStatus,
+              is_read: true,
+              viewed_at: nextViewedAt,
+              viewed_by: nextViewedBy,
+              discard_reason: nextDiscardReason,
+            }
+          : c
       )
     );
     if (selectedCandidate?.id === appId) {
       setSelectedCandidate((prev) =>
-        prev ? { ...prev, status: nextStatus, is_read: true } : null
+        prev
+          ? {
+              ...prev,
+              status: nextStatus,
+              is_read: true,
+              viewed_at: nextViewedAt,
+              viewed_by: nextViewedBy,
+              discard_reason: nextDiscardReason,
+            }
+          : null
       );
     }
 
     const supabase = createClient();
     try {
-      const nowIso = new Date().toISOString();
       let { error } = await supabase
         .from("applications")
         .update({
           status: nextStatus,
           is_read: true,
+          viewed_at: nextViewedAt,
+          viewed_by: nextViewedBy,
+          discard_reason: nextDiscardReason,
           updated_at: nowIso,
         } as any)
         .eq("id", appId);
 
-      // Respaldo limpio si alguna columna (is_read o updated_at) fallara en algún entorno
-      if (error) {
+      // Respaldo limpio si alguna columna (is_read) fallara en algún entorno
+      if (error && /is_read/i.test(error.message)) {
         const retryWithoutRead = await supabase
           .from("applications")
           .update({
             status: nextStatus,
+            viewed_at: nextViewedAt,
+            viewed_by: nextViewedBy,
+            discard_reason: nextDiscardReason,
             updated_at: nowIso,
-          })
+          } as any)
           .eq("id", appId);
         error = retryWithoutRead.error;
       }
@@ -767,6 +909,10 @@ export default function ATSVacantePage() {
 
       if (error) throw error;
 
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("fv:company-applications-updated"));
+      }
+
       let msg =
         "Estado actualizado y sincronizado en tiempo real con el candidato.";
       if (nextStatus === "citado_entrevista") {
@@ -780,10 +926,10 @@ export default function ATSVacantePage() {
           "Candidato avanzado a 'Exámenes Médicos'. Estado sincronizado con el aspirante.";
       } else if (nextStatus === "contratado") {
         msg =
-          "¡Candidato Contratado! Notificación reflejada en el panel del aspirante.";
+          "Candidato marcado como Contratado. Notificación reflejada en el panel del aspirante.";
       } else if (nextStatus === "descartado") {
         msg =
-          "Candidato archivado como 'Descartado'. Estado actualizado en Mis Aplicaciones.";
+          "Candidato archivado como 'Descartado'. Puedes reactivarlo en cualquier momento.";
       } else if (nextStatus === "preseleccionado") {
         msg =
           "Candidato marcado como 'CV Visto / En Revisión' (sincronizado con el aspirante).";
@@ -795,10 +941,95 @@ export default function ATSVacantePage() {
       setTimeout(() => setNotificationToast(null), 4000);
     } catch (err: any) {
       console.error("Error updating application status:", err);
-      setNotificationToast(
-        "No fue posible cargar las postulaciones en este momento. Intenta recargar o contacta soporte."
+      setActionError(
+        err?.message
+          ? `No se pudo actualizar el estado en Supabase: ${err.message}`
+          : "No fue posible actualizar el estado de la postulación."
       );
-      setTimeout(() => setNotificationToast(null), 5000);
+    }
+  };
+
+  const handleConfirmDiscardModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!discardTargetCandidate || submittingDiscard) return;
+    const finalReason =
+      discardReasonSelection === "otro"
+        ? discardCustomReason.trim()
+        : discardReasonSelection.trim();
+
+    setSubmittingDiscard(true);
+    try {
+      await handleStatusChange(discardTargetCandidate.id, "descartado", {
+        discardReason: finalReason || null,
+        skipDiscardPrompt: true,
+      });
+      setDiscardTargetCandidate(null);
+    } finally {
+      setSubmittingDiscard(false);
+    }
+  };
+
+  const handleReactivateCandidate = async (candidate: ATSCandidate) => {
+    setActionError(null);
+    const nowIso = new Date().toISOString();
+    const nextStatus: ApplicationStatus =
+      getCandidateCategory(candidate.status) === "descartados"
+        ? "postulado"
+        : (candidate.status as ApplicationStatus);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("applications")
+        .update({
+          status: nextStatus,
+          discard_reason: null,
+          archived_at: null,
+          updated_at: nowIso,
+        } as any)
+        .eq("id", candidate.id);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.id === candidate.id
+            ? {
+                ...c,
+                status: nextStatus,
+                discard_reason: null,
+                archived_at: null,
+              }
+            : c
+        )
+      );
+      setSelectedCandidate((prev) =>
+        prev && prev.id === candidate.id
+          ? {
+              ...prev,
+              status: nextStatus,
+              discard_reason: null,
+              archived_at: null,
+            }
+          : prev
+      );
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("fv:company-applications-updated"));
+      }
+
+      setNotificationToast(
+        `Postulación de ${candidate.full_name} reactivada correctamente.`
+      );
+      setTimeout(() => setNotificationToast(null), 4000);
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error
+          ? `No se pudo reactivar la postulación: ${err.message}`
+          : "Error inesperado al reactivar la postulación."
+      );
     }
   };
 
@@ -869,48 +1100,104 @@ export default function ATSVacantePage() {
     }
   };
 
-  // Marcar como leído de forma silenciosa en Supabase (`is_read: true`)
+  // Marcar como visto en Supabase (`viewed_at` + `viewed_by` + `is_read: true`)
   const markCandidateAsReadSilently = async (candidate: ATSCandidate) => {
-    if (candidate.is_read) return;
+    if (candidate.viewed_at) return;
 
+    const nowIso = new Date().toISOString();
     setCandidates((prev) =>
-      prev.map((c) => (c.id === candidate.id ? { ...c, is_read: true } : c))
+      prev.map((c) =>
+        c.id === candidate.id
+          ? { ...c, is_read: true, viewed_at: nowIso, viewed_by: currentUserId }
+          : c
+      )
     );
     setSelectedCandidate((prev) =>
-      prev && prev.id === candidate.id ? { ...prev, is_read: true } : prev
+      prev && prev.id === candidate.id
+        ? { ...prev, is_read: true, viewed_at: nowIso, viewed_by: currentUserId }
+        : prev
     );
 
     try {
       const supabase = createClient();
-      const { error } = await supabase
+      let activeUserId = currentUserId;
+      if (!activeUserId) {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        activeUserId = user?.id ?? null;
+        if (activeUserId) setCurrentUserId(activeUserId);
+      }
+
+      let { error } = await supabase
         .from("applications")
-        .update({ is_read: true } as any)
+        .update({
+          viewed_at: nowIso,
+          viewed_by: activeUserId,
+          is_read: true,
+          updated_at: nowIso,
+        } as any)
         .eq("id", candidate.id);
 
-      if (error) {
-        console.warn("Aviso al actualizar is_read silenciosamente:", error.message);
+      if (error && /is_read/i.test(error.message)) {
+        const retry = await supabase
+          .from("applications")
+          .update({
+            viewed_at: nowIso,
+            viewed_by: activeUserId,
+            updated_at: nowIso,
+          } as any)
+          .eq("id", candidate.id);
+        error = retry.error;
       }
-    } catch (err) {
-      console.warn("Excepción al actualizar is_read:", err);
+
+      if (error) {
+        setActionError(
+          `No se pudo registrar el estado Visto en Supabase: ${error.message}`
+        );
+        return;
+      }
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("fv:company-applications-updated"));
+      }
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error
+          ? `Error al marcar como visto: ${err.message}`
+          : "Error al registrar la lectura del candidato."
+      );
     }
   };
 
   // Seleccionar tarjeta: en xl+ actualiza panel inline sin abrir modal encima; en < xl abre Visor 360°
   const handleSelectCandidate = (candidate: ATSCandidate) => {
-    setSelectedCandidate({ ...candidate, is_read: true });
+    const nowIso = candidate.viewed_at || new Date().toISOString();
+    setSelectedCandidate({
+      ...candidate,
+      is_read: true,
+      viewed_at: nowIso,
+      viewed_by: candidate.viewed_by || currentUserId,
+    });
     if (typeof window !== "undefined" && window.innerWidth < 1280) {
       setCvModalCandidateId(candidate.id);
     }
-    if (!candidate.is_read) {
+    if (!candidate.viewed_at) {
       void markCandidateAsReadSilently(candidate);
     }
   };
 
   // Abrir explícitamente el Visor 360° desde botón dedicado
   const handleOpenCvModal = (candidate: ATSCandidate) => {
-    setSelectedCandidate({ ...candidate, is_read: true });
+    const nowIso = candidate.viewed_at || new Date().toISOString();
+    setSelectedCandidate({
+      ...candidate,
+      is_read: true,
+      viewed_at: nowIso,
+      viewed_by: candidate.viewed_by || currentUserId,
+    });
     setCvModalCandidateId(candidate.id);
-    if (!candidate.is_read) {
+    if (!candidate.viewed_at) {
       void markCandidateAsReadSilently(candidate);
     }
   };
@@ -1404,6 +1691,26 @@ export default function ATSVacantePage() {
         </div>
       )}
 
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle
+              className="w-4 h-4 text-rose-600 shrink-0"
+              strokeWidth={1.75}
+            />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            aria-label="Cerrar error"
+            className="p-1 rounded text-rose-500 hover:text-rose-800 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
       {/* 1. BARRA DE PESTAÑAS DE EMBUDO DE 5 ETAPAS (ATS FUNNEL TABS) */}
       <div className="bg-white border-b border-slate-200/90 px-6 pt-2 rounded-2xl shadow-sm overflow-x-auto">
         <div className="flex items-center gap-6 min-w-max">
@@ -1808,7 +2115,7 @@ export default function ATSVacantePage() {
                 <div className="space-y-2.5">
                   {filteredCandidates.map((cand) => {
                     const isSelected = selectedCandidate?.id === cand.id;
-                    const isUnread = !cand.is_read;
+                    const isUnread = !cand.viewed_at;
 
                     return (
                       <div
@@ -1920,16 +2227,16 @@ export default function ATSVacantePage() {
                             <span className="text-slate-300">•</span>
                             <span
                               className={`inline-flex items-center gap-1 font-medium ${
-                                isUnread ? "text-[#005DA4]" : "text-slate-400"
+                                isUnread ? "text-[#005DA4] font-semibold" : "text-slate-500"
                               }`}
                             >
                               {isUnread ? (
                                 <>
-                                  <EyeOff className="w-3 h-3" /> No leído
+                                  <EyeOff className="w-3 h-3" strokeWidth={1.75} /> Sin leer
                                 </>
                               ) : (
                                 <>
-                                  <Eye className="w-3 h-3" /> Leído
+                                  <Check className="w-3 h-3 text-emerald-600" strokeWidth={1.75} /> Visto
                                 </>
                               )}
                             </span>
@@ -2054,10 +2361,34 @@ export default function ATSVacantePage() {
                               <span>Verificación pendiente</span>
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">
-                            <Eye className="w-3 h-3" strokeWidth={1.75} />
-                            {selectedCandidate.is_read ? "Leído" : "Sin leer"}
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap ${
+                              selectedCandidate.viewed_at
+                                ? "text-slate-600 bg-slate-100 border border-slate-200"
+                                : "text-[#005DA4] bg-[#EFF6FF] border border-blue-200 font-semibold"
+                            }`}
+                          >
+                            {selectedCandidate.viewed_at ? (
+                              <>
+                                <Check
+                                  className="w-3 h-3 text-emerald-600"
+                                  strokeWidth={1.75}
+                                />
+                                <span>Visto</span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="w-1.5 h-1.5 rounded-full bg-[#005DA4]" />
+                                <span>Sin leer</span>
+                              </>
+                            )}
                           </span>
+                          {selectedCandidate.archived_at && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-300/80 whitespace-nowrap">
+                              <Archive className="w-3 h-3" strokeWidth={1.75} />
+                              <span>En Reserva</span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2293,15 +2624,62 @@ export default function ATSVacantePage() {
                       <button
                         type="button"
                         onClick={() =>
-                          handleStatusChange(selectedCandidate.id, "descartado")
+                          setArchiveTargetCandidate(selectedCandidate)
                         }
-                        className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
-                        title="Descartar candidato"
+                        className="rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                        title="Archivar candidato en Banco de Talento"
                       >
-                        <X className="w-4 h-4" strokeWidth={1.75} />
-                        <span>Descartar</span>
+                        <Archive
+                          className="w-4 h-4 text-slate-600 shrink-0"
+                          strokeWidth={1.75}
+                        />
+                        <span>Archivar (Reserva)</span>
                       </button>
+
+                      {getCandidateCategory(selectedCandidate.status) ===
+                      "descartados" ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReactivateCandidate(selectedCandidate)
+                          }
+                          className="rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                          title="Reactivar postulación"
+                        >
+                          <RotateCcw
+                            className="w-4 h-4 shrink-0"
+                            strokeWidth={1.75}
+                          />
+                          <span>Reactivar</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleStatusChange(
+                              selectedCandidate.id,
+                              "descartado"
+                            )
+                          }
+                          className="rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold px-3.5 py-2.5 inline-flex items-center gap-1 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+                          title="Descartar candidato"
+                        >
+                          <X className="w-4 h-4" strokeWidth={1.75} />
+                          <span>Descartar</span>
+                        </button>
+                      )}
                     </div>
+
+                    {getCandidateCategory(selectedCandidate.status) ===
+                      "descartados" &&
+                      selectedCandidate.discard_reason && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 flex items-center justify-between gap-2">
+                          <span>
+                            <strong>Motivo de descarte:</strong>{" "}
+                            {selectedCandidate.discard_reason}
+                          </span>
+                        </div>
+                      )}
                   </div>
 
                   <div className="border-t border-slate-200" />
@@ -2628,6 +3006,166 @@ export default function ATSVacantePage() {
         candidateNationalId={partialResultModalData?.candidateNationalId}
         result={partialResultModalData?.result || null}
       />
+
+      {/* MODAL REUTILIZABLE: ARCHIVAR EN BANCO DE TALENTO */}
+      <ArchiveToTalentPoolModal
+        isOpen={Boolean(archiveTargetCandidate)}
+        onClose={() => setArchiveTargetCandidate(null)}
+        companyId={companyId}
+        candidateId={archiveTargetCandidate?.candidate_user_id || null}
+        candidateName={archiveTargetCandidate?.full_name || ""}
+        candidateNationalId={archiveTargetCandidate?.national_id}
+        candidateRole={String(archiveTargetCandidate?.primary_role || "")}
+        sourceApplicationId={archiveTargetCandidate?.id || null}
+        initialNotes={archiveTargetCandidate?.recruiter_notes || ""}
+        mode="archive"
+        onSaved={(result) => {
+          const targetId = archiveTargetCandidate?.id;
+          if (targetId) {
+            setCandidates((prev) =>
+              prev.map((c) =>
+                c.id === targetId ? { ...c, archived_at: result.archivedAt } : c
+              )
+            );
+            setSelectedCandidate((prev) =>
+              prev && prev.id === targetId
+                ? { ...prev, archived_at: result.archivedAt }
+                : prev
+            );
+          }
+          setNotificationToast(
+            `${archiveTargetCandidate?.full_name || "Candidato"} archivado en "${result.folderName}".`
+          );
+          setTimeout(() => setNotificationToast(null), 4000);
+        }}
+      />
+
+      {/* MODAL MOTIVO DE DESCARTE */}
+      {discardTargetCandidate && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ats-discard-modal-title"
+          onClick={() => {
+            if (!submittingDiscard) setDiscardTargetCandidate(null);
+          }}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-lg p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
+                  <XCircle className="w-4 h-4" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h3
+                    id="ats-discard-modal-title"
+                    className="text-sm font-semibold text-slate-900"
+                  >
+                    Descartar Candidato
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {discardTargetCandidate.full_name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submittingDiscard}
+                onClick={() => setDiscardTargetCandidate(null)}
+                aria-label="Cerrar modal de descarte"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDiscardModal} className="space-y-4">
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Motivo de descarte (opcional)
+                </span>
+                <div className="space-y-1.5">
+                  {QUICK_DISCARD_REASONS.map((reason) => (
+                    <label
+                      key={reason}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                        discardReasonSelection === reason
+                          ? "border-rose-300 bg-rose-50/70 text-rose-900 font-semibold"
+                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="ats_discard_reason"
+                        value={reason}
+                        checked={discardReasonSelection === reason}
+                        onChange={() => setDiscardReasonSelection(reason)}
+                        className="text-rose-600 focus:ring-rose-500"
+                      />
+                      <span>{reason}</span>
+                    </label>
+                  ))}
+
+                  <label
+                    className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                      discardReasonSelection === "otro"
+                        ? "border-rose-300 bg-rose-50/70 text-rose-900 font-semibold"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="ats_discard_reason"
+                      value="otro"
+                      checked={discardReasonSelection === "otro"}
+                      onChange={() => setDiscardReasonSelection("otro")}
+                      className="text-rose-600 focus:ring-rose-500"
+                    />
+                    <span>Otro motivo</span>
+                  </label>
+                </div>
+
+                {discardReasonSelection === "otro" && (
+                  <textarea
+                    rows={2}
+                    value={discardCustomReason}
+                    onChange={(e) => setDiscardCustomReason(e.target.value)}
+                    placeholder="Escribe el motivo interno del descarte..."
+                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-rose-400"
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  disabled={submittingDiscard}
+                  onClick={() => setDiscardTargetCandidate(null)}
+                  className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingDiscard}
+                  className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                >
+                  <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  <span>
+                    {submittingDiscard
+                      ? "Descartando..."
+                      : "Confirmar Descarte"}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

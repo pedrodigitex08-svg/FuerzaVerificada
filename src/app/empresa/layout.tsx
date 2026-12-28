@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   PlusCircle,
   Briefcase,
+  Inbox,
   UserCheck,
   ShieldCheck,
   CreditCard,
@@ -63,6 +64,50 @@ export default function EmpresaLayout({
   const [salesNumber, setSalesNumber] = useState<string>(DEFAULT_WHATSAPP_SALES_NUMBER);
   const [isVerifiedCompany, setIsVerifiedCompany] = useState(false);
   const [activeVacanciesCount, setActiveVacanciesCount] = useState<number | null>(null);
+  const [unreadApplicationsCount, setUnreadApplicationsCount] = useState<number | null>(null);
+
+  const fetchUnreadApplicationsCount = useCallback(
+    async (
+      supabase: ReturnType<typeof createClient>,
+      companyId: string
+    ): Promise<number | null> => {
+      try {
+        const { data: jobs, error: jobsErr } = await supabase
+          .from("job_posts")
+          .select("id")
+          .eq("company_id", companyId);
+
+        if (jobsErr || !Array.isArray(jobs)) return null;
+        const jobIds = jobs.map((j: { id: string }) => j.id);
+        if (jobIds.length === 0) return 0;
+
+        const { count, error } = await supabase
+          .from("applications")
+          .select("id", { count: "exact", head: true })
+          .in("job_id", jobIds)
+          .is("viewed_at", null)
+          .neq("status", "descartado");
+
+        if (!error && typeof count === "number") {
+          return count;
+        }
+
+        const { count: fallbackCount, error: fallbackErr } = await supabase
+          .from("applications")
+          .select("id", { count: "exact", head: true })
+          .in("job_id", jobIds)
+          .eq("status", "postulado");
+
+        if (!fallbackErr && typeof fallbackCount === "number") {
+          return fallbackCount;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
 
   const syncCompanyBalances = useCallback(async (isMountedCheck: () => boolean) => {
     try {
@@ -97,14 +142,22 @@ export default function EmpresaLayout({
         }
 
         if (comp.id) {
-          const { count: activeCount, error: countErr } = await supabase
-            .from("job_posts")
-            .select("id", { count: "exact", head: true })
-            .eq("company_id", comp.id)
-            .eq("is_active", true)
-            .is("closed_at", null);
+          const [{ count: activeCount, error: countErr }, unreadCount] =
+            await Promise.all([
+              supabase
+                .from("job_posts")
+                .select("id", { count: "exact", head: true })
+                .eq("company_id", comp.id)
+                .eq("is_active", true)
+                .is("closed_at", null),
+              fetchUnreadApplicationsCount(supabase, comp.id),
+            ]);
 
           if (!isMountedCheck()) return;
+
+          if (typeof unreadCount === "number") {
+            setUnreadApplicationsCount(unreadCount);
+          }
 
           if (!countErr && typeof activeCount === "number") {
             setActiveVacanciesCount(activeCount);
@@ -121,7 +174,7 @@ export default function EmpresaLayout({
         }
       }
     } catch {}
-  }, []);
+  }, [fetchUnreadApplicationsCount]);
 
   // 1. Route Authorization Guard & Company Metadata Sync from Supabase (public.profiles Single Source of Truth)
   useEffect(() => {
@@ -285,14 +338,21 @@ export default function EmpresaLayout({
           }
 
           if (comp.id) {
-            const { count: activeCount, error: countErr } = await supabase
-              .from("job_posts")
-              .select("id", { count: "exact", head: true })
-              .eq("company_id", comp.id)
-              .eq("is_active", true)
-              .is("closed_at", null);
+            const [{ count: activeCount, error: countErr }, unreadCount] =
+              await Promise.all([
+                supabase
+                  .from("job_posts")
+                  .select("id", { count: "exact", head: true })
+                  .eq("company_id", comp.id)
+                  .eq("is_active", true)
+                  .is("closed_at", null),
+                fetchUnreadApplicationsCount(supabase, comp.id),
+              ]);
 
             if (isMounted) {
+              if (typeof unreadCount === "number") {
+                setUnreadApplicationsCount(unreadCount);
+              }
               if (!countErr && typeof activeCount === "number") {
                 setActiveVacanciesCount(activeCount);
               } else {
@@ -343,14 +403,26 @@ export default function EmpresaLayout({
       syncCompanyBalances(() => isMounted);
     };
 
+    const handleApplicationsUpdated = () => {
+      syncCompanyBalances(() => isMounted);
+    };
+
     window.addEventListener("focus", handleFocus);
     window.addEventListener("fv:company-credits-updated", handleCreditsUpdated);
+    window.addEventListener(
+      "fv:company-applications-updated",
+      handleApplicationsUpdated
+    );
     return () => {
       isMounted = false;
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("fv:company-credits-updated", handleCreditsUpdated);
+      window.removeEventListener(
+        "fv:company-applications-updated",
+        handleApplicationsUpdated
+      );
     };
-  }, [pathname, fullName, role, isAuthenticated, isLoading, router, syncCompanyBalances]);
+  }, [pathname, fullName, role, isAuthenticated, isLoading, router, syncCompanyBalances, fetchUnreadApplicationsCount]);
 
   const whatsappRechargeLink = generatePackageRechargeLink({
     supportPhone: salesNumber,
@@ -366,6 +438,8 @@ export default function EmpresaLayout({
     isActive: boolean;
     isQuickAction?: boolean;
     badgeCount?: number | null;
+    badgeTitle?: string;
+    badgeAccent?: "unread" | "neutral";
   }> = [
     {
       label: "Panel ATS",
@@ -391,6 +465,28 @@ export default function EmpresaLayout({
         (Boolean(pathname?.startsWith("/empresa/vacantes/")) &&
           !pathname?.startsWith("/empresa/vacantes/nueva")),
       badgeCount: activeVacanciesCount,
+      badgeTitle:
+        typeof activeVacanciesCount === "number"
+          ? `${activeVacanciesCount} vacantes activas`
+          : undefined,
+      badgeAccent: "neutral",
+    },
+    {
+      label: "Postulaciones",
+      href: "/empresa/postulaciones",
+      icon: Inbox,
+      isActive:
+        pathname === "/empresa/postulaciones" ||
+        Boolean(pathname?.startsWith("/empresa/postulaciones/")),
+      badgeCount: unreadApplicationsCount,
+      badgeTitle:
+        typeof unreadApplicationsCount === "number"
+          ? `${unreadApplicationsCount} postulaciones sin leer`
+          : undefined,
+      badgeAccent:
+        typeof unreadApplicationsCount === "number" && unreadApplicationsCount > 0
+          ? "unread"
+          : "neutral",
     },
     {
       label: "Personal Verificado",
@@ -549,11 +645,11 @@ export default function EmpresaLayout({
                     {typeof item.badgeCount === "number" && (
                       <span
                         className={`ml-auto inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[11px] font-semibold tabular-nums shrink-0 ${
-                          item.isActive
+                          item.isActive || item.badgeAccent === "unread"
                             ? "bg-[#005DA4] text-white"
                             : "bg-slate-100 text-slate-600 group-hover:bg-slate-200/80"
                         }`}
-                        title={`${item.badgeCount} vacantes activas`}
+                        title={item.badgeTitle || `${item.badgeCount}`}
                       >
                         {item.badgeCount}
                       </span>
